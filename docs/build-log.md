@@ -1,0 +1,128 @@
+# Build log
+
+## 2026-12-29: Pre-build checks for stage 2
+
+**What we did:** used the `aws-amplify` skill, the official AWS docs and a read-only Bedrock model listing to answer the five questions in section 10 of `ARCHITECTURE.md`. No code changed and nothing was deployed.
+
+**Sources:** "Skill" means a file in the `aws-amplify` skill's `references/` folder. "Docs" links to the Amplify user guide.
+
+### Summary
+
+| # | Question | Answer | Effect on `ARCHITECTURE.md` |
+|---|---|---|---|
+| 1 | User ID in RLS | `(select auth.uid())`, returns `text` | Replace `app.current_user_id()`. Add grants |
+| 2 | `btree_gist` | Allowed | Keep `no_double_booking`. Change the `create extension` line |
+| 3 | Transactions and role | `db-js` with `pg`, always as `amplify_admin` | **Conflict:** a role that doesn't own the tables is not possible |
+| 4 | Bedrock | A `bedrock` integration grants access. Several image models are listed in `eu-west-2` | None |
+| 5 | Limits | 6 MB request, 60 seconds | Photo must be under 3.75 MB for Bedrock |
+
+### 1. How does row-level security get the logged-in user's ID?
+
+**Confirmed.** Policies call `auth.uid()`, which Amplify provides.
+
+- Docs, [Secure your data](https://docs.aws.amazon.com/amplify/latest/userguide/backend-rls.html): "`auth.uid()` returns the signed-in user's ID as `text`."
+- Skill, `SKILL.md`, Backend Rule 4: "A table's migration also grants it, enables RLS and adds its policies (`(select auth.uid())`, never your own identity function)".
+- Docs, same page: "A new table has no grants to `anon` or `authenticated`, so data API requests to it fail with `permission denied`."
+
+What this means for the schema:
+- Drop `app.current_user_id()` and use `(select auth.uid())` in the `team_managers` policy. `user_id text` is already the right type.
+- The schema has no grants yet, so every Data API read would fail. Add `grant select ... to authenticated` for the tables managers read. Granting only `select` also enforces "Data API for reads only".
+- Write the policies as `for select to authenticated`.
+
+### 2. Is `btree_gist` allowed?
+
+**Confirmed for deployed backends.**
+
+- Docs, [Extensions](https://docs.aws.amazon.com/amplify/latest/userguide/backend-extensions.html): the "Indexes and query plans" row lists "`btree_gin`, `btree_gist`, `hypopg`."
+- Skill, `backend-postgres-best-practices.md`: "a migration can create an extension on the backend's allowlist with `create extension if not exists "<name>" with schema extensions cascade;`"
+
+So the line becomes `create extension if not exists "btree_gist" with schema extensions cascade;`, and the fallback of locking staff rows is not needed.
+
+**Not confirmed:** whether the local backend image includes it. The skill says the image "can lack others on the list". Check on the first local run with `aws amplifygen3 local db query "select name from pg_available_extensions order by name"`.
+
+### 3. How do server routes open a transaction, and with which role?
+
+**Confirmed, and it conflicts with the architecture.** Server code connects with `@aws-amplifygen3/db-js` and a Postgres driver, then uses an ordinary `begin` and `commit`. The role is always `amplify_admin`, which owns the tables and skips RLS.
+
+- Skill, `backend-database-orm.md`: `const pool = new pg.Pool(await db.pgConfig())`, and "**Row level security does not filter it.** It logs in as the admin role `amplify_admin`, which owns the tables. Keep it in server code, and check there which rows the caller may see."
+- Docs, [Connect to the database](https://docs.aws.amazon.com/amplify/latest/userguide/backend-database-connect.html): "Each connection logs in as `amplify_admin`, the role that owns your tables. RLS doesn't apply to it."
+- Docs, [Postgres](https://docs.aws.amazon.com/amplify/latest/userguide/backend-postgres.html): "`create role` fails with `42501`." The same page shows `begin;`, `set local lock_timeout` and `commit;`, and says "Commit each transaction before your code calls another service."
+- Docs, [Secure your data](https://docs.aws.amazon.com/amplify/latest/userguide/backend-rls.html): `amplify_admin` "can't switch to another role."
+- The `db-js` 1.0.0 package sets the login as a constant: `const RELAY_USER = "amplify_admin"`.
+
+Section 10 asks for "a role that doesn't own the tables". We can't create one or switch to one.
+
+**Options (decision needed before stage 2):**
+
+| | A. `db-js` transaction plus checks in code | B. A Postgres function called through the Data API |
+|---|---|---|
+| Runs as | `amplify_admin`, no RLS | The signed-in manager, with RLS |
+| Team isolation | Our code must check it in every route | The database enforces it |
+| Rule checks | Same TypeScript solver module | Must be rewritten in SQL, or a manager could call the function directly and skip them |
+| Time limit | 60-second route limit | 8 seconds for `authenticated` |
+
+**Suggested: A.** It keeps one copy of the rules. To make up for the missing RLS:
+- Get the user with `createServerAuth(...).getUser()`, then look up `team_managers` inside the same transaction.
+- Put `team_id` in every query. The composite foreign keys already stop rows from mixing teams.
+- Keep RLS on for all Data API reads.
+- Test "manager of team A cannot touch team B" on every route.
+
+**Not confirmed:** neither the skill nor the docs show a multi-statement transaction through `db-js` itself. It returns ordinary `pg` settings, so it should work: take one client with `pool.connect()` and don't use `pool.query()` for each step. Prove it with a rollback test on the local stack first.
+
+### 4. How does the app get permission to call Bedrock, and which models read images in `eu-west-2`?
+
+**Permission: confirmed.** Connect a `bedrock` integration. Amplify adds the permission to the deployment, so there are no keys to store.
+
+- Skill, `integration-overview.md`: "Amplify Gen 3 handles IAM permissions and credential management automatically."
+- Skill, `integration-aws.md`: "Without `--arn` the integration lets the app call any foundation model or inference profile, in any Region. `--arn` instead pins one model and scopes access to it (prefer it when the app calls one model)".
+
+```bash
+aws amplifygen3 integration connect bedrock --name photo-import --env preview \
+  --arn arn:aws:bedrock:eu-west-2::foundation-model/<model-id>
+```
+
+This sets `BEDROCK_REGION` and `BEDROCK_MODEL_ID`, which are readable only on the server.
+
+**Models: listed, not tested.** `aws bedrock list-foundation-models --region eu-west-2`, run today, shows these active models among those that accept images, return text and can be called on demand, without an inference profile:
+
+| Provider | Model IDs |
+|---|---|
+| Anthropic | `anthropic.claude-haiku-5-5`, `anthropic.claude-sonnet-5-5`, `anthropic.claude-sonnet-5`, `anthropic.claude-opus-5-5`, `anthropic.claude-sonnet-4-6`, `anthropic.claude-opus-4-6-v1` |
+| Amazon | `amazon.nova-lite-v1:0`, `amazon.nova-pro-v1:0` |
+| Others | `qwen.qwen3-vl-235b-a22b`, `google.gemma-3-27b-it`, `mistral.ministral-3-14b-instruct`, `moonshotai.kimi-k2.5` |
+
+Newer models such as `anthropic.claude-sonnet-5-6` and `anthropic.claude-opus-5-6` are available only through an inference profile, which can route requests to other Regions.
+
+**Not confirmed:**
+- That this account can call any of them. The skill says to "call each new model once yourself (the Bedrock console playground) before the app does", because a Marketplace model's first call needs a permission the app doesn't get.
+- Which one reads handwriting best. The stage 3 accuracy test decides that.
+- Which of them support a forced output format on Bedrock. Check when choosing the model.
+
+### 5. What are the request size and time limits?
+
+**Confirmed.** From the docs, [Quotas](https://docs.aws.amazon.com/amplify/latest/userguide/quotas-chapter.html), and the skill, `troubleshooting-runtime.md`:
+
+| Limit | Value |
+|---|---|
+| Request body to a server route | 6 MB. Skill: "a request body over 6 MB gets an empty HTTP 400" |
+| Server route time | 60 seconds, then a `502` |
+| Middleware time | 10 seconds |
+| Data API query | 3 seconds for `anon`, 8 seconds for `authenticated` |
+| Data API body | 10 MiB, or 1 MiB for a signed request |
+| Database connections | 150 at 1 BCU |
+
+Two things to plan for:
+- **A timeout does not stop the work.** Skill: "The server code is not stopped at the cutoff: it keeps running and finishes after the client got the `502`, so its writes and other side effects still happen." Applying a repair must therefore be safe to repeat, which section 4 already requires.
+- **Photos:** Bedrock's [Message reference](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Message.html) limits each image to 3.75 MB and 8000 px a side. That is stricter than Amplify's 6 MB, so shrink photos to fit it.
+
+### Also checked: section 9, free plan limits
+
+- **5 vCPU-hours including builds:** confirmed. Docs, [Pricing](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html): "Builds and server compute share one allowance." Once it is used up: "Server-side compute pauses. Amplify blocks new builds, and you can't create new apps, until your allowance resets."
+- **Sleep after 5 minutes:** confirmed by the docs, [Capacity](https://docs.aws.amazon.com/amplify/latest/userguide/backend-capacity.html): "After your app has had no traffic for 5 minutes, the backend goes to sleep, and the next request wakes it in seconds." The skill words it differently ("Its database doesn't pause by itself when idle"), so measure the wake-up time in stage 2.
+- **Pause after 7 days:** confirmed, with a catch. Docs, same page: "It serves no requests, and a request doesn't resume it." Opening the app will not bring back a paused backend. It needs `aws amplifygen3 backend resume`.
+- **New:** the free plan also has 100 BCU-hours of database compute a month for each backend. Using them up pauses the backend too.
+- **Region:** Europe (London) is on the list of Regions that support backends.
+
+**What went wrong:** the AWS MCP server didn't start because `uvx` isn't installed. We used the locally installed skill and the AWS CLI instead.
+
+**Cost:** $0. Only read-only calls were made.
