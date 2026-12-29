@@ -139,3 +139,11 @@ Two things to plan for:
 - The free photo sites limited our searches, so the workplace photos are still all from cafes.
 
 **Cost:** $0.
+
+## 2026-12-29: Login and signup screens (UI only)
+
+**What we did:** built the sign up, log in, forgot password and new password pages, for managers only. We read the `aws-amplify` skill's sign-in guides so the screens match how Amplify's sign-in works. Nothing is connected yet: valid forms say accounts aren't switched on. Nothing was deployed.
+
+**What went wrong and how we fixed it:** the top bar was too busy, so it now has only "Log in" and "Sign up". The login form had too much empty space beside it, so the artwork now starts next to it.
+
+**Cost:** $0.

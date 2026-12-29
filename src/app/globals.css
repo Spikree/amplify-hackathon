@@ -102,6 +102,17 @@ body {
     visibility 0s 600ms;
 }
 
+/* On the login screens, a shift slides in to cover the stripes. */
+.auth-shift {
+  animation: step-in 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes step-in {
+  from {
+    translate: -100%;
+  }
+}
+
 @media (min-width: 22.5rem) {
   .rota {
     --names: 6.75rem;
@@ -123,6 +134,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .auth-shift {
+    animation: none;
   }
 
   .rota-shift,

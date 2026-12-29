@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { HeroRota } from "@/components/home/HeroRota";
 import { Mark } from "@/components/Mark";
 import counter from "@/images/home/counter.jpg";
@@ -82,12 +83,19 @@ export default function Home() {
               <Mark className="size-8 sm:size-9" />
               Sam’s Out
             </p>
-            <nav aria-label="On this page" className="flex gap-5 text-base font-semibold sm:gap-7">
-              {links.map(({ href, label }) => (
-                <a key={href} className="py-2 underline-offset-4 hover:underline" href={href}>
-                  {label}
-                </a>
-              ))}
+            <nav
+              aria-label="Account"
+              className="flex items-center gap-5 whitespace-nowrap text-base font-semibold sm:gap-6"
+            >
+              <Link className="py-2 underline-offset-4 hover:underline" href="/login">
+                Log in
+              </Link>
+              <Link
+                className="rounded-lg bg-apron px-4 py-2 font-bold text-white transition-colors hover:bg-apron-lift"
+                href="/signup"
+              >
+                Sign up
+              </Link>
             </nav>
           </header>
           <h1 className="pt-9 font-display text-[clamp(1.75rem,9vw,2.2rem)] leading-[1.05] tracking-[-0.01em] text-balance sm:text-[6.2vw] lg:pt-12 lg:text-[clamp(2.5rem,4.2vw,4rem)]">
