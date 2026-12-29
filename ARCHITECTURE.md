@@ -1,0 +1,470 @@
+# Sam's Out: architecture
+
+Read with `SPEC.md`.
+
+## 1. Overview
+
+One Next.js app, one Postgres database, and a solver that knows about neither.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Next.js UI] <--> W[Web Worker: solver]
+  end
+  UI --> API[Next.js server routes]
+  API --> V[Same solver module: validate]
+  API --> DB[(Amplify Postgres)]
+  API --> B[Amazon Bedrock: photo import]
+  Auth[Amplify Auth] --- API
+```
+
+| Part | Choice | Reason |
+|---|---|---|
+| Site | Next.js and TypeScript on Amplify Gen 3 | One codebase, already deploying |
+| Solver | Pure TypeScript in a Web Worker | Instant, and uses no free-plan compute |
+| Server | Next.js server routes | The browser cannot be trusted, so re-check everything |
+| Data | Amplify Postgres | Relational data, real transactions |
+| Login | Amplify Auth, managers only | Staff use private links |
+| AI | Bedrock, photo import only | Repairs never depend on AI |
+
+Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only the manager changes the rota, so live updates aren't needed.
+
+## 2. Folders
+
+```text
+src/
+  solver/        pure logic: no React, database, clock or network
+    types.ts  rules.ts  solve.ts  reasons.ts  bruteForce.ts
+  worker/        thin Web Worker wrapper
+  demo/          fictional cafe data and in-memory store
+  server/        database, auth, repair and import services
+  app/           demo, app, me/[token], api
+  components/
+tests/
+docs/build-log.md
+```
+
+`solver/` must not import from any other folder. Enforce it with a lint rule.
+
+## 3. Solver contract
+
+```ts
+export type Id = string;
+/** Epoch milliseconds. Ranges are [start, end). */
+export type Range = { start: number; end: number };
+
+export type Staff = {
+  id: Id;
+  name: string;
+  skillIds: Id[];
+  maxWeekMinutes: number;
+  recentCovers: number;
+  unavailable: Range[];
+  volunteerWindows: Range[];
+};
+
+export type Shift = Range & { id: Id; skillId: Id; weekKey: string };
+
+export type Assignment = { shiftId: Id; staffId: Id };
+export type Change = { shiftId: Id; from: Id | null; to: Id };
+
+export type SolveInput = {
+  now: number;
+  minRestMinutes: number;
+  staff: Staff[];
+  /** Include shifts around the edges of the week, so rest is checked correctly. */
+  shifts: Shift[];
+  assignments: Assignment[];
+  absences: { staffId: Id; range: Range }[];
+  /** People who said no, or are being skipped, in this incident. */
+  excludedStaffIds: Id[];
+  /** Changes people have already agreed to. */
+  lockedChanges: Change[];
+  maxChainLength: number; // 3
+  timeLimitMs: number; // 1000
+};
+
+export type RuleCode =
+  | "MISSING_SKILL" | "OVERLAP" | "REST" | "MAX_HOURS"
+  | "UNAVAILABLE" | "ABSENT" | "EXCLUDED" | "ALREADY_STARTED";
+
+export type Score = {
+  uncovered: number;
+  peopleChanged: number;
+  nonVolunteers: number;
+  recentCovers: number;
+  minutesMoved: number;
+};
+
+export type Repair = {
+  changes: Change[];
+  uncoveredShiftIds: Id[];
+  score: Score;
+  reasons: { staffId: Id; code: string; values: Record<string, string | number> }[];
+};
+
+export type SolveResult = {
+  best: Repair;
+  alternatives: Repair[]; // at most 2
+  provenBest: boolean; // false if the time limit was hit
+  blockers: { shiftId: Id; staffId: Id; rule: RuleCode }[];
+};
+```
+
+`now` is passed in, so tests and the demo can control time. `weekKey` is the Monday of the shift's week in the team's time zone.
+
+### Algorithm: depth-first search with branch and bound
+
+1. Remove absent people from their affected shifts. Those shifts become the open list.
+2. Apply `lockedChanges`. If they no longer pass the rules, report that instead of dropping them silently.
+3. Pick the open shift with the fewest possible people.
+4. For each person who could take it:
+   - If it fits, assign it.
+   - If exactly one of their own shifts is in the way, free that shift, add it to the open list, and continue the chain. Stop at `maxChainLength` people.
+5. Also try leaving the shift uncovered.
+6. Drop a branch when it can no longer beat the third-best result found so far.
+7. Stop when the search is finished or time runs out. Set `provenBest` to match.
+
+Details that matter:
+- Never give a person back the shift they just gave up.
+- Check everyone who gains a shift against **all** the rules in the final rota.
+- Two routes to the same final rota count as one result.
+- An existing rule break elsewhere in the rota must not block a repair. Show it as a warning.
+- Use real instants for rest and hours, so clock changes are handled correctly.
+
+`bruteForce.ts` tries every allowed assignment for tiny rotas and is used only in tests. It must use the same chain limits, and share the rule checks but **not** the search code.
+
+## 4. Repair flow
+
+```mermaid
+sequenceDiagram
+  actor M as Manager
+  participant S as Solver (browser)
+  participant A as Server
+  participant D as Postgres
+  M->>A: Sam's out
+  A->>D: Save incident and absence
+  M->>S: Solve
+  S-->>M: Best repair, reasons, who to call
+  M->>A: Save proposal, then yes / no / no answer
+  A->>D: Record each response
+  M->>A: Apply repair
+  A->>D: Begin, lock week, check version
+  A->>A: Re-check every rule
+  A->>D: Update rota, bump version, log, commit
+```
+
+**Applying a repair, in one transaction:**
+1. Lock the `rota_weeks` row.
+2. If the repair is already applied, return success and change nothing.
+3. If `version` differs from the repair's `base_version`, roll back and return 409.
+4. Check that everyone has said yes, then re-check every rule on fresh data.
+5. Update the assignments, add 1 to `version`, write events, mark the repair applied.
+
+If shifts in two weeks are affected, lock both week rows in date order and check both versions.
+
+Repair states: `proposed`, `applied`, `replaced`, `cancelled`.
+
+## 5. Database
+
+A shift that needs two people is stored as two shift rows.
+
+```sql
+create extension if not exists btree_gist;
+create schema if not exists app;
+
+-- VERIFY: replace the body with Amplify Auth's documented way to get the user ID.
+create function app.current_user_id() returns text
+language sql stable as $$
+  select nullif(current_setting('app.user_id', true), '')
+$$;
+
+create table teams (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  timezone text not null default 'Europe/London',
+  min_rest_minutes int not null default 660 check (min_rest_minutes >= 0),
+  created_at timestamptz not null default now()
+);
+
+create table team_managers (
+  team_id uuid not null references teams(id) on delete cascade,
+  user_id text not null,
+  primary key (team_id, user_id)
+);
+
+create table skills (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references teams(id) on delete cascade,
+  name text not null,
+  unique (team_id, name),
+  unique (team_id, id)
+);
+
+create table staff (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references teams(id) on delete cascade,
+  display_name text not null,
+  phone text,
+  contact_agreed_at timestamptz,
+  max_week_minutes int not null check (max_week_minutes >= 0),
+  link_token_hash bytea unique,
+  active boolean not null default true,
+  unique (team_id, id)
+);
+
+create table staff_skills (
+  team_id uuid not null,
+  staff_id uuid not null,
+  skill_id uuid not null,
+  primary key (staff_id, skill_id),
+  foreign key (team_id, staff_id) references staff(team_id, id) on delete cascade,
+  foreign key (team_id, skill_id) references skills(team_id, id) on delete cascade
+);
+
+create table rota_weeks (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references teams(id) on delete cascade,
+  week_start date not null check (extract(isodow from week_start) = 1),
+  version int not null default 1,
+  unique (team_id, week_start),
+  unique (team_id, id)
+);
+
+create table shifts (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null,
+  rota_week_id uuid not null,
+  skill_id uuid not null,
+  during tstzrange not null check (
+    not isempty(during) and lower_inc(during) and not upper_inc(during)
+    and not lower_inf(during) and not upper_inf(during)
+  ),
+  unique (team_id, id, during),
+  unique (team_id, id),
+  foreign key (team_id, rota_week_id) references rota_weeks(team_id, id) on delete cascade,
+  foreign key (team_id, skill_id) references skills(team_id, id)
+);
+
+-- "during" is copied from the shift, and the foreign key keeps it in step.
+create table assignments (
+  shift_id uuid primary key,
+  team_id uuid not null,
+  staff_id uuid not null,
+  during tstzrange not null,
+  foreign key (team_id, shift_id, during)
+    references shifts(team_id, id, during) on update cascade on delete cascade,
+  foreign key (team_id, staff_id) references staff(team_id, id),
+  constraint no_double_booking
+    exclude using gist (staff_id with =, during with &&)
+    deferrable initially deferred
+);
+
+create table staff_windows (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null,
+  staff_id uuid not null,
+  kind text not null check (kind in ('unavailable', 'volunteer')),
+  during tstzrange not null check (not isempty(during)),
+  foreign key (team_id, staff_id) references staff(team_id, id) on delete cascade
+);
+
+create table incidents (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references teams(id) on delete cascade,
+  opened_at timestamptz not null default now(),
+  covered_at timestamptz,
+  unique (team_id, id)
+);
+
+-- No reason column, on purpose.
+create table absences (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null,
+  incident_id uuid not null,
+  staff_id uuid not null,
+  during tstzrange not null check (not isempty(during)),
+  cancelled_at timestamptz,
+  foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade,
+  foreign key (team_id, staff_id) references staff(team_id, id)
+);
+
+create table repairs (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null,
+  incident_id uuid not null,
+  status text not null default 'proposed'
+    check (status in ('proposed', 'applied', 'replaced', 'cancelled')),
+  proven_best boolean not null,
+  created_at timestamptz not null default now(),
+  applied_at timestamptz,
+  unique (team_id, id),
+  foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade
+);
+
+create table repair_weeks (
+  team_id uuid not null,
+  repair_id uuid not null,
+  rota_week_id uuid not null,
+  base_version int not null,
+  primary key (repair_id, rota_week_id),
+  foreign key (team_id, repair_id) references repairs(team_id, id) on delete cascade,
+  foreign key (team_id, rota_week_id) references rota_weeks(team_id, id) on delete cascade
+);
+
+create table repair_changes (
+  team_id uuid not null,
+  repair_id uuid not null,
+  shift_id uuid not null,
+  from_staff_id uuid,
+  to_staff_id uuid not null,
+  primary key (repair_id, shift_id),
+  foreign key (team_id, repair_id) references repairs(team_id, id) on delete cascade,
+  foreign key (team_id, shift_id) references shifts(team_id, id) on delete cascade,
+  foreign key (team_id, from_staff_id) references staff(team_id, id),
+  foreign key (team_id, to_staff_id) references staff(team_id, id)
+);
+
+-- A "yes" is for one exact shift. A "no" leaves the person out of this incident.
+create table responses (
+  team_id uuid not null,
+  incident_id uuid not null,
+  staff_id uuid not null,
+  shift_id uuid not null,
+  response text not null check (response in ('yes', 'no', 'no_answer')),
+  responded_at timestamptz not null default now(),
+  primary key (incident_id, staff_id, shift_id),
+  foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade,
+  foreign key (team_id, staff_id) references staff(team_id, id),
+  foreign key (team_id, shift_id) references shifts(team_id, id) on delete cascade
+);
+
+-- IDs only: no names, phone numbers or absence reasons.
+create table events (
+  id bigint generated always as identity primary key,
+  team_id uuid not null,
+  incident_id uuid,
+  actor text not null check (actor in ('manager', 'staff', 'system')),
+  kind text not null,
+  staff_id uuid,
+  shift_id uuid,
+  at timestamptz not null default now()
+);
+
+create function app.block_event_changes() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'events cannot be changed';
+end $$;
+
+create trigger events_append_only
+  before update or delete on events
+  for each row execute function app.block_event_changes();
+
+create index on assignments (staff_id);
+create index on shifts (rota_week_id);
+create index on staff_windows using gist (staff_id, during);
+create index on events (team_id, at);
+
+-- Each team sees only its own rows.
+alter table team_managers enable row level security;
+create policy own_membership on team_managers for select
+  using (user_id = app.current_user_id());
+
+alter table teams enable row level security;
+create policy own_team on teams
+  using (id in (select team_id from team_managers));
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'skills', 'staff', 'staff_skills', 'rota_weeks', 'shifts', 'assignments',
+    'staff_windows', 'incidents', 'absences', 'repairs', 'repair_weeks',
+    'repair_changes', 'responses', 'events'
+  ] loop
+    execute format('alter table %I enable row level security', t);
+    execute format(
+      'create policy own_team on %I using (team_id in (select team_id from team_managers))', t);
+  end loop;
+end $$;
+```
+
+Notes:
+- **`no_double_booking`** makes Postgres refuse overlapping shifts even if the code has a bug. It is checked at commit, so people can trade shifts in one transaction. The other rules are checked in code.
+- **Creating a team** needs a trusted server route that adds the team and its first manager together, because no policy lets a user add themselves.
+- **Data API:** use it for reads only. All rota changes go through server routes.
+- **Removing staff:** clear the name, phone and link, and set `active` to false. Their events then hold only an ID.
+- **Fairness count:** `cover_applied` events in the last 28 days.
+
+## 6. Server routes
+
+| Route | Does |
+|---|---|
+| `POST /api/teams` | Create a team and its first manager |
+| `POST /api/incidents` | Mark someone as out |
+| `POST /api/repairs` | Validate and save a proposed repair |
+| `POST /api/incidents/:id/responses` | Record yes, no or no answer |
+| `POST /api/repairs/:id/apply` | Apply, using the steps in section 4 |
+| `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
+| `POST /api/import/photo` | Read a rota photo (stage 3) |
+
+Every route validates its input with a schema, finds the team from the login or link rather than the request body, and returns errors as `{ code, message }`.
+
+## 7. Security and privacy
+
+- Staff links use 32 random bytes. Store only the hash. Send `Referrer-Policy: no-referrer`, and keep the link out of logs.
+- Phone numbers go only to managers of that team.
+- Never put names or phone numbers in application logs or the event log.
+- Secrets go in with `aws amplifygen3 var set`. Never in git or `amplify.jsonc`.
+- Rate-limit staff links and photo import.
+
+## 8. Photo import (stage 3)
+
+- Shrink the image in the browser. Send it to the server, then straight to Bedrock. Do not store it.
+- Force a fixed output format: rows of name, day, start, end, and `clear` or `unsure`.
+- Treat text in the photo as data, never as instructions.
+- Also mark a cell as unsure when the code's own checks fail. A model's confidence is not reliable alone.
+- Limit file size, file type and uploads per team per day. Set a billing alert first.
+
+## 9. Free plan limits
+
+Checked in December 2026. Confirm them again before launch.
+
+- 5 vCPU-hours of compute a month, including builds: solve in the browser and avoid pointless deploys.
+- The backend sleeps after 5 minutes idle: `/demo` must not need it, and `/app` needs a loading state.
+- The backend pauses after 7 days unused: open it weekly while judging runs.
+- Bedrock is billed separately.
+
+## 10. Check before building stage 2
+
+Use the `aws-amplify` skill and official docs. Do not guess. Record the answers in `docs/build-log.md`.
+
+1. How does row-level security get the logged-in user's ID?
+2. Is `btree_gist` allowed? If not, lock the affected staff rows in ID order and check overlaps inside the transaction.
+3. How do server routes open a database transaction, and with which role? Table owners skip row-level security, so use a role that doesn't own the tables.
+4. How does the app get permission to call Bedrock, and which image-reading models work in `eu-west-2`?
+5. What are the request size and time limits?
+
+## 11. Tests
+
+| Area | Test |
+|---|---|
+| Rules | Each rule: just inside, exactly on, and just past the limit |
+| Solver | The demo cases, 500 random rotas against brute force, same input gives same output |
+| Time | A week containing a clock change, and an overnight shift |
+| Database | Double booking refused, chain swap allowed, other teams' rows hidden |
+| Apply | Old version, repeated request, failure halfway |
+| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change |
+
+## 12. Rules for the coding agent
+
+1. Build one stage at a time. Show a plan before each stage and wait for approval.
+2. Use the `aws-amplify` skill for all Amplify work, and log it in `docs/build-log.md`.
+3. Write the rule tests before the search code.
+4. Do not add services, libraries or features that are not in these files without asking.
+5. Never commit secrets, `.env` files or the AWS account ID.
+6. Ask before production deploys, deletions or database resets.
+7. Check login and team access inside every server route. Never rely on middleware alone.
+8. Keep Next.js and React on the latest patched versions. Run `npm audit` before each deploy.
+9. Every route needs tests for: not logged in, wrong team, and invalid input.

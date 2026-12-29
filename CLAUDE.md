@@ -1,3 +1,7 @@
+@AGENTS.md
+
+Read `SPEC.md` and `ARCHITECTURE.md` before building anything. If they disagree, stop and ask.
+
 ## Hackathon rules
 - This project is my entry for the AWS Amplify Your Ideas competition. It must be built with the aws-amplify skill from the AWS Agent Toolkit.
 - Use the aws-amplify skill for all Amplify work: deploys, backend, database, auth and environment variables.

@@ -1,0 +1,164 @@
+# Sam's Out: product spec
+
+Working title. Read with `ARCHITECTURE.md`. If the two disagree, stop and ask.
+
+## 1. What it is
+
+It is 6am and Sam can't come in. The manager taps "Sam's out". The rota repairs itself on screen with the least disruptive fix that breaks no rules, says why, and lists who to call.
+
+- **User:** the shift supervisor of a small cafe or shop, about 5 to 25 staff.
+- **Problem:** finding cover means ringing around while juggling skills, rest and hours in your head.
+- **Category:** `#workplace-efficiency`
+- **Pitch:** "Break this rota. It fixes itself in front of you."
+
+Finding a replacement is not new; established rota apps do it. What must stand out:
+
+1. **Swap chains:** A covers Sam, B covers A.
+2. **Clear reasons**, taken from the solver's own data.
+3. **A sandbox anyone can break**, with no login.
+4. **A paper rota becomes a live one** from a photo.
+
+## 2. Scope
+
+| Stage | Contents | Target |
+|---|---|---|
+| **1** | Solver, `/demo`, call panel, event timeline | 2 Jan |
+| **2** | Manager login, saved rotas, staff links, permanent log | 6 Jan |
+| **3** | Photo to rota with Amazon Bedrock | 9 Jan |
+| **4** | Timed tests with real people, polish | 11 Jan |
+| **5** | Video, article, submission | 14 Jan |
+
+If time runs out, cut stage 3 first. Never cut stage 4 or 5.
+
+**Not in version 1:** building a rota from scratch, payroll, holidays, split shifts, under-18 staff, multiple sites, native apps, confirmation emails, automatic calls or texts.
+
+## 3. Stage 1: solver and demo
+
+### Demo data
+One fictional cafe, 10 staff, one week. Skills: till, kitchen, keyholder. Phone numbers use the fictional range 07700 900000 to 900999. The demo has a fixed date and a fake clock, so it never goes out of date.
+
+The data must include:
+- an absence solved by one direct cover
+- an absence that needs a three-person chain
+- an absence where a volunteer is chosen over an equally good non-volunteer
+- an absence that cannot be covered, with the reason shown
+
+### Screens
+- **Week grid**, one row per person. On phones, show one day at a time.
+- **Mark someone as out:** tap the person, choose the shift, day or week.
+- **Repair:** affected shifts turn red, then move to their new owner. Respect the reduced-motion setting.
+- **Repair panel:** the best option, up to 2 alternatives, reasons, people affected.
+- **Cause chaos:** makes 3 people unavailable at once.
+- **Volunteer toggle**, **undo** and **reset**.
+
+### Rules that can never be broken
+1. The person has the shift's required skill.
+2. No overlapping shifts.
+3. At least 11 hours between any two of their shifts (a team setting).
+4. Within their maximum hours for the week, Monday to Sunday.
+5. Not during a time they are unavailable or absent.
+6. A shift that has already started cannot be moved.
+
+These are product rules, not legal advice. Say so in the app.
+
+### How repairs are ranked
+Compare in this order. Move to the next line only on a tie.
+
+1. Fewest uncovered shifts
+2. Fewest people whose shifts change, not counting the absent person
+3. Fewest of those people who did not volunteer
+4. Lowest total of recent covers (last 28 days) among people gaining a shift
+5. Least total time moved
+6. Staff ID, so the same input always gives the same answer
+
+Only say "least disruptive" when the solver finished its search. If it hit the time limit, say "best found so far".
+
+### Volunteers
+Staff can say they are up for extra shifts on a day and time. A person counts as a volunteer only if their window contains the whole shift. It is always optional, and not volunteering is never shown or treated as a negative.
+
+### Calling people
+Each repair lists who to call, soonest shift first, with a `tel:` link and three outcomes:
+
+| Outcome | What happens |
+|---|---|
+| **Said yes** | That change is locked in |
+| **Said no** | They are left out for this incident, and the solver runs again |
+| **No answer** | Try the next option, but keep them as a backup |
+
+- After a "no", keep the changes people already agreed to if a repair still exists. If not, ask the manager before dropping one.
+- **The rota changes only when everyone in the repair has said yes.**
+- A "no" never affects future ranking.
+
+### Timeline
+Every action is recorded with its time, plus **time to cover**: from marking someone as out to the repair being applied. Never record why someone is off.
+
+### Stage 1 is done when
+- [ ] A stranger can open `/demo` on a phone, break the rota and understand the fix without help
+- [ ] All four demo cases work
+- [ ] The solver matches a brute-force solver on 500 random small rotas
+- [ ] The demo makes no network calls after the page loads
+- [ ] A typical repair (10 staff, 3 absent) takes under 300 ms on a mid-range phone. This is a target; measure it
+- [ ] It works by keyboard, and colour is never the only signal
+
+## 4. Stage 2: real use
+
+- A manager signs up, creates a team, and adds staff, skills and shifts.
+- Managers see only their own team, and only managers see phone numbers.
+- Managers confirm that staff agreed to be contacted about cover.
+- **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
+- A repair made from an old version of the rota is refused, and the solver runs again.
+- The log is permanent and cannot be edited in the app.
+
+### Stage 2 is done when
+- [ ] A manager of team A cannot read or change anything in team B (automated test)
+- [ ] Applying the same repair twice changes the rota once
+- [ ] Two managers applying different repairs at once cannot corrupt the rota
+- [ ] A failure halfway through a chain leaves the rota unchanged
+
+## 5. Stage 3: photo to rota
+
+1. The manager photographs a paper rota.
+2. Bedrock returns names, days and times in a fixed format.
+3. The code flags impossible times, unknown names and overlaps.
+4. The photo and result appear side by side, with uncertain cells highlighted.
+5. The manager corrects them and presses save.
+
+- AI never saves anything by itself.
+- An unreadable cell stays blank. No guessing.
+- The photo is not stored.
+- Skills and phone numbers missing from the paper are asked for separately.
+- Login required, with a daily limit per team.
+- `/demo` uses a sample photo and a saved result, labelled as a sample.
+
+**Accuracy test:** write out 10 rotas by hand, some messy. Report the share of cells read correctly, and separately the wrong cells that were *not* highlighted.
+
+## 6. Stage 4: proof
+
+Give at least 5 people the same broken rota twice: once on paper, once in the app. Use two rotas of similar difficulty and switch the order for half of them.
+
+Record the time taken, rules broken and people disturbed. Report the real numbers and the group size, even if they are disappointing.
+
+## 7. Submission checklist
+
+Deadline: 15 Jan 2027, 11:59pm Pacific, which is **07:59 on Saturday 16 Jan in the UK**. Aim for 14 Jan. Check the official rules again before submitting.
+
+- [ ] Live public URL. Keep it up until winners are announced (week of 22 Feb)
+- [ ] Open the app and its backend at least weekly, because the free backend pauses after 7 days unused
+- [ ] Public GitHub repo with an open-source licence and a README others can follow
+- [ ] Proof the Amplify skill was installed **and used**: screenshots, commits, `docs/build-log.md`
+- [ ] Video under 3 minutes, competition name said aloud, description starts with `#AWSAmplifyCompetition`, no third-party logos or music without permission
+- [ ] Article of 500+ words: problem, build, "aha" moment, a useful tip, lessons, running cost, links
+- [ ] `#workplace-efficiency` tag
+- [ ] AWS account ID and secrets removed from every screenshot and commit
+
+### Video outline
+| Time | Shot |
+|---|---|
+| 0:00 | 6am, the phone rings: Sam can't come in. The paper rota is on the wall |
+| 0:20 | One photo turns it into a live rota |
+| 0:40 | Tap "Sam's out". The rota repairs itself |
+| 1:05 | Someone says no. It repairs again |
+| 1:25 | "Cause chaos": three people out |
+| 1:45 | Results from the timed test |
+| 2:05 | How it works, in one diagram |
+| 2:30 | What I learned, and the link |
