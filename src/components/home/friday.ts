@@ -10,30 +10,41 @@ import sam from "@/images/home/face-sam.jpg";
  * The repair is written by hand here. The real solver arrives with /demo.
  */
 
-export type Stage = "normal" | "out" | "covered";
-export type PersonId = "sam" | "jo" | "alex" | "robin" | "charlie";
+/** The repair plays out in this order. */
+const stages = ["normal", "out", "freed", "covered"] as const;
+export type Stage = (typeof stages)[number];
 
-export const people: { id: PersonId; name: string; face: StaticImageData }[] = [
-  { id: "sam", name: "Sam", face: sam },
-  { id: "jo", name: "Jo", face: jo },
-  { id: "alex", name: "Alex", face: alex },
-  { id: "robin", name: "Robin", face: robin },
-  { id: "charlie", name: "Charlie", face: charlie },
+export type PersonId = "sam" | "jo" | "alex" | "robin" | "charlie";
+type Hours = { start: number; end: number };
+
+export type Person = {
+  id: PersonId;
+  name: string;
+  skills: string;
+  face: StaticImageData;
+  /** When they've said they would like extra work. */
+  offer?: Hours;
+};
+
+export const people: Person[] = [
+  { id: "sam", name: "Sam", skills: "Keys, till", face: sam },
+  { id: "jo", name: "Jo", skills: "Keys, till", face: jo },
+  { id: "alex", name: "Alex", skills: "Kitchen", face: alex },
+  { id: "robin", name: "Robin", skills: "Till", face: robin },
+  { id: "charlie", name: "Charlie", skills: "Till", face: charlie, offer: { start: 12, end: 18 } },
 ];
 
-export type Shift = {
+export type Shift = Hours & {
   id: string;
   job: "Opens up" | "Till" | "Kitchen";
-  start: number;
-  end: number;
   usual: PersonId;
-  /** Who has it once Sam's absence is covered. */
-  cover?: PersonId;
+  /** Who takes the shift over, and the stage at which they do. */
+  cover?: { by: PersonId; from: Stage };
 };
 
 export const shifts: Shift[] = [
-  { id: "open", job: "Opens up", start: 7, end: 13, usual: "sam", cover: "jo" },
-  { id: "late", job: "Till", start: 12, end: 18, usual: "jo", cover: "charlie" },
+  { id: "open", job: "Opens up", start: 7, end: 13, usual: "sam", cover: { by: "jo", from: "covered" } },
+  { id: "late", job: "Till", start: 12, end: 18, usual: "jo", cover: { by: "charlie", from: "freed" } },
   { id: "kitchen", job: "Kitchen", start: 7.5, end: 14, usual: "alex" },
   { id: "till", job: "Till", start: 9, end: 15, usual: "robin" },
 ];
@@ -41,28 +52,46 @@ export const shifts: Shift[] = [
 export const dayStart = 7;
 export const dayEnd = 18;
 
-export const nameOf = (id: PersonId) =>
-  people.find((person) => person.id === id)!.name;
+export const nameOf = (id: PersonId) => people.find((person) => person.id === id)!.name;
 
-export const workerFor = (shift: Shift, stage: Stage): PersonId =>
-  stage === "covered" && shift.cover ? shift.cover : shift.usual;
+/** Who has taken this shift over by now, if anyone. */
+export function coverFor({ cover }: Shift, stage: Stage): PersonId | undefined {
+  return cover && stages.indexOf(stage) >= stages.indexOf(cover.from) ? cover.by : undefined;
+}
+
+export const workerFor = (shift: Shift, stage: Stage) => coverFor(shift, stage) ?? shift.usual;
 
 export function clock(hour: number) {
   const minutes = Math.round((hour % 1) * 60);
   return `${String(Math.floor(hour)).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
-export const calls = [
+export const story: Record<Stage, string> = {
+  normal: "Sam can’t come in. Who can open up?",
+  out: "Sam’s out. Nobody free has keys.",
+  freed: "Charlie takes Jo’s shift, so Jo is free.",
+  covered: "Jo opens up. That’s two people to call.",
+};
+
+export const photoCaption: Record<Stage, string> = {
+  normal: "Sam opens up at 07:00",
+  out: "Nobody opens up at 07:00",
+  freed: "Nobody opens up at 07:00",
+  covered: "Jo opens up at 07:00",
+};
+
+/** The two people who can fix it: what's in the way first, then what to ask them. */
+export const helpers = [
   {
     name: "Jo",
     phone: "07700 900142",
-    ask: "Open up, 07:00 to 13:00",
-    why: "Jo has keys, and finished at 16:00 yesterday, so still gets 11 hours’ rest.",
+    problem: ["Has keys, so could open up.", "But is on the till from 12:00."],
+    ask: ["Open up, 07:00 to 13:00.", "Has keys, and has had 15 hours’ rest."],
   },
   {
     name: "Charlie",
     phone: "07700 900367",
-    ask: "Take Jo’s till shift, 12:00 to 18:00",
-    why: "Charlie is trained on the till and offered to do extra this afternoon.",
+    problem: ["Free today, and happy to do extra.", "But has no keys, so can’t open up."],
+    ask: ["Take Jo’s till shift, 12:00 to 18:00.", "Knows the till, and offered to do extra."],
   },
 ];

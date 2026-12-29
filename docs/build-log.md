@@ -126,3 +126,16 @@ Two things to plan for:
 **What went wrong:** the AWS MCP server didn't start because `uvx` isn't installed. We used the locally installed skill and the AWS CLI instead.
 
 **Cost:** $0. Only read-only calls were made.
+
+## 2026-12-29: Home page
+
+**What we did:** built the home page, then polished it. It has a rota example that repairs itself when you press "Sam's out", a section on different kinds of workplace, how it works, the rules, and saying no. The `aws-amplify` skill was not used, because nothing here touches Amplify. Nothing was deployed.
+
+**What went wrong and how we fixed it:**
+
+- The hero photo jumped instead of sliding. Tailwind 4 moves elements with `translate`, but the animation was set on `transform`. It now animates `translate`.
+- Some photos loaded too small for their crop and looked soft. Their `sizes` values now match the crop.
+- The page only spoke to cafes. It now speaks to any team that works shifts, and the cafe is one example.
+- The free photo sites limited our searches, so the workplace photos are still all from cafes.
+
+**Cost:** $0.

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cabin, Caprasimo } from "next/font/google";
 import "./globals.css";
 
@@ -14,14 +14,22 @@ const body = Cabin({
 });
 
 export const metadata: Metadata = {
-  title: "Sam’s Out: find shift cover for your cafe",
+  title: "Sam’s Out: find cover for any shift",
   description:
     "Someone can’t come in. Sam’s Out repairs the rota, says why, and lists who to call.",
 };
 
+export const viewport: Viewport = {
+  themeColor: "#dbe9e5",
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-GB" className={`${display.variable} ${body.variable}`}>
+    <html
+      lang="en-GB"
+      data-scroll-behavior="smooth"
+      className={`${display.variable} ${body.variable}`}
+    >
       <body>{children}</body>
     </html>
   );
