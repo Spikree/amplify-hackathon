@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/* Shift colours follow the colour-coded chopping boards used in cafe kitchens. */
+@theme {
+  --color-counter: #dbe9e5;
+  --color-steel: #f5f9f8;
+  --color-apron: #1b2a41;
+  --color-apron-soft: #46546a;
+  --color-board-yellow: #f7c437;
+  --color-board-blue: #2768a8;
+  --color-board-green: #14735a;
+  --color-board-red: #c42b22;
+  --font-display: var(--font-caprasimo), Georgia, serif;
+  --font-sans: var(--font-cabin), system-ui, sans-serif;
+}
+
+html {
+  color-scheme: light;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-counter);
+  color: var(--color-apron);
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-apron);
+  outline-offset: 3px;
+}
+
+/* Butcher's apron stripe. It always means "nobody is here". */
+.apron-stripe {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--color-apron) 0 var(--stripe, 14px),
+    #fff var(--stripe, 14px) calc(var(--stripe, 14px) * 1.5)
+  );
+}
+
+/* The Friday rota. Bars share one layer, so a shift can slide between people. */
+.rota {
+  --row: 4rem;
+  --names: 6.25rem;
+  position: relative;
+}
+
+.rota-row {
+  height: var(--row);
+}
+
+.rota-layer {
+  position: absolute;
+  inset: 0 0 0 var(--names);
+  pointer-events: none;
+}
+
+.rota-slot {
+  position: absolute;
+  top: 0.375rem;
+  left: calc(var(--from) * 100%);
+  width: calc(var(--length) * 100%);
+  height: calc(var(--row) - 0.75rem);
+  transform: translateY(calc(var(--person) * var(--row)));
+}
+
+.rota-shift {
+  transition:
+    transform 700ms cubic-bezier(0.3, 1.25, 0.5, 1) var(--wait, 0ms),
+    background-color 200ms,
+    color 200ms;
+}
+
+.hero-photo {
+  transition:
+    transform 600ms cubic-bezier(0.6, 0, 0.3, 1),
+    visibility 0s;
+}
+
+.hero-photo[data-shown="false"] {
+  visibility: hidden;
+  transition:
+    transform 600ms cubic-bezier(0.6, 0, 0.3, 1),
+    visibility 0s 600ms;
+}
+
+@media (min-width: 40rem) {
+  .rota {
+    --names: 9rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .rota {
+    --row: 3.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .rota-shift,
+  .hero-photo,
+  .hero-photo[data-shown="false"] {
+    transition: none;
+  }
+}
