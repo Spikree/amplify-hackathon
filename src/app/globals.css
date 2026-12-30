@@ -102,8 +102,8 @@ body {
     visibility 0s 600ms;
 }
 
-/* On the login screens, a shift slides in to cover the stripes. */
-.auth-shift {
+/* A shift slides in to cover a gap. */
+.step-in {
   animation: step-in 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
@@ -131,12 +131,20 @@ body {
   }
 }
 
+/* The demo's week: time runs across, two columns for each hour from 7am to 9pm. */
+@layer components {
+  .shift-lines {
+    display: grid;
+    grid-template-columns: repeat(28, minmax(0, 1fr));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
 
-  .auth-shift {
+  .step-in {
     animation: none;
   }
 

@@ -34,8 +34,8 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 ```text
 src/
   solver/        pure logic: no React, database, clock or network
-    types.ts  rules.ts  solve.ts  reasons.ts  bruteForce.ts
-  worker/        thin Web Worker wrapper
+    types.ts  rules.ts  solve.ts  reasons.ts  plan.ts  bruteForce.ts  stress.ts
+  worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and import services
   app/           demo, app, me/[token], api
@@ -81,7 +81,7 @@ export type SolveInput = {
   /** Changes people have already agreed to. */
   lockedChanges: Change[];
   maxChainLength: number; // 3
-  timeLimitMs: number; // 1000
+  timeLimitMs: number; // 10,000
 };
 
 export type RuleCode =
@@ -108,7 +108,12 @@ export type SolveResult = {
   alternatives: Repair[]; // at most 2
   provenBest: boolean; // false if the time limit was hit
   blockers: { shiftId: Id; staffId: Id; rule: RuleCode }[];
+  /** No repair keeps every locked change. Ask the manager before dropping one. */
+  lockedConflict: boolean;
 };
+
+/** The timer is passed in, so the solver never reads a clock itself. */
+export function solve(input: SolveInput, elapsedMs: () => number): SolveResult;
 ```
 
 `now` is passed in, so tests and the demo can control time. `weekKey` is the Monday of the shift's week in the team's time zone.
@@ -123,16 +128,66 @@ export type SolveResult = {
    - If exactly one of their own shifts is in the way, free that shift, add it to the open list, and continue the chain. Stop at `maxChainLength` people.
 5. Also try leaving the shift uncovered.
 6. Drop a branch when it can no longer beat the third-best result found so far.
-7. Stop when the search is finished or time runs out. Set `provenBest` to match.
+7. Before searching, work out which shifts can't be filled without leaving a gap somewhere. The search then knows the fewest gaps it can hope for.
+8. Search repairs with few people first, then allow one more at a time. If time runs out, there is already a sensible answer.
+9. The demo shows its answer after 1 second at most, then keeps checking for up to 10 more. Once the manager acts on a repair, it stops changing.
+10. Stop when the search is finished or time runs out. Set `provenBest` to match.
 
 Details that matter:
 - Never give a person back the shift they just gave up.
 - Check everyone who gains a shift against **all** the rules in the final rota.
 - Two routes to the same final rota count as one result.
+- Someone whose shift was opened by this absence cannot gain a shift in the same repair.
+- Each gained shift can free at most one of that person's own shifts, and only one that is in the way.
 - An existing rule break elsewhere in the rota must not block a repair. Show it as a warning.
 - Use real instants for rest and hours, so clock changes are handled correctly.
 
 `bruteForce.ts` tries every allowed assignment for tiny rotas and is used only in tests. It must use the same chain limits, and share the rule checks but **not** the search code.
+
+### Stress test
+
+`stress.ts` is pure logic on top of `solve()`. It lists the cases, rates each result and ranks training changes. It never starts workers itself.
+
+```ts
+/** One person out for one local day. */
+export type StressCase = { staffId: Id; dayKey: string; absence: Range };
+export type StressRating = "safe" | "fragile" | "breaks" | "unknown";
+export type StressResult = { case: StressCase; rating: StressRating; repair: Repair };
+
+export type TrainingSuggestion = {
+  staffId: Id;
+  skillId: Id;
+  weakSpotsRemoved: number; // fragile or breaks, now safe
+  breaksRemoved: number; // breaks, now safe or fragile
+  unknown: number; // re-tests that hit the time limit
+};
+```
+
+**Building a case**
+- One case per person per local day on which one of their shifts starts, in the team's time zone.
+- The absence covers that whole day, extended to the end of any shift that starts that day. If a shift from the night before runs into it, the absence starts when that shift ends.
+- Set `now` to before the week's first shift. Keep existing absences and unavailable times. Leave `excludedStaffIds` and `lockedChanges` empty.
+
+**Rating a result,** in this order:
+1. `provenBest` is false: `unknown`.
+2. A shift opened by this absence is still uncovered: `breaks`. Shifts that were already uncovered do not count.
+3. `peopleChanged` is 2 or more: `fragile`.
+4. Otherwise: `safe`.
+
+"Breaks" means no repair exists within `maxChainLength`, so the app says so.
+
+**Training suggestions**
+- Try each missing skill on each person, using a copy of the staff list.
+- Re-test only the weak spots. A new skill only adds options, so a safe case stays safe. A test checks this against a full re-run.
+- Use the same time limit for both runs. Skip cases that were unknown the first time.
+- Break ties by staff ID, then skill ID.
+
+**Running it**
+- Use up to 4 workers, and always leave one core free. Each worker solves one case at a time and posts its result, which drives the progress count.
+- Finish the main test and show it before starting training suggestions.
+- Cancel by terminating the workers. Results so far stay on screen, marked incomplete.
+- Give each run an ID and ignore messages from older runs.
+- Keep results in memory only. No server route, table or event is needed.
 
 ## 4. Repair flow
 
@@ -452,10 +507,13 @@ Use the `aws-amplify` skill and official docs. Do not guess. Record the answers 
 |---|---|
 | Rules | Each rule: just inside, exactly on, and just past the limit |
 | Solver | The demo cases, 500 random rotas against brute force, same input gives same output |
+| Stress test | Each rating, an already uncovered shift, a two-shift day, an overnight shift, nobody missing a skill |
+| Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
+| Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
 | Database | Double booking refused, chain swap allowed, other teams' rows hidden |
 | Apply | Old version, repeated request, failure halfway |
-| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change |
+| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run |
 
 ## 12. Rules for the coding agent
 

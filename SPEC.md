@@ -6,7 +6,7 @@ Working title. Read with `ARCHITECTURE.md`. If the two disagree, stop and ask.
 
 It is 6am and Sam can't come in. The manager taps "Sam's out". The rota repairs itself on screen with the least disruptive fix that breaks no rules, says why, and lists who to call.
 
-- **User:** the shift supervisor of a small cafe or shop, about 5 to 25 staff.
+- **User:** whoever runs the rota for any team that works shifts, about 5 to 25 staff. Cafes, shops, salons, warehouses and care homes are all examples.
 - **Problem:** finding cover means ringing around while juggling skills, rest and hours in your head.
 - **Category:** `#workplace-efficiency`
 - **Pitch:** "Break this rota. It fixes itself in front of you."
@@ -22,7 +22,7 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 
 | Stage | Contents | Target |
 |---|---|---|
-| **1** | Solver, `/demo`, call panel, event timeline | 2 Jan |
+| **1** | Solver, `/demo`, call panel, event timeline, rota stress test | 2 Jan |
 | **2** | Manager login, saved rotas, staff links, permanent log | 6 Jan |
 | **3** | Photo to rota with Amazon Bedrock | 9 Jan |
 | **4** | Timed tests with real people, polish | 11 Jan |
@@ -35,18 +35,19 @@ If time runs out, cut stage 3 first. Never cut stage 4 or 5.
 ## 3. Stage 1: solver and demo
 
 ### Demo data
-One fictional cafe, 10 staff, one week. Skills: till, kitchen, keyholder. Phone numbers use the fictional range 07700 900000 to 900999. The demo has a fixed date and a fake clock, so it never goes out of date.
+One fictional cafe, 15 staff, one week. Skills: till, kitchen, keyholder. Phone numbers use the fictional range 07700 900000 to 900999. The demo has a fixed date and a fake clock, so it never goes out of date.
 
 The data must include:
 - an absence solved by one direct cover
 - an absence that needs a three-person chain
 - an absence where a volunteer is chosen over an equally good non-volunteer
 - an absence that cannot be covered, with the reason shown
+- one training change that removes at least 3 weak spots in the stress test
 
 ### Screens
-- **Week grid**, one row per person. On phones, show one day at a time.
+- **Week chart:** days down the side, time across the top. People working the same hours share a block, with a name tag each. While a repair is showing, unchanged days fold away. On phones, show one day at a time.
 - **Mark someone as out:** tap the person, choose the shift, day or week.
-- **Repair:** affected shifts turn red, then move to their new owner. Respect the reduced-motion setting.
+- **Repair:** affected shifts turn red, then the new person slides in. Number each change, and say it in words. Respect the reduced-motion setting.
 - **Repair panel:** the best option, up to 2 alternatives, reasons, people affected.
 - **Cause chaos:** makes 3 people unavailable at once.
 - **Volunteer toggle**, **undo** and **reset**.
@@ -92,13 +93,40 @@ Each repair lists who to call, soonest shift first, with a `tel:` link and three
 ### Timeline
 Every action is recorded with its time, plus **time to cover**: from marking someone as out to the repair being applied. Never record why someone is off.
 
+### Rota stress test
+Finds where the rota would struggle before anyone is off. Build it only after the solver passes its tests.
+
+**What it tests:** for each person and each day they work, pretend they are out for that day and solve it. An overnight shift belongs to the day it starts. The whole week is tested, as if it had not started yet. The real rota never changes.
+
+| Rating | Meaning |
+|---|---|
+| **Safe** | Every shift is covered and one person changes |
+| **Fragile** | Every shift is covered, but two or more people change |
+| **Breaks** | At least one shift stays uncovered |
+| **Unknown** | The solver hit its time limit |
+
+The absent person is not counted. A **weak spot** is a fragile or breaks result. Unknown results are counted separately, never as safe or weak.
+
+**What it shows:**
+- **Heatmap** on the week chart. Each tested day has a word or symbol as well as a colour.
+- **Weak spot list**, breaks first. Tapping one plays that failure and its repair on a copy of the rota.
+- **Training suggestions:** add each missing skill to each person, one at a time, and run the test again. Rank by weak spots that become safe, then by breaks that no longer break. Leave out changes that help nothing.
+- **Progress and cancel.** The screen stays usable during a run. If the rota changes, old results are marked out of date.
+
+**Wording:**
+- A weak spot is a gap in the rota, never a person's fault. Say "Tuesday close has no backup keyholder", not "Jo is a weak spot".
+- Training suggestions say "in this simulation". They are not a promise, or a judgement of anyone.
+
 ### Stage 1 is done when
 - [ ] A stranger can open `/demo` on a phone, break the rota and understand the fix without help
 - [ ] All four demo cases work
 - [ ] The solver matches a brute-force solver on 500 random small rotas
 - [ ] The demo makes no network calls after the page loads
-- [ ] A typical repair (10 staff, 3 absent) takes under 300 ms on a mid-range phone. This is a target; measure it
+- [ ] A typical repair (15 staff, 3 absent) takes under 300 ms on a mid-range phone. This is a target; measure it
 - [ ] It works by keyboard, and colour is never the only signal
+- [ ] The stress test rates every person and day worked in the demo week, with no unknown results
+- [ ] One suggested training change removes at least 3 weak spots in the demo
+- [ ] The stress test can be cancelled, and the page responds to taps while it runs
 
 ## 4. Stage 2: real use
 

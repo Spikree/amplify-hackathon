@@ -6,7 +6,7 @@ export type AuthResult = { ok: true; confirmEmail?: boolean } | { ok: false; mes
 
 const notConnected: AuthResult = {
   ok: false,
-  message: "Accounts aren’t switched on yet. You can still try the example rota on the home page.",
+  message: "Accounts aren’t switched on yet. You can still try the demo from the home page.",
 };
 
 export const signUp: (details: {

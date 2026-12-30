@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { HeroRota } from "@/components/home/HeroRota";
+import { Workplaces } from "@/components/home/Workplaces";
 import { Mark } from "@/components/Mark";
 import counter from "@/images/home/counter.jpg";
 import kitchen from "@/images/home/kitchen.jpg";
@@ -9,22 +10,6 @@ import team from "@/images/home/team.jpg";
 const links = [
   { href: "#how", label: "How it works" },
   { href: "#rules", label: "The rules" },
-];
-
-/** Skills are whatever a team calls them, so each kind of workplace has its own. */
-const workplaces = [
-  { name: "Cafes", skills: ["Keys", "Till", "Kitchen"] },
-  { name: "Shops", skills: ["Keys", "Till", "Stockroom"] },
-  { name: "Salons", skills: ["Cutting", "Colour", "Front desk"] },
-  { name: "Warehouses", skills: ["Forklift", "Packing", "Loading"] },
-  { name: "Care homes", skills: ["Medication", "First aid", "Kitchen"] },
-  { name: "Gyms", skills: ["Lifeguard", "Classes", "Front desk"] },
-];
-
-const skillColours = [
-  "bg-board-yellow text-apron",
-  "bg-board-blue text-white",
-  "bg-board-green text-white",
 ];
 
 const steps = [
@@ -108,26 +93,7 @@ export default function Home() {
           </p>
         </HeroRota>
 
-        <section className="bg-steel px-(--edge) py-16 lg:py-24">
-          <h2 className={heading}>Works wherever people work shifts</h2>
-          <p className="max-w-[35rem] pt-3 text-xl text-pretty">
-            You name the skills each shift needs. It only suggests people who have them.
-          </p>
-          <ul className="mt-8 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:mt-10 lg:grid-cols-3 lg:gap-y-10">
-            {workplaces.map(({ name, skills }) => (
-              <li key={name} className="border-t border-apron/30 pt-4">
-                <h3 className="text-2xl font-bold leading-tight">{name}</h3>
-                <ul className="flex flex-wrap gap-1.5 pt-3 text-base font-bold">
-                  {skills.map((skill, index) => (
-                    <li key={skill} className={`rounded-md px-3 py-1.5 ${skillColours[index]}`}>
-                      {skill}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Workplaces headingClass={heading} />
 
         <section id="how" className="bg-board-yellow px-(--edge) py-16 lg:py-28">
           <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-8">
@@ -213,12 +179,12 @@ export default function Home() {
             <h2 className={heading}>
               <span className="block">Break this rota.</span> It fixes itself in front of you.
             </h2>
-            <a
-              href="#friday"
+            <Link
+              href="/demo"
               className="flex min-h-14 items-center rounded-lg bg-board-yellow px-7 text-lg font-bold text-apron transition-colors hover:bg-white active:translate-y-px"
             >
-              Try Friday’s rota
-            </a>
+              Try a full week
+            </Link>
           </div>
         </section>
       </main>

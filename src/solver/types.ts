@@ -1,0 +1,76 @@
+export type Id = string;
+/** Epoch milliseconds. Ranges are [start, end). */
+export type Range = { start: number; end: number };
+
+export type Staff = {
+  id: Id;
+  name: string;
+  skillIds: Id[];
+  maxWeekMinutes: number;
+  recentCovers: number;
+  unavailable: Range[];
+  volunteerWindows: Range[];
+};
+
+/** `weekKey` is the Monday of the shift's week in the team's time zone. */
+export type Shift = Range & { id: Id; skillId: Id; weekKey: string };
+
+export type Assignment = { shiftId: Id; staffId: Id };
+export type Change = { shiftId: Id; from: Id | null; to: Id };
+
+export type SolveInput = {
+  now: number;
+  minRestMinutes: number;
+  staff: Staff[];
+  /** Include shifts around the edges of the week, so rest is checked correctly. */
+  shifts: Shift[];
+  assignments: Assignment[];
+  absences: { staffId: Id; range: Range }[];
+  /** People who said no, or are being skipped, in this incident. */
+  excludedStaffIds: Id[];
+  /** Changes people have already agreed to. */
+  lockedChanges: Change[];
+  maxChainLength: number;
+  timeLimitMs: number;
+};
+
+export type RuleCode =
+  | "MISSING_SKILL"
+  | "OVERLAP"
+  | "REST"
+  | "MAX_HOURS"
+  | "UNAVAILABLE"
+  | "ABSENT"
+  | "EXCLUDED"
+  | "ALREADY_STARTED";
+
+export type Score = {
+  uncovered: number;
+  peopleChanged: number;
+  nonVolunteers: number;
+  recentCovers: number;
+  minutesMoved: number;
+};
+
+export type ReasonCode = "SKILL" | "VOLUNTEERED" | "FREE" | "SWAP" | "REST" | "HOURS";
+export type Reason = { staffId: Id; code: ReasonCode; values: Record<string, string | number> };
+
+export type Repair = {
+  changes: Change[];
+  uncoveredShiftIds: Id[];
+  score: Score;
+  reasons: Reason[];
+};
+
+export type Blocker = { shiftId: Id; staffId: Id; rule: RuleCode };
+
+export type SolveResult = {
+  best: Repair;
+  /** At most 2. */
+  alternatives: Repair[];
+  /** False if the time limit was hit. */
+  provenBest: boolean;
+  blockers: Blocker[];
+  /** No repair keeps every locked change. Ask the manager before dropping one. */
+  lockedConflict: boolean;
+};

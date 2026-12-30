@@ -52,7 +52,7 @@ export function AuthScreen({
         aria-hidden="true"
         className="apron-stripe relative hidden overflow-hidden [--stripe:22px] lg:block"
       >
-        <div className="auth-shift absolute left-0 top-[36%] w-[82%] rounded-r-2xl bg-apron py-3 pr-3">
+        <div className="step-in absolute left-0 top-[36%] w-[82%] rounded-r-2xl bg-apron py-3 pr-3">
           <div className="rounded-r-xl bg-board-yellow px-8 py-7">
             <p className="truncate font-display text-4xl leading-tight xl:text-5xl">{shift.who}</p>
             <p className="pt-1 text-xl font-semibold">{shift.job}</p>

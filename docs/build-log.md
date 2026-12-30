@@ -155,3 +155,21 @@ Two things to plan for:
 **What went wrong:** nothing. One web search found similar names, but no shift app called exactly "Covered". This was not a trademark check.
 
 **Cost:** $0.
+
+## 2026-12-30: Stage 1, solver and demo
+
+**What we did:** built the six rules, the repair solver and the `/demo` page: a week grid, marking people out, calls with yes, no or no answer, cause chaos, undo, reset and a timeline. It all runs in the browser. The `aws-amplify` skill was not used, because nothing here touches Amplify. The stress test is planned next. Nothing was deployed.
+
+**How we checked it:** the solver matches a brute-force solver on 500 random small rotas, and on over 20,000 more in one-off runs. Browser tests cover desktop and phone sizes, keyboard use, and working with the network cut after loading.
+
+**What went wrong and how we fixed it:**
+
+- Vitest needed newer Node types, so `@types/node` went from 20 to 24.
+- npm skipped a native file that Vitest needs. We rebuilt the lock file from scratch, so a clean install now works.
+- The first random test rotas rarely needed swaps, which are the hardest part. We changed the generator to produce more of them.
+
+- The first chart took too long to understand. It now shows days against time, with people as name tags.
+- With 24 people and 70 shifts, the chart was over 2,000 px tall. People on the same shift now share a block, and unchanged days fold away while a repair is showing.
+- With several people out, the solver could run out of time and say nobody could cover, when part of it could be fixed. It now spots dead ends first and tries small repairs before big ones. The demo now has 15 people and 45 shifts. We raised the time limit from 1 second to 10, because a few cases take several seconds to prove. The page still shows a repair within about a second, then keeps checking until the manager acts on it. We kept a limit because some take longer still, and the page says so when that happens.
+
+**Cost:** $0.
