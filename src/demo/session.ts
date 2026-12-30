@@ -1,3 +1,4 @@
+import type { StressResult } from "@/solver/stress";
 import type { Plan, PlanRequest } from "@/solver/plan";
 import { hasStarted, overlaps } from "@/solver/rules";
 import type { Assignment, Change, Id, Range, Repair } from "@/solver/types";
@@ -90,6 +91,24 @@ export function planRequest(session: Session, now: number): PlanRequest {
     },
   };
 }
+
+/** One stress test case, set up as if it had happened. It's a copy, so the real rota is safe. */
+export const playCase = (session: Session, { case: test, repair, blockers }: StressResult): Session => ({
+  ...session,
+  incident: {
+    openedAt: test.absence.start,
+    absences: [{ staffId: test.staffId, range: test.absence }],
+    saidNo: [],
+    noAnswer: [],
+    agreed: [],
+    planning: false,
+    chosen: 0,
+    plan: {
+      result: { best: repair, alternatives: [], provenBest: true, blockers, lockedConflict: false },
+      tryAgainIds: [],
+    },
+  },
+});
 
 const sameChange = (a: Change) => (b: Change) => a.shiftId === b.shiftId && a.to === b.to;
 

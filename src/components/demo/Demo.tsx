@@ -1,17 +1,32 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dayOf, dayRange, days, DEMO_START, examples } from "@/demo/data";
-import { chosenRepair, personById, shiftsLeft, type Absence, type Session } from "@/demo/session";
+import {
+  chosenRepair,
+  personById,
+  playCase,
+  shiftById,
+  shiftsLeft,
+  type Absence,
+  type Session,
+} from "@/demo/session";
+import type { StressResult } from "@/solver/stress";
 import { clock, count, duration, list, logLine } from "@/demo/words";
 import type { Id } from "@/solver/types";
 import { OutDialog } from "./OutDialog";
 import { RepairPanel } from "./RepairPanel";
-import { useDemo } from "./useDemo";
-import { WeekGrid } from "./WeekGrid";
+import { dayOfCase, StressCaseDetail, StressPanel } from "./StressPanel";
+import { RED_MS, useDemo } from "./useDemo";
+import { useStress } from "./useStress";
+import { ratingKey, WeekGrid } from "./WeekGrid";
 
 const tool =
   "min-h-11 cursor-pointer rounded-lg border-2 border-apron px-4 text-base font-bold transition-colors hover:bg-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
+/** On small screens, jumps from the chart to the panel below it. */
+const panelLink =
+  "sticky bottom-3 mt-3 z-20 flex min-h-14 items-center justify-center rounded-lg bg-apron px-5 text-lg font-bold text-white shadow-board [--focus:#fff] xl:hidden";
 
 export function Demo() {
   const { session, canUndo, settled, act, now } = useDemo();
@@ -19,6 +34,32 @@ export function Demo() {
   const [picked, setPicked] = useState<{ staffId: Id; shiftId?: Id; at: number }>();
   const chaosTurn = useRef(0);
   const { incident } = session;
+  const stress = useStress(session);
+  const [testing, setTesting] = useState(false);
+  const [playing, setPlaying] = useState<{ result: StressResult; settled: boolean }>();
+  const chart = useRef<HTMLElement>(null);
+
+  // A test plays like the real thing: the shift turns red, then the repair moves in.
+  useEffect(() => {
+    if (!playing || playing.settled) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => setPlaying({ ...playing, settled: true }), still ? 0 : RED_MS);
+    return () => clearTimeout(timer);
+  }, [playing]);
+
+  function openTest() {
+    setTesting(true);
+    setPlaying(undefined);
+    if (!stress.run) stress.start(session);
+  }
+
+  function play(result: StressResult) {
+    setPlaying({ result, settled: false });
+    setDay(dayOfCase(result));
+    // On a phone the results sit below the chart, so go back up to watch it.
+    if (chart.current && chart.current.getBoundingClientRect().top < 0)
+      chart.current.scrollIntoView();
+  }
 
   function markOut(absences: Absence[]) {
     setDay(Math.max(0, dayOf(absences[0].range.start)));
@@ -43,6 +84,72 @@ export function Demo() {
       );
       return;
     }
+  }
+
+  if (testing && stress.run) {
+    const { run } = stress;
+    return (
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start">
+        <div className="min-w-0">
+          <div className="pb-4">
+            <button type="button" onClick={() => setTesting(false)} className={tool}>
+              Back to the rota
+            </button>
+          </div>
+          <section
+            ref={chart}
+            aria-label="Stress test of this week’s rota"
+            className="scroll-mt-4 rounded-xl border border-apron/15 bg-white p-3 shadow-board sm:p-5"
+          >
+            <WeekGrid
+              session={playing ? playCase(run.session, playing.result) : run.session}
+              settled={playing?.settled ?? false}
+              day={day}
+              onDay={setDay}
+              onPick={(staffId, shiftId) => {
+                const on = shiftId && dayOf(shiftById(shiftId).start);
+                const result = run.results.find(
+                  (r) => r.case.staffId === staffId && dayOfCase(r) === on,
+                );
+                if (result) play(result);
+              }}
+              ratings={
+                new Map(run.results.map((r) => [ratingKey(r.case.staffId, dayOfCase(r)), r.rating]))
+              }
+            />
+          </section>
+          <a href="#results" className={panelLink}>
+            {playing ? "See what this means" : "See the weak spots"}
+          </a>
+        </div>
+        <section
+          id="results"
+          aria-label="Stress test results"
+          className="scroll-mt-4 rounded-xl border border-apron/15 bg-steel p-5 shadow-board"
+        >
+          <p role="status" className="sr-only">
+            {run.status === "running" ? "Testing the week" : "Test finished"}
+          </p>
+          {playing ? (
+            <StressCaseDetail
+              key={`${playing.result.case.staffId}-${playing.result.case.dayKey}`}
+              run={run}
+              result={playing.result}
+              settled={playing.settled}
+              onBack={() => setPlaying(undefined)}
+            />
+          ) : (
+            <StressPanel
+              run={run}
+              stale={stress.stale}
+              onCancel={stress.cancel}
+              onAgain={() => stress.start(session)}
+              onPlay={play}
+            />
+          )}
+        </section>
+      </div>
+    );
   }
 
   return (
@@ -72,6 +179,9 @@ export function Demo() {
           >
             Reset
           </button>
+          <button type="button" onClick={openTest} className={`${tool} sm:ml-auto`}>
+            Find weak spots
+          </button>
         </div>
         <section
           aria-label="This week’s rota"
@@ -88,7 +198,7 @@ export function Demo() {
         {incident && settled && (
         <a
           href="#repair"
-          className="sticky bottom-3 mt-3 z-20 flex min-h-14 items-center justify-center rounded-lg bg-apron px-5 text-lg font-bold text-white shadow-board [--focus:#fff] xl:hidden"
+          className={panelLink}
         >
           {repairLink(session)}
         </a>

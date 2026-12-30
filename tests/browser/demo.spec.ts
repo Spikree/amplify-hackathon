@@ -78,3 +78,47 @@ test("doesn't wait for an old search after undo", async ({ page }) => {
   await page.getByText("Alex’s out on Monday").click();
   await expect(page.getByRole("heading", { name: "Fixed if 1 person says yes" })).toBeVisible({ timeout: 4000 });
 });
+
+test("finds weak spots, plays one on a copy, and leaves the rota alone, with no network", async ({ page, context }) => {
+  await page.goto("/demo", { waitUntil: "networkidle" });
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Find weak spots" }).click();
+  await expect(page.getByRole("heading", { name: "13 weak spots" })).toBeVisible();
+  await expect(page.getByText("Clears 9 of 13 weak spots").first()).toBeVisible();
+
+  await page.getByRole("button", { name: /Tuesday opening has no backup with keys/ }).click();
+  await expect(page.getByRole("heading", { name: /^Why nobody can take Tuesday opening/ })).toBeVisible();
+  await expect(bar(page, /^Nobody, Tuesday, opening.*needs cover/)).toBeAttached();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByRole("button", { name: "Back to results" }).click();
+  await page.getByRole("button", { name: "Back to the rota" }).click();
+  await expect(bar(page, /^Sam, Tuesday, opening, 7am to 2pm$/)).toBeAttached();
+  expect(requests).toEqual([]);
+});
+
+test("can cancel a stress test, and says when results are out of date", async ({ page }) => {
+  // Slows each case down, so there is time to cancel.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown) {
+      setTimeout(() => post.call(this, message), 150);
+    };
+  });
+  await page.goto("/demo", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Find weak spots" }).click();
+  await expect(page.getByText(/^[1-9]\d* of 45 tests done/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(/You stopped this test/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to the rota" }).click();
+  await page.getByRole("button", { name: /^Lee: mark as out/ }).click();
+  await page.getByRole("checkbox", { name: "Monday" }).setChecked(true, { force: true });
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Find weak spots" }).click();
+  await expect(page.getByText(/results are out of date/)).toBeVisible();
+  await page.getByRole("button", { name: "Test again" }).click();
+  await expect(page.getByText(/results are out of date/)).toHaveCount(0);
+});

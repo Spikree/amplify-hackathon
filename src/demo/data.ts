@@ -67,7 +67,7 @@ export const team: DemoStaff[] = [
   staff("Kai", ["kitchen"], 30, "07700 900527", { unavailable: [dayRange(WED)] }),
   staff("Bea", ["till"], 30, "07700 900588"),
   staff("Finn", ["till"], 24, "07700 900604"),
-  staff("Isla", ["till"], 24, "07700 900619"),
+  staff("Ivy", ["till"], 24, "07700 900619"),
 ];
 
 type Row = [day: number, from: number, to: number, skill: Id, who: string];
@@ -109,12 +109,12 @@ const rows: Row[] = [
   [SUN, 15, 21, "kitchen", "dee"],
   [MON, 15, 21, "till", "bea"],
   [TUE, 15, 21, "till", "finn"],
-  [WED, 15, 21, "till", "isla"],
+  [WED, 15, 21, "till", "ivy"],
   [THU, 15, 21, "till", "bea"],
   [FRI, 15, 21, "till", "finn"],
-  [SAT, 15, 21, "till", "isla"],
+  [SAT, 15, 21, "till", "ivy"],
   [SUN, 15, 21, "till", "bea"],
-  [MON, 10, 17, "till", "isla"],
+  [MON, 10, 17, "till", "ivy"],
   [WED, 10, 17, "till", "finn"],
   [FRI, 10, 17, "till", "bea"],
 ];

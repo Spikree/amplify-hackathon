@@ -1,6 +1,8 @@
 import type { Blocker, Change, Id, Range, Reason, Repair, RuleCode, Shift } from "@/solver/types";
 import { dayOf, days, skills } from "./data";
-import { personById, shiftById, type LogEntry } from "./session";
+import type { StressResult } from "@/solver/stress";
+import { overlaps } from "@/solver/rules";
+import { personById, shiftById, type LogEntry, type Session } from "./session";
 
 export const clock = (time: number) => new Date(time).toISOString().slice(11, 16);
 /** 7am, 2pm or 8:30am: quicker to read than 07:00. */
@@ -144,3 +146,30 @@ export function logLine(entry: LogEntry): string {
         : `Rota changed. Time to cover: ${duration(entry.took)}`;
   }
 }
+
+/** Names the gap in the rota, never the person who might be out. */
+export function gapTitle({ assignments }: Session, { case: test, repair, rating }: StressResult) {
+  const empty = repair.uncoveredShiftIds;
+  const opened = assignments
+    .filter(
+      ({ shiftId, staffId }) =>
+        staffId === test.staffId && overlaps(test.absence, shiftById(shiftId)),
+    )
+    .map(({ shiftId }) => shiftId);
+  const named = (ids: Id[]) =>
+    list(
+      ids.map((id) => {
+        const shift = shiftById(id);
+        return `${days[dayOf(shift.start)]} ${jobOf(shift).toLowerCase()}`;
+      }),
+    );
+  if (rating === "unknown") return `${named(opened)} couldn’t be checked in time`;
+  if (empty.length > 0)
+    return empty.every((id) => shiftById(id).skillId === "keys")
+      ? `${named(empty)} ${empty.length > 1 ? "have" : "has"} no backup with keys`
+      : `${named(empty)} ${empty.length > 1 ? "have" : "has"} no backup`;
+  return `${named(opened)} ${opened.length > 1 ? "take" : "takes"} ${count(repair.score.peopleChanged, "call")} to cover`;
+}
+
+export const skillGained = (name: string, skillId: Id) =>
+  skillId === "keys" ? `If ${name} had keys` : `If ${name} knew the ${skills[skillId].toLowerCase()}`;

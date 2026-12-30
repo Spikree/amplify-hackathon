@@ -6,7 +6,7 @@ import { freshHistory, planRequest, reducer, type Action } from "@/demo/session"
 import type { Answer, Ask } from "@/worker/solver.worker";
 
 /** How long a shift stays red before the repair moves it. */
-const RED_MS = 900;
+export const RED_MS = 900;
 
 type WithoutTime<T> = T extends { at: number } ? Omit<T, "at"> : T;
 

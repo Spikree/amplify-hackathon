@@ -152,7 +152,7 @@ Details that matter:
 /** One person out for one local day. */
 export type StressCase = { staffId: Id; dayKey: string; absence: Range };
 export type StressRating = "safe" | "fragile" | "breaks" | "unknown";
-export type StressResult = { case: StressCase; rating: StressRating; repair: Repair };
+export type StressResult = { case: StressCase; rating: StressRating; repair: Repair; blockers: Blocker[] };
 
 export type TrainingSuggestion = {
   staffId: Id;
@@ -185,7 +185,7 @@ export type TrainingSuggestion = {
 **Running it**
 - Use up to 4 workers, and always leave one core free. Each worker solves one case at a time and posts its result, which drives the progress count.
 - Finish the main test and show it before starting training suggestions.
-- Cancel by terminating the workers. Results so far stay on screen, marked incomplete.
+- Cancel by emptying the queue and ignoring late answers. The workers stay loaded, so another run works offline. Each case has a 1-second limit. Results so far stay on screen, marked incomplete.
 - Give each run an ID and ignore messages from older runs.
 - Keep results in memory only. No server route, table or event is needed.
 

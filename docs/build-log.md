@@ -173,3 +173,15 @@ Two things to plan for:
 - With several people out, the solver could run out of time and say nobody could cover, when part of it could be fixed. It now spots dead ends first and tries small repairs before big ones. The demo now has 15 people and 45 shifts. We raised the time limit from 1 second to 10, because a few cases take several seconds to prove. The page still shows a repair within about a second, then keeps checking until the manager acts on it. We kept a limit because some take longer still, and the page says so when that happens.
 
 **Cost:** $0.
+
+## 2026-12-30: Stage 1, rota stress test
+
+**What we did:** added "Find weak spots" to the demo. It tests each person being out on each day they work, marks the result on the week chart, lists the weak spots, and suggests training. Tapping a weak spot plays it on a copy of the rota. It all runs in the browser. The `aws-amplify` skill was not used, because nothing here touches Amplify. Nothing was deployed.
+
+**What it found in the demo week:** 45 tests, 13 weak spots and no unknown results. Five leave a gap, all because nobody else with keys can take the shift. Giving one more person keys clears 9 of the 13 in the simulation.
+
+**How we checked it:** tests for each rating, night shifts, two shifts in a day and shifts that were empty already. A full re-run confirms that adding a skill never makes a safe day weak. Browser tests cover cancelling, out-of-date results and working offline, on desktop and phone sizes.
+
+**What went wrong and how we fixed it:** the plan was to cancel by shutting the workers down, but restarting them could need the network. Cancelling now clears the queue instead.
+
+**Cost:** $0.
