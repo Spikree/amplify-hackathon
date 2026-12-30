@@ -14,9 +14,9 @@ const body = Cabin({
 });
 
 export const metadata: Metadata = {
-  title: "Sam’s Out: find cover for any shift",
+  title: "Covered: the rota that repairs itself",
   description:
-    "Someone can’t come in. Sam’s Out repairs the rota, says why, and lists who to call.",
+    "Someone can’t come in. Covered repairs the rota, says why, and lists who to call.",
 };
 
 export const viewport: Viewport = {

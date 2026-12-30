@@ -1,4 +1,4 @@
-# Sam's Out: product spec
+# Covered: product spec
 
 Working title. Read with `ARCHITECTURE.md`. If the two disagree, stop and ask.
 

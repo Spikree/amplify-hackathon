@@ -1,4 +1,4 @@
-# Sam's Out: architecture
+# Covered: architecture
 
 Read with `SPEC.md`.
 

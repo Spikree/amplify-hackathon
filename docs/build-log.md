@@ -147,3 +147,11 @@ Two things to plan for:
 **What went wrong and how we fixed it:** the top bar was too busy, so it now has only "Log in" and "Sign up". The login form had too much empty space beside it, so the artwork now starts next to it.
 
 **Cost:** $0.
+
+## 2026-12-30: Renamed the app to Covered
+
+**What we did:** changed the name from "Sam's Out" to "Covered" across the site, README, spec and architecture. The example still uses Sam. The repo and Amplify project keep the name `amplify-hackathon`.
+
+**What went wrong:** nothing. One web search found similar names, but no shift app called exactly "Covered". This was not a trademark check.
+
+**Cost:** $0.

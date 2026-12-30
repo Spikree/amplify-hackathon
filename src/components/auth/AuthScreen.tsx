@@ -31,7 +31,7 @@ export function AuthScreen({
             className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl"
           >
             <Mark className="size-8 sm:size-9" />
-            Sam’s Out
+            Covered
           </Link>
         </header>
         <main className="m-auto w-full max-w-[27rem] py-8 lg:mx-0">

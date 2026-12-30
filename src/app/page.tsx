@@ -81,7 +81,7 @@ export default function Home() {
           <header className="flex items-center justify-between gap-6">
             <p className="flex items-center gap-2.5 font-display text-xl sm:text-2xl">
               <Mark className="size-8 sm:size-9" />
-              Sam’s Out
+              Covered
             </p>
             <nav
               aria-label="Account"
@@ -227,11 +227,11 @@ export default function Home() {
         <div className="flex flex-col gap-6 border-t border-white/25 py-10 lg:flex-row lg:items-center lg:gap-16">
           <p className="flex items-center gap-2.5 whitespace-nowrap font-display text-xl text-white">
             <Mark className="size-8" />
-            Sam’s Out
+            Covered
           </p>
           <p className="max-w-[40rem] text-pretty">
             The example cafe, its staff and their phone numbers are made up. The people pictured come from
-            public domain (CC0) photos and have no connection with Sam’s Out.
+            public domain (CC0) photos and have no connection with Covered.
           </p>
           <nav
             aria-label="Footer"
