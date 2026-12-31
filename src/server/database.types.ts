@@ -647,6 +647,39 @@ export type Database = {
         }
         Relationships: []
       }
+      wanted_shifts: {
+        Row: {
+          incident_id: string
+          shift_id: string
+          team_id: string
+        }
+        Insert: {
+          incident_id: string
+          shift_id: string
+          team_id: string
+        }
+        Update: {
+          incident_id?: string
+          shift_id?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wanted_shifts_team_id_incident_id_fkey"
+            columns: ["team_id", "incident_id"]
+            isOneToOne: false
+            referencedRelation: "incidents"
+            referencedColumns: ["team_id", "id"]
+          },
+          {
+            foreignKeyName: "wanted_shifts_team_id_shift_id_fkey"
+            columns: ["team_id", "shift_id"]
+            isOneToOne: false
+            referencedRelation: "shifts"
+            referencedColumns: ["team_id", "id"]
+          },
+        ]
+      }
     }
     Views: {
       recent_covers: {
