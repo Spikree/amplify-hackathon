@@ -1,0 +1,250 @@
+/*
+ * Movement for the home and login pages. Each animation only says where something starts from. So
+ * where it can't play, or someone has asked for less motion, the finished picture is what shows.
+ * Nothing repeats by itself or runs for longer than five seconds.
+ */
+
+/* A number that can count up. Set --count to where it ends. */
+@property --count {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.play-count {
+  counter-reset: count var(--count);
+
+  &::before {
+    content: counter(count);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* One small movement each. --at is when it starts, counted from when its picture plays. */
+  .play-pop {
+    animation: pop 450ms var(--at, 0s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* A tick that makes room for itself inside a button. */
+  .play-tick {
+    animation: tick-in 300ms var(--at, 0s) both;
+  }
+
+  .play-slide {
+    animation: slide 800ms var(--at, 0s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* A letter springing up from below the page. */
+  .play-rise {
+    animation: rise 700ms var(--at, 0s) cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+
+  .play-fade {
+    animation: fade 300ms var(--at, 0s) both;
+  }
+
+  .play-darken {
+    animation: darken 500ms var(--at, 0s) both;
+  }
+
+  .play-light {
+    animation: light 500ms var(--at, 0s) both;
+  }
+
+  .play-press {
+    animation: press 350ms var(--at, 0s) both;
+  }
+
+  .play-choose {
+    animation: choose 200ms var(--at, 0s) both;
+  }
+
+  .play-hatch {
+    animation: hatch-in 350ms var(--at, 0s) both;
+  }
+
+  .play-grow {
+    animation: grow 900ms var(--at, 0s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .play-count {
+    animation: count 1s var(--at, 0s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* The "Now" line moving through the day. */
+  .play-sweep {
+    animation: sweep 1.3s var(--at, 0s) cubic-bezier(0.45, 0, 0.2, 1) both;
+  }
+
+  /* Someone's phone, ringing twice. */
+  .play-ring {
+    animation: ring 900ms var(--at, 0s) 2 both;
+  }
+
+  /* Someone's photo turning grey, as it does on the rota when they're out. */
+  .play-grey {
+    animation: grey 600ms var(--at, 0s) both;
+  }
+
+  /* A shift that loses its person, turns red, then moves down to someone new. */
+  .play-rescue {
+    animation:
+      slide 800ms 1.9s cubic-bezier(0.22, 1, 0.36, 1) both,
+      needs-cover 1.9s 500ms both;
+  }
+
+  /* The logo's shift stepping in to cover the gap. */
+  .play-cover > :nth-last-child(-n + 2) {
+    --x: -100%;
+    animation: slide 700ms var(--at, 0s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Pictures used as wallpaper stay as they end. */
+  .still [class*="play-"] {
+    animation: none;
+  }
+
+  /* This one follows the scrollbar, so it only moves when the reader does. */
+  @supports (animation-timeline: view()) {
+    /* A statement darkens word by word. --word is how far through it a word falls, from 0 to 1. */
+    .scroll-darken {
+      view-timeline: --statement;
+
+      & span {
+        animation: darken linear both;
+        animation-timeline: --statement;
+        animation-range: cover calc(12% + var(--word) * 36%) cover calc(18% + var(--word) * 36%);
+      }
+    }
+  }
+}
+
+@keyframes pop {
+  from {
+    scale: 0;
+  }
+}
+
+@keyframes tick-in {
+  from {
+    width: 0;
+    margin-inline-end: -0.375rem;
+    scale: 0;
+  }
+}
+
+@keyframes slide {
+  from {
+    translate: var(--x, 0) var(--y, 0);
+  }
+}
+
+@keyframes rise {
+  from {
+    translate: 0 110%;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: var(--low, 0);
+  }
+}
+
+/* The lightest grey that large text can be and still be easy to read. */
+@keyframes darken {
+  from {
+    color: #949494;
+  }
+}
+
+@keyframes light {
+  from {
+    background-color: var(--was, var(--color-muted));
+    color: var(--color-foreground);
+  }
+
+  60% {
+    scale: 1.08;
+  }
+}
+
+@keyframes press {
+  50% {
+    scale: 0.95;
+  }
+}
+
+@keyframes choose {
+  from {
+    border: 1px solid var(--was, var(--color-border));
+  }
+}
+
+@keyframes hatch-in {
+  from {
+    background: var(--color-muted);
+  }
+
+  50% {
+    scale: 0.8;
+  }
+}
+
+@keyframes grow {
+  from {
+    flex-grow: 0;
+    padding-inline: 0;
+  }
+}
+
+@keyframes count {
+  from {
+    --count: 0;
+  }
+}
+
+@keyframes sweep {
+  from {
+    left: 6%;
+  }
+}
+
+@keyframes ring {
+  from {
+    box-shadow: 0 0 0 0 rgb(11 122 85 / 0.6);
+  }
+
+  10%,
+  30% {
+    rotate: -9deg;
+  }
+
+  20%,
+  40% {
+    rotate: 9deg;
+  }
+
+  50% {
+    rotate: 0deg;
+  }
+
+  80%,
+  to {
+    box-shadow: 0 0 0 0.75rem rgb(11 122 85 / 0);
+  }
+}
+
+@keyframes grey {
+  from {
+    filter: none;
+  }
+}
+
+@keyframes needs-cover {
+  8%,
+  85% {
+    background-color: var(--color-shift-red);
+    color: #fff;
+  }
+}

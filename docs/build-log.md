@@ -271,3 +271,20 @@ The first version still looked plain, so we did a second pass after looking at r
 - A browser test now repeats all this at six screen widths, from small phones to desktop.
 
 **Cost:** $0.
+
+## 2026-12-31: One look for the whole site
+
+**What we did:** the home page and the dashboard looked like two different apps. On a new branch, `ui-revamp`, we redesigned every page with one set of colours, buttons and boxes, following the style of Mobbin's home page with our own words and pictures. The dashboard's sidebar is now a top bar. The one font is Schibsted Grotesk, which was made for a news group and keeps I, l and 1 easy to tell apart. The home page also shows well-known companies with shift workers, as examples. The `aws-amplify` skill was not used, because this is design work. Nothing was deployed.
+
+Then we added movement. The two big statements on the home page darken word by word as you scroll. Each small picture acts out its step or rule when it comes into view, and the rota at the top repairs itself once. The giant name in the footer springs up when you reach it. This is CSS and one small component, with no new packages. Nothing repeats by itself or runs for longer than five seconds, and anyone who has asked their device for less motion sees the finished pictures, standing still.
+
+**How we checked it:** all 45 logic, 32 backend and 38 browser tests pass, including new ones for the movement. We also ran an accessibility checker, axe-core, on 32 pages and pop-ups at desktop and phone sizes.
+
+**What went wrong and how we fixed it:**
+
+- Moving between dashboard pages showed nothing until the data arrived. One loading screen for the whole dashboard wasn't enough for Next.js, so each page now has its own.
+- The checker found grey text on yellow that was too faint, and a button whose spoken name left out words shown on it. Both are fixed. What it still lists is harmless, such as shifts in the demo that are switched off.
+
+**Still to do:** the spec says the competition video can't show other companies' logos without permission. Take them off the home page before recording.
+
+**Cost:** $0.

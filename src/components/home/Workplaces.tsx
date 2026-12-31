@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Play } from "./Play";
 
 type Workplace = {
   name: string;
@@ -81,71 +82,70 @@ const workplaces: Workplace[] = [
   },
 ];
 
-export function Workplaces({ headingClass }: { headingClass: string }) {
+export function Workplaces() {
   const [chosen, setChosen] = useState(workplaces[0]);
   const { name, out, needs, hours, people } = chosen;
   const cover = people.find(({ skills }) => skills.includes(needs));
 
   return (
-    <section className="bg-steel px-(--edge) py-16 lg:py-24">
-      <div className="grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-x-8">
-        <div className="lg:col-span-5">
-          <h2 className={headingClass}>Works wherever people work shifts</h2>
-          <p className="pt-3 text-xl text-pretty">
-            You name the skills each shift needs. It only suggests people who have them.
-          </p>
-          <fieldset className="-ml-3 mt-6 flex flex-wrap gap-x-1 gap-y-1.5 lg:-ml-4 lg:mt-8 lg:flex-col lg:items-start">
-            <legend className="sr-only">Choose a workplace</legend>
-            {workplaces.map((workplace) => (
-              <label
-                key={workplace.name}
-                className="cursor-pointer rounded-lg px-3 py-1.5 font-display text-xl leading-tight transition-colors hover:bg-counter has-checked:bg-board-yellow has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-apron lg:px-4 lg:text-3xl"
-              >
-                <input
-                  type="radio"
-                  name="workplace"
-                  className="sr-only"
-                  checked={workplace === chosen}
-                  onChange={() => setChosen(workplace)}
-                />
-                {workplace.name}
-              </label>
-            ))}
-          </fieldset>
-        </div>
+    <section className="bg-muted py-20 lg:py-36">
+      <div className="wrap">
+        <h2 className="mx-auto max-w-[36rem] text-center text-title text-balance">
+          Works wherever people work shifts.
+        </h2>
+        <p className="mx-auto max-w-[32rem] pt-4 text-center text-lg text-balance text-muted-foreground">
+          You name the skills each shift needs. It only suggests people who have them.
+        </p>
+        <fieldset className="mx-auto mt-10 flex w-fit flex-wrap justify-center gap-1 rounded-3xl bg-secondary p-1 lg:rounded-full">
+          <legend className="sr-only">Choose a workplace</legend>
+          {workplaces.map((workplace) => (
+            <label
+              key={workplace.name}
+              className="flex h-11 cursor-pointer items-center rounded-full px-4 font-semibold transition-colors hover:bg-accent has-checked:bg-background has-checked:shadow-sm has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring sm:px-5"
+            >
+              <input
+                type="radio"
+                name="workplace"
+                className="sr-only"
+                checked={workplace === chosen}
+                onChange={() => setChosen(workplace)}
+              />
+              {workplace.name}
+            </label>
+          ))}
+        </fieldset>
 
-        <div className="overflow-hidden rounded-xl border border-apron/15 bg-white shadow-board lg:col-span-7">
-          <ul key={name} className="px-4 sm:px-6">
+        <Play className="mx-auto mt-6 max-w-[48rem] rounded-3xl bg-background p-5 shadow-window sm:p-8">
+          <ul key={name}>
             <Row name={out} skills={[needs]} needs={needs} faded>
-              <div className="apron-stripe flex h-14 items-center justify-center rounded-md [--stripe:10px]">
-                <span className="bg-apron px-3 py-1 text-base font-bold text-white">Out today</span>
-              </div>
+              <p className="hatch flex h-13 items-center justify-center rounded-xl">
+                <span className="rounded-full bg-background px-3 py-1 text-sm font-semibold">
+                  Out today
+                </span>
+              </p>
             </Row>
             {people.map((person) => (
               <Row key={person.name} name={person.name} skills={person.skills} needs={needs}>
                 {person === cover ? (
-                  <div className="overflow-hidden rounded-md">
-                    <p className="step-in flex h-14 flex-col justify-center rounded-md bg-board-yellow px-4 text-base leading-tight ring-[3px] ring-inset ring-apron">
-                      <strong>
+                  <div className="overflow-hidden rounded-xl">
+                    <p className="step-in flex h-13 flex-col justify-center rounded-xl bg-shift-yellow px-4 text-sm leading-tight ring-2 ring-foreground ring-inset">
+                      <strong className="font-semibold">
                         {needs}, was {out}’s
                       </strong>
                       {hours}
                     </p>
                   </div>
                 ) : (
-                  <p className="text-base text-apron-soft sm:pl-4">Can’t cover this one</p>
+                  <p className="text-muted-foreground sm:pl-4">Can’t cover this one</p>
                 )}
               </Row>
             ))}
           </ul>
-          <p
-            aria-live="polite"
-            className="border-t border-apron/15 bg-steel px-4 py-4 text-pretty sm:px-6"
-          >
+          <p aria-live="polite" className="mt-4 rounded-2xl bg-muted px-5 py-4 text-pretty">
             {out}’s shift needs the <strong>{needs.toLowerCase()}</strong> skill. {cover?.name} has
             it, so ring {cover?.name}.
           </p>
-        </div>
+        </Play>
       </div>
     </section>
   );
@@ -162,22 +162,20 @@ function Row({
   skills: string[];
   needs: string;
   faded?: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <li className="grid gap-2 border-t border-apron/15 py-3.5 first:border-t-0 sm:min-h-22 sm:grid-cols-2 sm:items-center">
+    <li className="grid gap-2 border-b py-4 first:pt-0 sm:min-h-21 sm:grid-cols-2 sm:items-center">
       <div>
-        <p className={`text-xl font-bold leading-tight ${faded ? "text-apron-soft" : ""}`}>
+        <p className={`text-lg leading-tight font-semibold ${faded ? "text-muted-foreground" : ""}`}>
           {name}
         </p>
-        <ul className="flex flex-wrap gap-1.5 pt-1.5 text-base leading-tight">
+        <ul className="flex flex-wrap gap-1.5 pt-1.5 text-sm font-medium">
           {skills.map((skill) => (
             <li
               key={skill}
-              className={`rounded px-2 py-0.5 ${
-                skill === needs && !faded
-                  ? "bg-board-yellow font-bold"
-                  : "bg-apron/8 text-apron-soft"
+              className={`rounded-full px-2.5 py-0.5 ${
+                skill === needs && !faded ? "bg-shift-yellow" : "bg-muted text-muted-foreground"
               }`}
             >
               {skill}

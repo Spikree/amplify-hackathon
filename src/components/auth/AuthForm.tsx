@@ -1,6 +1,9 @@
 "use client";
 
+import { TriangleAlert } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { AuthResult } from "@/lib/auth";
 
 export type Field = {
@@ -112,18 +115,15 @@ export function AuthForm({
       ))}
       <div role="alert">
         {problem && (
-          <p className="rounded-lg border-l-4 border-board-red bg-white px-4 py-3 leading-snug">
+          <p className="flex gap-3 rounded-2xl bg-muted px-4 py-3 leading-snug">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
             {problem}
           </p>
         )}
       </div>
-      <button
-        type="submit"
-        aria-disabled={busy}
-        className="min-h-14 cursor-pointer rounded-lg bg-apron px-7 text-lg font-bold text-white transition-colors hover:bg-apron-lift active:translate-y-px aria-disabled:cursor-wait aria-disabled:opacity-70"
-      >
+      <Button type="submit" size="lg" aria-disabled={busy} className="aria-disabled:cursor-wait">
         {busy ? busyButton : button}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -145,11 +145,11 @@ function FieldRow({
 
   return (
     <div>
-      <label htmlFor={name} className="font-bold">
+      <label htmlFor={name} className="font-semibold">
         {label}
       </label>
-      <div className="relative pt-1.5">
-        <input
+      <div className="relative pt-2">
+        <Input
           id={name}
           name={name}
           type={secret && visible ? "text" : type}
@@ -161,16 +161,14 @@ function FieldRow({
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={Boolean(error)}
           aria-describedby={note ? `${name}-note` : undefined}
-          className={`h-14 w-full rounded-lg border-2 bg-white px-4 text-lg ${
-            secret ? "pr-20" : ""
-          } ${error ? "border-board-red" : "border-apron-soft hover:border-apron"}`}
+          className={secret ? "pr-20" : ""}
         />
         {secret && (
           <button
             type="button"
             onClick={() => setVisible(!visible)}
             aria-label={visible ? "Hide password" : "Show password"}
-            className="absolute bottom-0 right-0 h-14 cursor-pointer rounded-lg px-4 text-base font-bold underline-offset-4 hover:underline"
+            className="absolute right-0 bottom-0 h-12 cursor-pointer rounded-2xl px-4 font-semibold underline-offset-4 hover:underline"
           >
             {visible ? "Hide" : "Show"}
           </button>
@@ -179,7 +177,7 @@ function FieldRow({
       {note && (
         <p
           id={`${name}-note`}
-          className={`pt-1.5 text-base ${error ? "font-semibold text-board-red-deep" : "text-apron-soft"}`}
+          className={`pt-2 text-sm ${error ? "font-medium text-destructive" : "text-muted-foreground"}`}
         >
           {note}
         </p>

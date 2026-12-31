@@ -40,7 +40,7 @@ export function PersonSheet({
   const has = new Set(person?.staff_skills.map(({ skill_id }) => skill_id));
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full sm:max-w-md">
+      <SheetContent className="sm:max-w-lg">
         <form
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
@@ -69,7 +69,7 @@ export function PersonSheet({
             <SheetTitle>{person ? "Edit person" : "Add person"}</SheetTitle>
             <SheetDescription>Only managers of this team can see these details.</SheetDescription>
           </SheetHeader>
-          <FieldGroup className="flex-1 overflow-y-auto p-4">
+          <FieldGroup className="flex-1 overflow-y-auto p-6">
             <TextField
               label="Name"
               name="name"
@@ -127,10 +127,10 @@ export function PersonSheet({
           </FieldGroup>
           <SheetFooter className="border-t">
             <Problem>{problem}</Problem>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" size="lg" disabled={busy}>
               {busy ? "Saving…" : person ? "Save changes" : "Add person"}
             </Button>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" size="lg" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
           </SheetFooter>

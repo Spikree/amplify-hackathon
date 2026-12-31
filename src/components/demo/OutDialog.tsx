@@ -1,6 +1,8 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, weekRange } from "@/demo/data";
 import { personById, shiftsLeft, type Absence, type Session } from "@/demo/session";
 import { hoursOf, jobOf } from "@/demo/words";
@@ -52,26 +54,22 @@ export function OutDialog({
   }
 
   const choice =
-    "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 border-apron/25 px-4 has-checked:border-apron has-checked:bg-counter hover:border-apron";
+    "flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border px-4 transition-colors hover:border-foreground has-checked:border-foreground has-checked:bg-muted";
 
   return (
     <dialog
       ref={dialog}
       onClose={onClose}
       aria-labelledby="out-title"
-      className="m-auto max-h-[92dvh] w-[min(30rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl bg-white p-5 text-apron backdrop:bg-apron/60 sm:p-7"
+      className="m-auto max-h-[92dvh] w-[min(30rem,calc(100vw-1.5rem))] overflow-y-auto rounded-3xl bg-background p-5 text-foreground shadow-window backdrop:bg-black/50 sm:p-8"
     >
       <div className="flex items-start justify-between gap-4">
-        <h2 id="out-title" className="font-display text-3xl leading-tight">
+        <h2 id="out-title" className="text-title">
           {name}
         </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-11 cursor-pointer rounded-lg px-3 font-bold underline-offset-4 hover:underline"
-        >
-          Close
-        </button>
+        <Button variant="secondary" size="icon" aria-label="Close" onClick={onClose}>
+          <X />
+        </Button>
       </div>
 
       {left.length > 0 ? (
@@ -82,7 +80,7 @@ export function OutDialog({
           }}
         >
           <fieldset className="mt-3">
-            <legend className="font-bold">How long is {name} out?</legend>
+            <legend className="font-semibold">How long is {name} out?</legend>
             <div className="grid gap-2 pt-2">
               {lengths.map(({ value, label }) => (
                 <label key={value} className={choice}>
@@ -91,7 +89,7 @@ export function OutDialog({
                     name="length"
                     checked={length === value}
                     onChange={() => setLength(value)}
-                    className="size-5 accent-apron"
+                    className="size-5 accent-foreground"
                   />
                   {label}
                 </label>
@@ -100,7 +98,7 @@ export function OutDialog({
           </fieldset>
           {length !== "week" && (
             <fieldset className="mt-5">
-              <legend className="font-bold">{length === "shift" ? "Which shift?" : "Which day?"}</legend>
+              <legend className="font-semibold">{length === "shift" ? "Which shift?" : "Which day?"}</legend>
               <div className="grid gap-2 pt-2">
                 {left.map((option) => (
                   <label key={option.id} className={choice}>
@@ -109,10 +107,10 @@ export function OutDialog({
                       name="shift"
                       checked={picked === option.id}
                       onChange={() => setPicked(option.id)}
-                      className="size-5 accent-apron"
+                      className="size-5 accent-foreground"
                     />
                     <span>
-                      <strong>{days[dayOf(option.start)]}</strong>{" "}
+                      <strong className="font-semibold">{days[dayOf(option.start)]}</strong>{" "}
                       {length === "shift" && `${jobOf(option).toLowerCase()}, ${hoursOf(option)}`}
                     </span>
                   </label>
@@ -120,27 +118,24 @@ export function OutDialog({
               </div>
             </fieldset>
           )}
-          <button
-            type="submit"
-            className="mt-6 min-h-14 w-full cursor-pointer rounded-lg bg-board-red px-6 text-lg font-bold text-white transition-colors hover:bg-board-red-deep"
-          >
+          <Button type="submit" size="lg" className="mt-6 w-full">
             {name}’s out
-          </button>
-          <p className="pt-2 text-base text-apron-soft">We never ask why.</p>
+          </Button>
+          <p className="pt-3 text-center text-sm text-muted-foreground">We never ask why.</p>
         </form>
       ) : (
         <p className="pt-3">{name} has no more shifts this week.</p>
       )}
 
-      <fieldset className="mt-6 border-t border-apron/20 pt-5">
+      <fieldset className="mt-6 border-t pt-5">
         <legend className="sr-only">Up for extra shifts</legend>
-        <p className="font-bold">Up for extra shifts?</p>
-        <p className="text-base text-apron-soft">Always optional. It only breaks a tie.</p>
+        <p className="font-semibold">Up for extra shifts?</p>
+        <p className="text-muted-foreground">Always optional. It only breaks a tie.</p>
         <div className="grid grid-cols-4 gap-2 pt-3 sm:grid-cols-7">
           {days.map((label, day) => (
             <label
               key={label}
-              className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-apron-soft font-bold has-checked:border-solid has-checked:border-apron has-checked:bg-apron has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-3"
+              className="flex h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-input font-semibold has-checked:border-solid has-checked:border-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
             >
               <input
                 type="checkbox"

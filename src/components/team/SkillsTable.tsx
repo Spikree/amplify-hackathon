@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tray } from "@/components/Tray";
 import { addSkill, removeSkill, renameSkill } from "@/lib/team";
 import type { Skill, Team } from "@/server/team";
 import { PageHeader } from "./PageHeader";
@@ -56,7 +57,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
         {skills.length > 0 && addButton}
       </PageHeader>
       {skills.length === 0 ? (
-        <Empty className="rounded-xl bg-card shadow-card py-16">
+        <Empty className="rounded-3xl bg-muted">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Tags />
@@ -69,11 +70,11 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
           <EmptyContent>{addButton}</EmptyContent>
         </Empty>
       ) : (
-        <div className="overflow-hidden rounded-xl bg-card shadow-card">
+        <Tray>
           <Table className="table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-4">Skill</TableHead>
+                <TableHead className="pl-4 sm:pl-5">Skill</TableHead>
                 <TableHead className="hidden sm:table-cell sm:w-1/2 lg:w-3/5">Who has it</TableHead>
                 <TableHead className="w-28">
                   <span className="sr-only">Actions</span>
@@ -83,7 +84,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
             <TableBody>
               {skills.map((skill) => (
                 <TableRow key={skill.id}>
-                  <TableCell className="py-3 pl-4 break-words whitespace-normal">
+                  <TableCell className="py-3 pl-4 break-words whitespace-normal sm:pl-5">
                     <p className="font-semibold">{skill.name}</p>
                     <p className="text-muted-foreground sm:hidden">
                       {people(holders(skill).length)}
@@ -122,7 +123,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
               ))}
             </TableBody>
           </Table>
-        </div>
+        </Tray>
       )}
       {open && <SkillDialog skill={open.edit} onClose={() => setOpen(null)} />}
       {removing && (
@@ -173,7 +174,7 @@ function SkillDialog({ skill, onClose }: { skill?: Skill; onClose: () => void })
           />
           <Problem>{problem}</Problem>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>

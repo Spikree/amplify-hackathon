@@ -1,24 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Cabin, Caprasimo, Geist } from "next/font/google";
+import { Schibsted_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const display = Caprasimo({
-  variable: "--font-caprasimo",
-  weight: "400",
-  subsets: ["latin"],
-});
-
-const body = Cabin({
-  variable: "--font-cabin",
-  subsets: ["latin"],
-});
-
-// Only the dashboard uses this, so other pages don't load it early.
-const dashboard = Geist({
-  variable: "--font-geist",
-  subsets: ["latin"],
-  preload: false,
-});
+/** The only font. Its capital I has bars, so names like Ian and Illingworth stay easy to read. */
+const font = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Covered: the rota that repairs itself",
@@ -27,16 +12,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#dbe9e5",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en-GB"
-      data-scroll-behavior="smooth"
-      className={`${display.variable} ${body.variable} ${dashboard.variable}`}
-    >
+    <html lang="en-GB" data-scroll-behavior="smooth" className={font.variable}>
       <body>{children}</body>
     </html>
   );

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, shifts, team } from "@/demo/data";
 import { chosenRepair, personById, type Session } from "@/demo/session";
 import { hoursOf, inOrder, jobOf, list, shiftName, story } from "@/demo/words";
@@ -8,9 +9,9 @@ import type { Change, Id, Shift } from "@/solver/types";
 import { ratings as ratingLooks } from "./RatingMark";
 
 const skillColour: Record<Id, string> = {
-  keys: "bg-board-yellow text-apron",
-  till: "bg-board-blue text-white",
-  kitchen: "bg-board-green text-white",
+  keys: "bg-shift-yellow",
+  till: "bg-shift-blue text-white",
+  kitchen: "bg-shift-green text-white",
 };
 
 const legend = [
@@ -106,15 +107,18 @@ export function WeekGrid({
                 broken ? `${name}, has a gap with no backup` : trouble ? `${name}, a shift needs cover` : name
               }
               onClick={() => onDay(day)}
-              className={`min-h-11 flex-1 cursor-pointer rounded-md text-base font-bold ${
-                day === shownDay ? "bg-apron text-white" : "hover:bg-counter"
+              className={`relative h-11 flex-1 cursor-pointer rounded-full text-sm font-semibold transition-colors ${
+                day === shownDay ? "bg-primary text-primary-foreground" : "hover:bg-accent"
               }`}
             >
               {name.slice(0, 3)}
-              {broken ? (
-                <span aria-hidden="true">✕</span>
-              ) : (
-                trouble && <span aria-hidden="true">!</span>
+              {(broken || trouble) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 right-0 grid size-4 place-items-center rounded-full bg-shift-red text-[0.625rem] leading-none font-bold text-white"
+                >
+                  {broken ? "✕" : "!"}
+                </span>
               )}
             </button>
           );
@@ -122,7 +126,7 @@ export function WeekGrid({
       </div>
 
       <div className="lg:pl-14">
-        <div aria-hidden="true" className="relative h-7 text-sm text-apron-soft">
+        <div aria-hidden="true" className="relative h-7 text-sm text-muted-foreground">
           {hourMarks.map((hour, i) => (
             <span
               key={hour}
@@ -144,12 +148,12 @@ export function WeekGrid({
           return (
             <li
               key={name}
-              className={`border-t border-apron/20 py-1.5 lg:flex ${day === shownDay ? "" : "max-lg:hidden"}`}
+              className={`border-t py-2 lg:flex ${day === shownDay ? "" : "max-lg:hidden"}`}
             >
-              <p className={`hidden w-14 shrink-0 pt-1 lg:block ${folded ? "text-apron-soft" : "font-bold"}`}>
+              <p className={`hidden w-14 shrink-0 pt-1 lg:block ${folded ? "text-muted-foreground" : "font-semibold"}`}>
                 {name.slice(0, 3)}
               </p>
-              {folded && <p className="pt-1 text-apron-soft max-lg:hidden">No changes</p>}
+              {folded && <p className="pt-1 text-muted-foreground max-lg:hidden">No changes</p>}
               <ul
                 className={`shift-lines relative flex-1 gap-y-1 ${folded ? "lg:hidden" : ""}`}
               >
@@ -158,7 +162,7 @@ export function WeekGrid({
                     key={hour}
                     aria-hidden="true"
                     style={{ left: across(hour) }}
-                    className="absolute -inset-y-1.5 w-px bg-apron/10"
+                    className="absolute -inset-y-2 w-px bg-border"
                   />
                 ))}
                 {blocks.map((block) => {
@@ -171,11 +175,11 @@ export function WeekGrid({
                         gridRow: block.line + 1,
                         gridColumn: `${halfHour(block.start, day)} / ${halfHour(block.end, day)}`,
                       }}
-                      className={`relative mx-px flex flex-wrap content-center items-center gap-1 rounded-md p-1 ${
-                        quiet || rated ? "bg-[#eef0f3] text-apron-soft" : skillColour[block.skillId]
+                      className={`relative mx-px flex flex-wrap content-center items-center gap-1 rounded-xl p-1 ${
+                        quiet || rated ? "bg-muted text-muted-foreground" : skillColour[block.skillId]
                       }`}
                     >
-                      <span className="w-full px-1 text-sm leading-tight sm:w-auto sm:min-w-15">
+                      <span className="w-full px-1.5 text-sm leading-tight sm:w-auto sm:min-w-15">
                         {jobOf(block.shifts[0])}
                       </span>
                       {states.map((state) => (
@@ -198,39 +202,41 @@ export function WeekGrid({
         })}
       </ul>
       {repair && (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           aria-pressed={wholeWeek}
           onClick={() => setWholeWeek(!wholeWeek)}
-          className="mb-4 hidden min-h-11 cursor-pointer rounded-lg px-3 text-base font-bold underline underline-offset-4 hover:decoration-2 lg:block"
+          className="mt-2 mb-5 max-lg:hidden"
         >
           {wholeWeek ? "Show only what changed" : "Show the whole week"}
-        </button>
+        </Button>
       )}
 
-      {!ratings && <div className="border-t border-apron/20 pt-4">
-        <p className="font-bold">The team</p>
-        <ul className="flex flex-wrap gap-2 pt-2">
-          {team.map(({ id, name }) => {
-            const extra = session.volunteerDays[id].toSorted().map((day) => days[day].slice(0, 3));
-            return (
-              <li key={id}>
-                <button
-                  type="button"
-                  onClick={() => onPick(id)}
-                  aria-label={`${name}: mark as out, or up for extra shifts`}
-                  className="min-h-11 cursor-pointer rounded-lg border-2 border-apron/25 px-3 text-base font-bold hover:border-apron"
-                >
-                  {name}
-                  {extra.length > 0 && (
-                    <span className="font-normal text-apron-soft"> up for extra {list(extra)}</span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>}
+      {!ratings && (
+        <div className="border-t pt-5">
+          <p className="font-semibold">The team</p>
+          <ul className="flex flex-wrap gap-1.5 pt-3">
+            {team.map(({ id, name }) => {
+              const extra = session.volunteerDays[id].toSorted().map((day) => days[day].slice(0, 3));
+              const offered = extra.length > 0 && `up for extra ${list(extra)}`;
+              return (
+                <li key={id}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onPick(id)}
+                    aria-label={`${name}${offered ? ` ${offered}` : ""}: mark as out, or up for extra shifts`}
+                  >
+                    {name}
+                    {offered && <span className="font-normal"> {offered}</span>}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -241,17 +247,17 @@ export const ratingKey = (staffId: Id | undefined, day: number) => `${staffId} $
 function HowToReadRatings() {
   return (
     <div className="pb-5">
-      <p className="text-xl font-bold">What if one person was out?</p>
-      <p>
+      <p className="text-heading">What if one person was out?</p>
+      <p className="max-w-[46rem] pt-1 text-muted-foreground">
         Each name shows what would happen if they couldn’t come in that day. A weak spot is a gap in
         the rota, not in the person.
       </p>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1 pt-2 text-base">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-3 text-sm font-medium">
         {(["safe", "fragile", "breaks"] as const).map((rating) => (
           <li key={rating} className="flex items-center gap-2">
             <span
               aria-hidden="true"
-              className={`grid size-6 place-items-center rounded text-sm font-bold ${ratingLooks[rating].colour}`}
+              className={`grid size-6 place-items-center rounded-full font-bold ${ratingLooks[rating].colour}`}
             >
               {ratingLooks[rating].sign}
             </span>
@@ -299,34 +305,34 @@ function NameTag({
       aria-label={`${name}, ${day}, ${jobOf(shift).toLowerCase()}, ${hoursOf(shift)}${
         empty ? ", needs cover" : ""
       }${move && wasName ? `, was ${wasName}’s` : ""}${rating ? `. ${ratingLooks[rating].words}` : ""}`}
-      className={`cursor-pointer overflow-hidden rounded text-left text-base leading-tight disabled:cursor-default ${
-        move ? "bg-board-red" : ""
+      className={`cursor-pointer overflow-hidden rounded-lg text-left text-[0.9375rem] leading-tight disabled:cursor-default ${
+        move ? "bg-shift-red" : ""
       }`}
     >
       <span
         key={who ?? "nobody"}
-        className={`flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded px-2 lg:min-h-7 ${
+        className={`flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 whitespace-nowrap lg:min-h-7.5 ${
           empty
-            ? "bg-board-red text-white ring-2 ring-inset ring-white"
+            ? "bg-shift-red text-white ring-2 ring-white ring-inset"
             : move
-              ? "step-in bg-apron text-white"
+              ? "step-in bg-primary text-primary-foreground"
               : rating
-                ? `font-bold ${rating === "safe" ? "bg-white text-apron" : ratingLooks[rating].colour}`
+                ? `font-semibold ${rating === "safe" ? "bg-background text-foreground" : ratingLooks[rating].colour}`
                 : quiet
-                ? "bg-white text-apron-soft"
-                : "bg-white font-bold text-apron hover:bg-counter"
+                  ? "bg-background text-muted-foreground"
+                  : "bg-background font-semibold text-foreground hover:bg-muted"
         }`}
       >
         {step && (
-          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-apron">
+          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-background text-xs font-bold text-foreground">
             {step}
           </span>
         )}
         {rating && <span aria-hidden="true">{ratingLooks[rating].sign}</span>}
-        {move || empty ? <strong>{name}</strong> : name}
+        {move || empty ? <strong className="font-semibold">{name}</strong> : name}
         {(move || empty) && wasName && (
           <span className="hidden text-sm sm:inline">
-            {empty ? `${wasName}’s out` : `was ${wasName}`}
+            {empty ? `${wasName}’s out` : `was ${wasName}’s`}
           </span>
         )}
       </span>
@@ -339,7 +345,7 @@ function Step({ n, className = "" }: { n: number; className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`grid size-7 shrink-0 place-items-center rounded-full border-2 border-white bg-apron text-sm font-bold text-white ${className}`}
+      className={`grid size-6 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground ${className}`}
     >
       {n}
     </span>
@@ -351,12 +357,14 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
   if (!incident)
     return (
       <div className="pb-5">
-        <p className="text-xl font-bold">Who’s working this week</p>
-        <p>Each block is a shift, with the names of who’s working it. Tap a name to mark them as out.</p>
-        <ul className="flex flex-wrap gap-x-5 gap-y-1 pt-2 text-base">
+        <p className="text-heading">Who’s working this week</p>
+        <p className="max-w-[46rem] pt-1 text-muted-foreground">
+          Each block is a shift, with the names of who’s working it. Tap a name to mark them as out.
+        </p>
+        <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-3 text-sm font-medium">
           {legend.map(({ skill, label }) => (
             <li key={skill} className="flex items-center gap-2">
-              <span aria-hidden="true" className={`size-4 rounded ${skillColour[skill]}`} />
+              <span aria-hidden="true" className={`size-3.5 rounded-full ${skillColour[skill]}`} />
               {label}
             </li>
           ))}
@@ -374,7 +382,7 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
   );
   return (
     <div className="pb-5">
-      <p className="text-xl font-bold">
+      <p className="text-heading">
         {list(out)} can’t come in{oneDay ? ` on ${list(outDays)}` : ""}.
         {repair && (repair.changes.length === 0
             ? " Nobody can cover."
@@ -383,7 +391,7 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
               : " Here’s the fix:")}
       </p>
       {repair && (
-        <ol className="flex flex-col gap-1.5 pt-2">
+        <ol className="flex flex-col gap-2 pt-3">
           {story(repair).map(({ shiftId, text }, i) => (
             <li key={shiftId} className="flex items-center gap-2.5">
               <Step n={i + 1} />
@@ -391,7 +399,7 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
             </li>
           ))}
           {repair.uncoveredShiftIds.map((id) => (
-            <li key={id} className="font-bold text-board-red-deep">
+            <li key={id} className="font-semibold text-destructive">
               Still empty: {shiftName(id)}.
             </li>
           ))}

@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tray } from "@/components/Tray";
 import { cancelInvite, createInvite, removeManager } from "@/lib/team";
 import type { Invite, TeamManager } from "@/server/team";
 import { Face } from "./Face";
@@ -60,13 +61,13 @@ export function ManagersTable({
           <UserPlus /> Invite manager
         </Button>
       </PageHeader>
-      <div className="overflow-hidden rounded-xl bg-card shadow-card">
+      <Tray>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-4">Name</TableHead>
+              <TableHead className="pl-4 sm:pl-5">Name</TableHead>
               <TableHead className="hidden sm:table-cell">Email</TableHead>
-              <TableHead className="w-28">
+              <TableHead className={managers.length > 1 ? "w-28" : "w-3"}>
                 <span className="sr-only">Actions</span>
               </TableHead>
             </TableRow>
@@ -74,7 +75,7 @@ export function ManagersTable({
           <TableBody>
             {managers.map((manager) => (
               <TableRow key={manager.user_id}>
-                <TableCell className="py-3 pl-4 whitespace-normal">
+                <TableCell className="py-3.5 pl-4 whitespace-normal sm:pl-5">
                   <div className="flex items-center gap-3">
                     <Face name={manager.name} />
                     <div className="min-w-0">
@@ -86,7 +87,7 @@ export function ManagersTable({
                           </Badge>
                         )}
                       </p>
-                      <p className="break-all text-muted-foreground sm:hidden">{manager.email}</p>
+                      <p className="wrap-anywhere text-muted-foreground sm:hidden">{manager.email}</p>
                     </div>
                   </div>
                 </TableCell>
@@ -109,16 +110,15 @@ export function ManagersTable({
             ))}
           </TableBody>
         </Table>
-      </div>
+      </Tray>
       {invites.length > 0 && (
-        <section className="pt-8">
-          <h2 className="pb-3 text-lg font-bold">Unused invites</h2>
-          <ul className="divide-y rounded-xl bg-card shadow-card">
+        <Tray title="Unused invites" className="mt-4">
+          <ul className="divide-y">
             {invites.map(({ id, created_by, expires_at }) => (
-              <li key={id} className="flex items-center justify-between gap-4 py-2 pr-3 pl-4">
+              <li key={id} className="flex items-center justify-between gap-4 py-3 pr-3 pl-4 sm:pl-5">
                 <span>
                   Invite from {names.get(created_by) ?? "a manager"}
-                  <span className="block text-muted-foreground">
+                  <span className="block text-sm text-muted-foreground">
                     Works until {day.format(new Date(expires_at))}
                   </span>
                 </span>
@@ -133,7 +133,7 @@ export function ManagersTable({
               </li>
             ))}
           </ul>
-        </section>
+        </Tray>
       )}
       <Dialog open={Boolean(link)} onOpenChange={(open) => !open && setLink("")}>
         <DialogContent>

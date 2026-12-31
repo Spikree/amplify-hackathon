@@ -1,118 +1,121 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./motion.css";
 
-@custom-variant dark (&:is(.dark *));
-
-/* Shift colours follow the colour-coded chopping boards used in cafe kitchens. */
+/* One set of names for every page: home, demo, login and dashboard. */
 @theme {
-  --color-counter: #dbe9e5;
-  --color-steel: #f5f9f8;
-  --color-apron: #1b2a41;
-  --color-apron-soft: #46546a;
-  --color-apron-lift: #2c4060;
-  --color-board-yellow: #f7c437;
-  --color-board-blue: #2768a8;
-  --color-board-green: #14735a;
-  --color-board-red: #c42b22;
-  --color-board-red-deep: #a5211a;
-  --shadow-board: 0 1px 2px rgb(27 42 65 / 0.06), 0 18px 40px -18px rgb(27 42 65 / 0.25);
-  --font-display: var(--font-caprasimo), Georgia, serif;
-  --font-sans: var(--font-cabin), system-ui, sans-serif;
-}
+  --font-sans: var(--font-schibsted), system-ui, sans-serif;
 
-/* Every section shares one left and right edge. */
-:root {
-  --edge: 1.25rem;
-}
-
-@media (min-width: 40rem) {
-  :root {
-    --edge: 2rem;
-  }
-}
-
-@media (min-width: 64rem) {
-  :root {
-    --edge: max(3rem, calc((100vw - 84rem) / 2 + 3rem));
-  }
-}
-
-html {
-  color-scheme: light;
-  scroll-behavior: smooth;
-}
-
-body {
-  background: var(--color-counter);
-  color: var(--color-apron);
-  font-family: var(--font-sans);
-  font-size: 1.125rem;
-  line-height: 1.5;
-}
-
-/* In a layer, so the dashboard's components can use their own focus ring. */
-@layer base {
-  :focus-visible {
-    outline: 3px solid var(--focus, var(--color-apron));
-    outline-offset: 3px;
-  }
-}
-
-/* What the dashboard's components (src/components/ui, from shadcn/ui) call our colours. */
-@theme inline {
-  --shadow-card: 0 0 0 1px rgb(27 42 65 / 0.05), 0 1px 3px rgb(27 42 65 / 0.06);
+  /* The app itself is black, white and grey. */
   --color-background: #fff;
-  --color-foreground: var(--color-apron);
-  --color-card: #fff;
-  --color-card-foreground: var(--color-apron);
-  --color-popover: #fff;
-  --color-popover-foreground: var(--color-apron);
-  --color-primary: var(--color-apron);
+  --color-foreground: #141414;
+  --color-muted: #f3f3f3;
+  --color-muted-foreground: #616161;
+  --color-primary: #141414;
   --color-primary-foreground: #fff;
-  --color-secondary: #eef1f2;
-  --color-secondary-foreground: var(--color-apron);
-  --color-muted: #f4f5f6;
-  --color-muted-foreground: #5d6878;
-  --color-accent: #eef1f2;
-  --color-accent-foreground: var(--color-apron);
-  --color-destructive: var(--color-board-red);
-  --color-border: #e6e9eb;
-  --color-input: #d3d9dd;
-  --color-ring: var(--color-board-blue);
-  --color-sidebar: #f4f5f6;
-  --color-sidebar-foreground: #3d495b;
-  --color-sidebar-primary: var(--color-apron);
-  --color-sidebar-primary-foreground: #fff;
-  --color-sidebar-accent: #e5e9eb;
-  --color-sidebar-accent-foreground: var(--color-apron);
-  --color-sidebar-border: #e6e9eb;
-  --color-sidebar-ring: var(--color-board-blue);
+  --color-secondary: rgb(20 20 20 / 0.08);
+  --color-secondary-foreground: #141414;
+  --color-accent: rgb(20 20 20 / 0.06);
+  --color-border: #e6e6e6;
+  --color-input: #8a8a8a;
+  --color-ring: #141414;
+  --color-destructive: #c9261a;
+
+  /* Colour is kept for shifts, and for the state they are in. */
+  --color-shift-yellow: #ffcf33;
+  --color-shift-blue: #2f5bea;
+  --color-shift-green: #0b7a55;
+  --color-shift-red: #c9261a;
+
+  --shadow-window: 0 1px 2px rgb(20 20 20 / 0.04), 0 16px 40px -16px rgb(20 20 20 / 0.14);
+
+  /* Headings, biggest first. Each name sets the size, spacing and weight together. */
+  --text-display: clamp(1.75rem, 8.4vw, 5rem);
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 600;
+  --text-title: clamp(2rem, 1.55rem + 1.9vw, 2.75rem);
+  --text-title--line-height: 1.1;
+  --text-title--letter-spacing: -0.03em;
+  --text-title--font-weight: 600;
+  --text-heading: 1.5rem;
+  --text-heading--line-height: 1.25;
+  --text-heading--letter-spacing: -0.02em;
+  --text-heading--font-weight: 600;
 }
 
-[data-sonner-toaster] {
-  font-family: var(--font-geist), system-ui, sans-serif !important;
+/* Every section shares one left and right edge. Set --wrap for a wider or narrower page. */
+@utility wrap {
+  width: min(100% - 2.5rem, var(--wrap, 65.5rem));
+  margin-inline: auto;
+
+  @media (width >= 40rem) {
+    width: min(100% - 4rem, var(--wrap, 65.5rem));
+  }
+}
+
+/* Slanted lines always mean "nobody is here". */
+@utility hatch {
+  background: repeating-linear-gradient(-45deg, #d9d9d9 0 5px, #efefef 5px 11px);
 }
 
 @layer base {
-  .dashboard,
-  .dashboard *,
-  [data-slot] {
+  *,
+  ::before,
+  ::after {
     border-color: var(--color-border);
   }
 
-  .dashboard,
-  [data-slot] {
-    font-family: var(--font-geist), system-ui, sans-serif;
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+    /* So a link to a section doesn't hide its heading under the top bar. */
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
   }
 }
 
-/* Butcher's apron stripe. It always means "nobody is here". */
-.apron-stripe {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--color-apron) 0 var(--stripe, 14px),
-    #fff var(--stripe, 14px) calc(var(--stripe, 14px) * 1.5)
-  );
+@layer components {
+  /* The login panel and the footer. The names above get their dark values here. */
+  .on-ink {
+    --color-background: #141414;
+    --color-foreground: #fff;
+    --color-muted: #262626;
+    --color-muted-foreground: #b3b3b3;
+    --color-primary: #fff;
+    --color-primary-foreground: #141414;
+    --color-secondary: rgb(255 255 255 / 0.14);
+    --color-secondary-foreground: #fff;
+    --color-accent: rgb(255 255 255 / 0.1);
+    --color-border: #333;
+    --color-input: #7a7a7a;
+    --color-ring: #fff;
+    --color-destructive: #ff9d92;
+    color-scheme: dark;
+    background: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  /* The demo's week: time runs across, two columns for each hour from 7am to 9pm. */
+  .shift-lines {
+    display: grid;
+    grid-template-columns: repeat(28, minmax(0, 1fr));
+  }
+}
+
+[data-sonner-toaster] {
+  font-family: inherit !important;
 }
 
 /* The Friday rota. Bars share one layer, so a shift can slide between people. */
@@ -143,13 +146,13 @@ body {
 }
 
 /* Tailwind moves the photos with `translate`, so that is what has to be animated. */
-.hero-photo {
+.rota-photo {
   transition:
     translate 600ms cubic-bezier(0.6, 0, 0.3, 1),
     visibility 0s;
 }
 
-.hero-photo[data-shown="false"] {
+.rota-photo[data-shown="false"] {
   visibility: hidden;
   transition:
     translate 600ms cubic-bezier(0.6, 0, 0.3, 1),
@@ -167,29 +170,32 @@ body {
   }
 }
 
-@media (min-width: 22.5rem) {
+@media (width >= 22.5rem) {
   .rota {
     --names: 6.75rem;
   }
 }
 
-@media (min-width: 40rem) {
+@media (width >= 40rem) {
   .rota {
+    --row: 3.75rem;
     --names: 9.5rem;
   }
 }
 
-@media (min-width: 64rem) {
-  .rota {
-    --row: 3.5rem;
+/* The top bar gets a line under it once the page has scrolled. */
+@supports (animation-timeline: scroll()) {
+  .line-on-scroll {
+    border-color: transparent;
+    animation: line-on-scroll linear both;
+    animation-timeline: scroll();
+    animation-range: 0 3rem;
   }
-}
 
-/* The demo's week: time runs across, two columns for each hour from 7am to 9pm. */
-@layer components {
-  .shift-lines {
-    display: grid;
-    grid-template-columns: repeat(28, minmax(0, 1fr));
+  @keyframes line-on-scroll {
+    to {
+      border-color: var(--color-border);
+    }
   }
 }
 
@@ -203,8 +209,8 @@ body {
   }
 
   .rota-shift,
-  .hero-photo,
-  .hero-photo[data-shown="false"] {
+  .rota-photo,
+  .rota-photo[data-shown="false"] {
     transition: none;
   }
 }

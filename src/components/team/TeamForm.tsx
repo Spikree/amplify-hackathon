@@ -23,6 +23,7 @@ export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
 
   return (
     <form
+      className="p-5 sm:p-8"
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);

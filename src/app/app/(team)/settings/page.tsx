@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { Loading } from "@/components/team/Loading";
 import { PageHeader } from "@/components/team/PageHeader";
 import { TeamForm } from "@/components/team/TeamForm";
+import { Tray } from "@/components/Tray";
 import { requireTeam } from "@/server/team";
 
 export const metadata: Metadata = { title: "Settings | Covered" };
 
-export default async function Page() {
+export default function Page() {
+  return (
+    <Suspense fallback={<Loading title="Settings" />}>
+      <Settings />
+    </Suspense>
+  );
+}
+
+async function Settings() {
   const team = await requireTeam();
   return (
     <>
       <PageHeader title="Settings" description="Repairs always follow these limits." />
-      <div className="max-w-2xl rounded-xl bg-card shadow-card p-5 sm:p-7">
+      <Tray className="max-w-2xl">
         <TeamForm team={team} zones={Intl.supportedValuesOf("timeZone")} />
-      </div>
+      </Tray>
     </>
   );
 }

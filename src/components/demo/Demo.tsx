@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, DEMO_START, examples } from "@/demo/data";
 import {
   chosenRepair,
@@ -21,12 +22,14 @@ import { RED_MS, useDemo } from "./useDemo";
 import { useStress } from "./useStress";
 import { ratingKey, WeekGrid } from "./WeekGrid";
 
-const tool =
-  "min-h-11 cursor-pointer rounded-lg border-2 border-apron px-4 text-base font-bold transition-colors hover:bg-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+/** The rota sits in a white window on a grey tray. */
+const tray = "rounded-3xl bg-muted p-2";
+const chartWindow = "rounded-2xl bg-background p-3 sm:p-6";
+const sidePanel = "scroll-mt-24 rounded-3xl bg-muted p-5 sm:p-6";
 
 /** On small screens, jumps from the chart to the panel below it. */
 const panelLink =
-  "sticky bottom-3 mt-3 z-20 flex min-h-14 items-center justify-center rounded-lg bg-apron px-5 text-lg font-bold text-white shadow-board [--focus:#fff] xl:hidden";
+  "sticky bottom-3 z-20 mt-3 flex h-13 items-center justify-center rounded-full bg-primary px-5 font-semibold text-primary-foreground shadow-window xl:hidden";
 
 export function Demo() {
   const { session, canUndo, settled, act, now } = useDemo();
@@ -92,41 +95,39 @@ export function Demo() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start">
         <div className="min-w-0">
           <div className="pb-4">
-            <button type="button" onClick={() => setTesting(false)} className={tool}>
+            <Button variant="secondary" onClick={() => setTesting(false)}>
               Back to the rota
-            </button>
+            </Button>
           </div>
           <section
             ref={chart}
             aria-label="Stress test of this week’s rota"
-            className="scroll-mt-4 rounded-xl border border-apron/15 bg-white p-3 shadow-board sm:p-5"
+            className={`scroll-mt-20 ${tray}`}
           >
-            <WeekGrid
-              session={playing ? playCase(run.session, playing.result) : run.session}
-              settled={playing?.settled ?? false}
-              day={day}
-              onDay={setDay}
-              onPick={(staffId, shiftId) => {
-                const on = shiftId && dayOf(shiftById(shiftId).start);
-                const result = run.results.find(
-                  (r) => r.case.staffId === staffId && dayOfCase(r) === on,
-                );
-                if (result) play(result);
-              }}
-              ratings={
-                new Map(run.results.map((r) => [ratingKey(r.case.staffId, dayOfCase(r)), r.rating]))
-              }
-            />
+            <div className={chartWindow}>
+              <WeekGrid
+                session={playing ? playCase(run.session, playing.result) : run.session}
+                settled={playing?.settled ?? false}
+                day={day}
+                onDay={setDay}
+                onPick={(staffId, shiftId) => {
+                  const on = shiftId && dayOf(shiftById(shiftId).start);
+                  const result = run.results.find(
+                    (r) => r.case.staffId === staffId && dayOfCase(r) === on,
+                  );
+                  if (result) play(result);
+                }}
+                ratings={
+                  new Map(run.results.map((r) => [ratingKey(r.case.staffId, dayOfCase(r)), r.rating]))
+                }
+              />
+            </div>
           </section>
           <a href="#results" className={panelLink}>
             {playing ? "See what this means" : "See the weak spots"}
           </a>
         </div>
-        <section
-          id="results"
-          aria-label="Stress test results"
-          className="scroll-mt-4 rounded-xl border border-apron/15 bg-steel p-5 shadow-board"
-        >
+        <section id="results" aria-label="Stress test results" className={sidePanel}>
           <p role="status" className="sr-only">
             {run.status === "running" ? "Testing the week" : "Test finished"}
           </p>
@@ -156,61 +157,45 @@ export function Demo() {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start">
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2 pb-4">
-          <button
-            type="button"
-            onClick={causeChaos}
-            className="min-h-11 cursor-pointer rounded-lg bg-board-red px-5 text-base font-bold text-white transition-colors hover:bg-board-red-deep"
-          >
-            Cause chaos
-          </button>
-          <button
-            type="button"
+          <Button onClick={causeChaos}>Cause chaos</Button>
+          <Button
+            variant="secondary"
             aria-disabled={!canUndo}
             onClick={() => canUndo && act({ type: "undo" })}
-            className={tool}
           >
             Undo
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
             aria-disabled={!canUndo}
             onClick={() => canUndo && act({ type: "reset" })}
-            className={tool}
           >
             Reset
-          </button>
-          <button type="button" onClick={openTest} className={`${tool} sm:ml-auto`}>
+          </Button>
+          <Button variant="secondary" onClick={openTest} className="sm:ml-auto">
             Find weak spots
-          </button>
+          </Button>
         </div>
-        <section
-          aria-label="This week’s rota"
-          className="rounded-xl border border-apron/15 bg-white p-3 shadow-board sm:p-5"
-        >
-          <WeekGrid
-            session={session}
-            settled={settled}
-            day={day}
-            onDay={setDay}
-            onPick={(staffId, shiftId) => setPicked({ staffId, shiftId, at: now() })}
-          />
+        <section aria-label="This week’s rota" className={tray}>
+          <div className={chartWindow}>
+            <WeekGrid
+              session={session}
+              settled={settled}
+              day={day}
+              onDay={setDay}
+              onPick={(staffId, shiftId) => setPicked({ staffId, shiftId, at: now() })}
+            />
+          </div>
         </section>
         {incident && settled && (
-        <a
-          href="#repair"
-          className={panelLink}
-        >
-          {repairLink(session)}
-        </a>
-      )}
+          <a href="#repair" className={panelLink}>
+            {repairLink(session)}
+          </a>
+        )}
       </div>
 
       <div className="flex flex-col gap-6">
-        <section
-          id="repair"
-          aria-label="Repair"
-          className="scroll-mt-4 rounded-xl border border-apron/15 bg-steel p-5 shadow-board"
-        >
+        <section id="repair" aria-label="Repair" className={sidePanel}>
           <p role="status" className="sr-only">
             {statusLine(session, settled)}
           </p>
@@ -218,11 +203,11 @@ export function Demo() {
             <RepairPanel incident={incident} act={act} />
           ) : incident ? (
             <>
-              <p className="font-display text-2xl">
+              <p className="text-heading">
                 {list([...new Set(incident.absences.map(({ staffId }) => personById(staffId).name))])}{" "}
                 can’t come in.
               </p>
-              <p className="pt-2">Working out who can cover.</p>
+              <p className="pt-2 text-muted-foreground">Working out who can cover.</p>
             </>
           ) : (
             <Idle session={session} onTry={(staffId, on) => markOut([{ staffId, range: dayRange(on) }])} />
@@ -230,17 +215,17 @@ export function Demo() {
         </section>
 
         {session.log.length > 0 && (
-          <section aria-labelledby="log-title" className="px-1">
-            <h2 id="log-title" className="font-bold">
+          <section aria-labelledby="log-title" className="px-5 sm:px-6">
+            <h2 id="log-title" className="font-semibold">
               What’s happened
             </h2>
-            <ol className="pt-2 text-base leading-snug">
+            <ol className="pt-2 leading-snug">
               {session.log.toReversed().map((entry, i) => (
                 <li
                   key={session.log.length - i}
-                  className="flex gap-3 border-t border-apron/20 py-1.5"
+                  className="flex gap-3 border-t py-2"
                 >
-                  <time className="tabular-nums text-apron-soft">{clock(entry.at)}</time>
+                  <time className="text-muted-foreground tabular-nums">{clock(entry.at)}</time>
                   {logLine(entry)}
                 </li>
               ))}
@@ -296,31 +281,31 @@ function Idle({
   const last = session.log.findLast((entry) => entry.kind === "applied");
   return (
     <>
-      <h2 className="font-display text-2xl leading-tight">
+      <h2 className="text-heading">
         {!last
           ? "Who can’t come in?"
           : last.uncovered > 0
             ? `${count(last.uncovered, "shift")} still open`
             : `Covered in ${duration(last.took)}`}
       </h2>
-      <p className="pt-1">
+      <p className="pt-1 text-muted-foreground">
         {last ? "Break something else, or try one of these." : "Tap a name, or try one of these."}
       </p>
-      <ul className="pt-4">
+      <ul className="grid gap-2 pt-4">
         {examples.map(({ label, shows, staffId, day }) => {
           const possible = shiftsLeft(session, staffId, DEMO_START).some(
             ({ start }) => dayOf(start) === day,
           );
           return (
             possible && (
-              <li key={label} className="border-t border-apron/20">
+              <li key={label}>
                 <button
                   type="button"
                   onClick={() => onTry(staffId, day)}
-                  className="w-full cursor-pointer py-3 text-left leading-snug underline-offset-4 hover:underline"
+                  className="w-full cursor-pointer rounded-2xl bg-background px-4 py-3 text-left leading-snug transition-shadow hover:shadow-window"
                 >
-                  <strong className="block">{label}</strong>
-                  <span className="text-base text-apron-soft">{shows}</span>
+                  <strong className="block font-semibold">{label}</strong>
+                  <span className="text-muted-foreground">{shows}</span>
                 </button>
               </li>
             )

@@ -43,16 +43,16 @@ export function ShowMore({
       {children.slice(0, most)}
       <Wrap className={className}>
         <Dialog>
-          <DialogTrigger className="rounded font-medium whitespace-nowrap text-foreground underline underline-offset-4">
+          <DialogTrigger className="cursor-pointer rounded font-semibold whitespace-nowrap text-foreground underline underline-offset-4">
             {extra} more
           </DialogTrigger>
-          <DialogContent className="flex max-h-[80svh] flex-col gap-0 p-0 text-sm">
-            <DialogHeader className="border-b p-5 pr-12 text-left">
-              <DialogTitle className="leading-snug wrap-anywhere">{title}</DialogTitle>
+          <DialogContent className="flex max-h-[80svh] flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className="border-b p-6 pr-18">
+              <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
               <DialogDescription>{count}</DialogDescription>
             </DialogHeader>
             {/* Focusable, so it can be scrolled with the keyboard. */}
-            <ul tabIndex={0} aria-label={title} className="min-h-0 overflow-y-auto py-2">
+            <ul tabIndex={0} aria-label={title} className="min-h-0 overflow-y-auto py-2 -outline-offset-3">
               {list}
             </ul>
           </DialogContent>
@@ -65,7 +65,7 @@ export function ShowMore({
 /** Rows for the pop-up, one name on each. */
 export const nameRows = (names: string[]) =>
   names.map((name, index) => (
-    <li key={name + index} className="px-5 py-2 wrap-anywhere">
+    <li key={name + index} className="px-6 py-2 wrap-anywhere">
       {name}
     </li>
   ));

@@ -10,13 +10,16 @@ import {
   sendConfirmation,
   signUp,
 } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
 import { AuthForm, emailField, nameField, newPasswordField, passwordField } from "./AuthForm";
 import { AuthScreen } from "./AuthScreen";
 
 /** Where a manager lands once they are logged in. */
 const HOME = "/app";
 
-const textLink = "font-bold underline underline-offset-4 hover:decoration-2";
+const textLink = "rounded font-semibold underline underline-offset-4 hover:decoration-2";
+/** The lines under a form. */
+const below = "pt-6 text-center";
 
 /** `notice` shows above the form, such as after confirming an email. */
 export function LoginScreen({ notice }: { notice?: ReactNode }) {
@@ -35,12 +38,12 @@ export function LoginScreen({ notice }: { notice?: ReactNode }) {
         submit={({ email, password }) => logIn({ email: email.trim(), password })}
         onDone={() => router.replace(HOME)}
       />
-      <p className="pt-6">
+      <p className={below}>
         <Link href="/forgot-password" className={textLink}>
           Forgot your password?
         </Link>
       </p>
-      <p className="pt-2">
+      <p className="pt-2 text-center">
         New here?{" "}
         <Link href="/signup" className={textLink}>
           Sign up
@@ -69,14 +72,14 @@ export function SignupScreen() {
         shift={shift}
       >
         <SendAgain email={sentTo} />
-        <p className="pt-6">
+        <p className={below}>
           Already have an account? We won’t email you again, so{" "}
           <Link href="/login" className={textLink}>
             log in
           </Link>
           .
         </p>
-        <p className="pt-2">
+        <p className="pt-2 text-center">
           Wrong address?{" "}
           <button
             type="button"
@@ -106,7 +109,7 @@ export function SignupScreen() {
         onDone={(_, { email }) => setSentTo(email.trim())}
         onType={(field, value) => field === "name" && setName(value)}
       />
-      <p className="pt-6">
+      <p className={below}>
         Already signed up?{" "}
         <Link href="/login" className={textLink}>
           Log in
@@ -179,7 +182,7 @@ export function ResetPasswordScreen() {
         }}
         onDone={() => setChanged(true)}
       />
-      <p className="pt-6">
+      <p className={below}>
         <Link href="/forgot-password" className={textLink}>
           Ask for a new link
         </Link>
@@ -190,7 +193,7 @@ export function ResetPasswordScreen() {
 
 function BackToLogin() {
   return (
-    <p className="pt-6">
+    <p className={below}>
       <Link href="/login" className={textLink}>
         Go to log in
       </Link>
@@ -226,17 +229,17 @@ function SendAgain({ email }: { email: string }) {
   }
 
   return (
-    <div className="pt-6">
+    <div className="pt-8 text-center">
       <p>Nothing there? Check your spam folder first.</p>
-      <button
-        type="button"
+      <Button
+        variant="secondary"
         aria-disabled={!ready || busy}
         onClick={send}
-        className="mt-3 min-h-12 cursor-pointer rounded-lg border-2 border-apron px-5 font-bold transition-colors hover:bg-white aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className="mt-4"
       >
         {busy ? "Sending…" : "Send it again"}
-      </button>
-      <p role="status" className="pt-2 text-base text-apron-soft">
+      </Button>
+      <p role="status" className="pt-3 text-sm text-muted-foreground">
         {problem ||
           (ready
             ? ""

@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { dayOf } from "@/demo/data";
 import { personById, shiftById, type Session } from "@/demo/session";
 import { count, gapTitle, list, shiftName, skillGained, whyNobody } from "@/demo/words";
@@ -6,8 +7,6 @@ import { isWeak, type StressResult } from "@/solver/stress";
 import { RatingMark } from "./RatingMark";
 import type { StressRun } from "./useStress";
 
-const button =
-  "min-h-11 cursor-pointer rounded-lg border-2 border-apron px-4 text-base font-bold transition-colors hover:bg-white";
 const MOST_SUGGESTIONS = 3;
 
 export function StressPanel({
@@ -36,28 +35,28 @@ export function StressPanel({
   const rated = results.length === total;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-7">
       <div>
-        <h2 className="font-display text-2xl leading-tight">
+        <h2 className="text-heading">
           {!rated && status === "running"
             ? "Testing the week"
             : weak.length > 0
               ? count(weak.length, "weak spot")
               : "No weak spots found"}
         </h2>
-        <p className="pt-1">
+        <p className="pt-1 text-muted-foreground">
           {rated
             ? `We tried each person being out on each day they work. That’s ${count(total, "test")}.`
             : `${results.length} of ${count(total, "test")} done.`}
         </p>
         {status === "cancelled" && (
-          <p className="pt-2 font-bold">You stopped this test, so the results aren’t complete.</p>
+          <p className="pt-2 font-semibold">You stopped this test, so the results aren’t complete.</p>
         )}
         {unknown > 0 && (
           <p className="pt-2">{count(unknown, "test")} ran out of time, so we don’t know about those.</p>
         )}
         {stale && (
-          <p className="mt-3 rounded-lg border-l-4 border-board-yellow bg-white p-3">
+          <p className="mt-3 rounded-2xl bg-shift-yellow/25 p-4">
             The rota has changed since this test, so these results are out of date.
           </p>
         )}
@@ -67,39 +66,39 @@ export function StressPanel({
               aria-label="Test progress"
               value={rated ? (training?.done ?? 0) : results.length}
               max={(rated ? training?.total : total) || 1}
-              className="h-3 w-full accent-apron"
+              className="h-2 w-full accent-foreground"
             />
-            <button type="button" onClick={onCancel} className={`mt-2 ${button}`}>
+            <Button variant="secondary" onClick={onCancel} className="mt-3">
               Cancel
-            </button>
+            </Button>
           </div>
         ) : (
           (stale || status === "cancelled") && (
-            <button type="button" onClick={onAgain} className={`mt-3 ${button}`}>
+            <Button variant="secondary" onClick={onAgain} className="mt-3">
               Test again
-            </button>
+            </Button>
           )
         )}
       </div>
 
       {training && weak.length > 0 && (
         <section aria-labelledby="training-title">
-          <h3 id="training-title" className="text-xl font-bold">
+          <h3 id="training-title" className="font-semibold">
             Training that would help
           </h3>
           {training.suggestions ? (
             training.suggestions.length > 0 ? (
               <>
-                <ul>
+                <ul className="mt-2 rounded-2xl bg-background px-4 py-1">
                   {training.suggestions.slice(0, MOST_SUGGESTIONS).map((option) => (
                     <li
                       key={`${option.staffId}-${option.skillId}`}
-                      className="border-b border-apron/20 py-2.5 leading-snug"
+                      className="border-b py-3 leading-snug last:border-b-0"
                     >
-                      <strong className="block">
+                      <strong className="block font-semibold">
                         {skillGained(personById(option.staffId).name, option.skillId)}
                       </strong>
-                      <span className="text-base">
+                      <span className="text-muted-foreground">
                         {option.weakSpotsRemoved > 0
                           ? `Clears ${option.weakSpotsRemoved} of ${count(weak.length, "weak spot")}`
                           : `Fills ${count(option.breaksRemoved, "gap")}, with more than one call each`}
@@ -108,7 +107,7 @@ export function StressPanel({
                     </li>
                   ))}
                 </ul>
-                <p className="pt-2 text-base text-apron-soft">
+                <p className="pt-3 text-sm text-muted-foreground">
                   In this simulation, one change at a time. It’s not a promise, or a judgement of
                   anyone.
                 </p>
@@ -126,25 +125,25 @@ export function StressPanel({
 
       {ordered.length > 0 && (
         <section aria-labelledby="weak-title">
-          <h3 id="weak-title" className="text-xl font-bold">
+          <h3 id="weak-title" className="font-semibold">
             The weak spots
           </h3>
-          <p className="text-base text-apron-soft">Tap one to see what would happen.</p>
-          <ul className="pt-1">
+          <p className="text-muted-foreground">Tap one to see what would happen.</p>
+          <ul className="mt-3 rounded-2xl bg-background py-1">
             {ordered.map((result) => (
               <li
                 key={`${result.case.staffId}-${result.case.dayKey}`}
-                className="border-b border-apron/20"
+                className="mx-4 border-b last:border-b-0"
               >
                 <button
                   type="button"
                   onClick={() => onPlay(result)}
-                  className="flex w-full cursor-pointer items-start gap-3 py-2.5 text-left leading-snug underline-offset-4 hover:underline"
+                  className="flex w-full cursor-pointer items-start gap-3 rounded-lg py-3 text-left leading-snug underline-offset-4 hover:underline"
                 >
                   <RatingMark rating={result.rating} />
                   <span>
-                    <strong className="block">{gapTitle(run.session, result)}</strong>
-                    <span className="text-base text-apron-soft">
+                    <strong className="block font-semibold">{gapTitle(run.session, result)}</strong>
+                    <span className="text-sm text-muted-foreground">
                       If {personById(result.case.staffId).name}’s out
                     </span>
                   </span>
@@ -185,16 +184,16 @@ export function StressCaseDetail({
   const people = [...new Set(repair.changes.map(({ to }) => personById(to).name))];
   return (
     <div className="flex flex-col gap-4">
-      <button type="button" onClick={onBack} className={`self-start ${button}`}>
+      <Button variant="secondary" onClick={onBack} className="self-start">
         Back to results
-      </button>
+      </Button>
       <div>
-        <h2 tabIndex={-1} ref={focusOnce} className="font-display text-2xl leading-tight outline-none">
+        <h2 tabIndex={-1} ref={focusOnce} className="text-heading outline-none">
           {isWeak(result) || rating === "unknown"
             ? gapTitle(run.session, result)
             : `If ${name}’s out, one call fixes it`}
         </h2>
-        <p className="pt-1">This is only a test. The real rota hasn’t changed.</p>
+        <p className="pt-1 text-muted-foreground">This is only a test. The real rota hasn’t changed.</p>
       </div>
       {settled && people.length > 0 && (
         <p>
@@ -208,12 +207,12 @@ export function StressCaseDetail({
           .toSorted((a, b) => shiftById(a).start - shiftById(b).start)
           .map((shiftId) => (
             <div key={shiftId}>
-              <h3 className="font-bold">Why nobody can take {shiftName(shiftId)}</h3>
-              <dl className="pt-1">
+              <h3 className="font-semibold">Why nobody can take {shiftName(shiftId)}</h3>
+              <dl className="mt-2 rounded-2xl bg-background px-4 py-1">
                 {whyNobody(blockers, shiftId).map(({ why, who }) => (
-                  <div key={why} className="border-t border-apron/20 py-2 leading-snug">
-                    <dt className="font-bold">{why}</dt>
-                    <dd className="text-base">{who}</dd>
+                  <div key={why} className="border-b py-3 leading-snug last:border-b-0">
+                    <dt className="font-semibold">{why}</dt>
+                    <dd className="text-muted-foreground">{who}</dd>
                   </div>
                 ))}
               </dl>

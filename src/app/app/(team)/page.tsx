@@ -1,19 +1,27 @@
 import { ArrowRight, Check, CircleCheck, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Face } from "@/components/team/Face";
+import { Loading } from "@/components/team/Loading";
 import { PageHeader } from "@/components/team/PageHeader";
 import { ShowMore } from "@/components/team/ShowMore";
 import { asHours, people } from "@/components/team/words";
+import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { requireTeam, type Team } from "@/server/team";
 
 export const metadata: Metadata = { title: "Overview | Covered" };
 
-const card = "rounded-xl bg-card shadow-card";
+export default function Page() {
+  return (
+    <Suspense fallback={<Loading title="Overview" />}>
+      <Overview />
+    </Suspense>
+  );
+}
 
-export default async function Page() {
+async function Overview() {
   const team = await requireTeam();
   const { skills, staff } = team;
   const holders = new Map(
@@ -34,7 +42,7 @@ export default async function Page() {
           <Link href="/app/staff">Manage staff</Link>
         </Button>
       </PageHeader>
-      <dl className={`grid grid-cols-2 lg:grid-cols-4 ${card}`}>
+      <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Staff" value={staff.length} note={`${canAsk} OK to ask about cover`} />
         <Stat label="Skills" value={skills.length} note="Needed on your shifts" />
         <Stat
@@ -49,7 +57,7 @@ export default async function Page() {
         />
       </dl>
       {ready ? (
-        <div className="grid items-start gap-4 pt-4 xl:grid-cols-[1fr_20rem]">
+        <div className="grid items-start gap-4 pt-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <WhoCanDoWhat team={team} holders={holders} />
           <Attention team={team} holders={holders} />
         </div>
@@ -62,11 +70,11 @@ export default async function Page() {
 
 function Stat({ label, value, note }: { label: string; value: ReactNode; note: string }) {
   return (
-    <div className="flex flex-col p-4 sm:p-5">
-      <dt className="font-medium">{label}</dt>
-      <dd className="pt-2">
-        <span className="text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
-        <span className="block pt-0.5 text-muted-foreground">{note}</span>
+    <div className="flex flex-col rounded-3xl bg-muted p-5 sm:p-6">
+      <dt className="font-semibold">{label}</dt>
+      <dd className="flex flex-1 flex-col pt-3">
+        <span className="text-title">{value}</span>
+        <span className="mt-auto pt-4 text-sm text-muted-foreground">{note}</span>
       </dd>
     </div>
   );
@@ -76,30 +84,31 @@ type Holders = Map<string, Team["staff"]>;
 
 /** Every person against every skill. A yellow column has nobody spare. */
 function WhoCanDoWhat({ team: { skills, staff }, holders }: { team: Team; holders: Holders }) {
-  const thin = (id: string) => 
+  const thin = (id: string) =>
     // Solid colours, because the headings and totals stay put while people scroll behind them.
     holders.get(id)!.length < 2
-      ? "bg-[color-mix(in_srgb,var(--color-board-yellow)_20%,white)]"
-      : "bg-card";
+      ? "bg-[color-mix(in_srgb,var(--color-shift-yellow)_22%,white)]"
+      : "bg-background";
   return (
-    <section className={`min-w-0 ${card}`}>
-      <div className="p-4 pb-3 sm:p-5 sm:pb-3">
-        <h2 className="text-base font-semibold">Who can do what</h2>
-        <p className="text-muted-foreground">Yellow means nobody could cover for that person.</p>
-      </div>
+    <Tray title="Who can do what" note="Yellow means nobody could cover for that person.">
       {/* Focusable, so it can be scrolled with the keyboard. `relative` keeps hidden text inside. */}
-      <div tabIndex={0} role="region" aria-label="Who can do what" className="relative mb-2 max-h-[70svh] overflow-auto">
-        <table className="w-full border-separate border-spacing-0">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Who can do what"
+        className="relative max-h-[70svh] overflow-auto rounded-2xl -outline-offset-3"
+      >
+        <table className="w-full border-separate border-spacing-0 text-[0.9375rem]">
           <thead>
             <tr>
-              <th scope="col" className="sticky top-0 left-0 z-30 bg-card py-2 pl-4 sm:pl-5">
+              <th scope="col" className="sticky top-0 left-0 z-30 bg-background py-2 pl-4 sm:pl-5">
                 <span className="sr-only">Person</span>
               </th>
               {skills.map(({ id, name }) => (
                 <th
                   key={id}
                   scope="col"
-                  className={`sticky top-0 z-20 min-w-20 px-2 py-2.5 text-center font-medium ${thin(id)}`}
+                  className={`sticky top-0 z-20 min-w-22 px-2 py-4 text-center text-sm font-semibold ${thin(id)}`}
                 >
                   <span className="mx-auto block max-w-28 break-words">{name}</span>
                 </th>
@@ -111,7 +120,7 @@ function WhoCanDoWhat({ team: { skills, staff }, holders }: { team: Team; holder
               <tr key={person.id}>
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 border-t bg-card py-2 pr-3 pl-4 text-left font-medium sm:pl-5"
+                  className="sticky left-0 z-10 border-t bg-background py-2.5 pr-3 pl-4 text-left font-medium sm:pl-5"
                 >
                   <span className="flex items-center gap-2.5">
                     <Face small name={person.display_name} />
@@ -121,7 +130,7 @@ function WhoCanDoWhat({ team: { skills, staff }, holders }: { team: Team; holder
                 {skills.map(({ id }) => (
                   <td key={id} className={`border-t text-center ${thin(id)}`}>
                     {holders.get(id)!.includes(person) ? (
-                      <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-white">
+                      <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">
                         <Check className="size-3.5" strokeWidth={3} aria-label="Yes" />
                       </span>
                     ) : (
@@ -136,14 +145,14 @@ function WhoCanDoWhat({ team: { skills, staff }, holders }: { team: Team; holder
             <tr>
               <th
                 scope="row"
-                className="sticky bottom-0 left-0 z-30 border-t bg-card py-3 pl-4 text-left font-normal text-muted-foreground sm:pl-5"
+                className="sticky bottom-0 left-0 z-30 border-t bg-background py-3.5 pl-4 text-left font-normal text-muted-foreground sm:pl-5"
               >
                 Total
               </th>
               {skills.map(({ id }) => (
                 <td
                   key={id}
-                  className={`sticky bottom-0 z-20 border-t text-center font-semibold tabular-nums ${thin(id)}`}
+                  className={`sticky bottom-0 z-20 border-t text-center font-semibold ${thin(id)}`}
                 >
                   {holders.get(id)!.length}
                 </td>
@@ -152,7 +161,7 @@ function WhoCanDoWhat({ team: { skills, staff }, holders }: { team: Team; holder
           </tfoot>
         </table>
       </div>
-    </section>
+    </Tray>
   );
 }
 
@@ -189,27 +198,26 @@ function Attention({ team: { skills, staff }, holders }: { team: Team; holders: 
     })),
   ];
   return (
-    <section className={`min-w-0 ${card}`}>
-      <h2 className="p-4 pb-2 text-base font-semibold sm:p-5 sm:pb-2">Needs attention</h2>
+    <Tray title="Needs attention">
       {items.length ? (
-        <ul className="pb-2">
+        <ul className="py-1.5">
           <ShowMore
             most={6}
             title="Needs attention"
             count={`${items.length} things to sort out`}
             as="li"
-            className="block px-4 py-2.5 sm:px-5"
+            className="block px-5 py-3"
           >
             {items.map(({ key, title, text }) => (
               <li key={key}>
                 <Link
                   href="/app/staff"
-                  className="flex gap-3 px-4 py-2.5 transition-colors hover:bg-muted sm:px-5"
+                  className="flex gap-3 px-5 py-3 leading-snug -outline-offset-3 transition-colors hover:bg-accent"
                 >
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[#a87900]" />
+                  <TriangleAlert className="mt-0.5 size-5 shrink-0 fill-shift-yellow" strokeWidth={1.75} />
                   <span className="min-w-0">
-                    <span className="block font-medium break-words">{title}</span>
-                    <span className="text-muted-foreground">{text}</span>
+                    <span className="block font-semibold break-words">{title}</span>
+                    <span className="text-sm text-muted-foreground">{text}</span>
                   </span>
                 </Link>
               </li>
@@ -217,12 +225,12 @@ function Attention({ team: { skills, staff }, holders }: { team: Team; holders: 
           </ShowMore>
         </ul>
       ) : (
-        <p className="flex gap-3 px-4 pb-5 sm:px-5">
-          <CircleCheck className="mt-0.5 size-4 shrink-0 text-board-green" />
+        <p className="flex gap-3 p-5 leading-snug">
+          <CircleCheck className="mt-0.5 size-5 shrink-0 text-shift-green" />
           Every skill has backup, and you can reach everyone.
         </p>
       )}
-    </section>
+    </Tray>
   );
 }
 
@@ -249,35 +257,23 @@ function Setup({ team: { skills, staff } }: { team: Team }) {
   ];
   const done = steps.filter((step) => step.done).length;
   return (
-    <section className={`mt-4 ${card}`}>
-      <div className="p-4 sm:p-5">
-        <h2 className="text-base font-semibold">Finish setting up</h2>
-        <p className="text-muted-foreground">
-          {done} of {steps.length} done
-        </p>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-secondary">
-          <div
-            className="h-full rounded-full bg-board-green"
-            style={{ width: `${(done / steps.length) * 100}%` }}
-          />
-        </div>
-      </div>
-      <ol className="pb-2">
+    <Tray title="Finish setting up" note={`${done} of ${steps.length} done`} className="mt-4">
+      <ol className="py-1.5">
         {steps.map(({ done, title, text, href }) => (
           <li key={title}>
             <Link
               href={href}
-              className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-muted sm:px-5"
+              className="flex items-center gap-4 px-5 py-4 -outline-offset-3 transition-colors hover:bg-accent"
             >
               {done ? (
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-board-green text-white">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-shift-green text-white">
                   <Check className="size-3.5" strokeWidth={3} aria-label="Done" />
                 </span>
               ) : (
-                <span className="size-6 shrink-0 rounded-full border-2 border-input" />
+                <span className="size-6 shrink-0 rounded-full border border-input" />
               )}
               <span className="min-w-0 flex-1">
-                <span className={`block font-medium ${done ? "text-muted-foreground" : ""}`}>
+                <span className={`block font-semibold ${done ? "text-muted-foreground" : ""}`}>
                   {title}
                 </span>
                 <span className="text-muted-foreground">{text}</span>
@@ -287,6 +283,6 @@ function Setup({ team: { skills, staff } }: { team: Team }) {
           </li>
         ))}
       </ol>
-    </section>
+    </Tray>
   );
 }

@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tray } from "@/components/Tray";
 import { removePerson } from "@/lib/team";
 import type { Person, Team } from "@/server/team";
 import { Face } from "./Face";
@@ -65,7 +66,7 @@ export function StaffTable({ team }: { team: Team }) {
         {team.staff.length > 0 && addButton}
       </PageHeader>
       {team.staff.length === 0 ? (
-        <Empty className="rounded-xl bg-card shadow-card py-16">
+        <Empty className="rounded-3xl bg-muted">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Users />
@@ -79,21 +80,21 @@ export function StaffTable({ team }: { team: Team }) {
         </Empty>
       ) : (
         <>
-          <div className="flex flex-wrap gap-3 pb-4">
-            <div className="relative min-w-48 flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="flex flex-wrap gap-2 pb-4">
+            <div className="relative min-w-48 flex-1 sm:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
                 aria-label="Search staff"
                 placeholder="Search staff"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                className="pl-9"
+                className="rounded-full border-transparent bg-muted pl-11"
               />
             </div>
             <NativeSelect
               aria-label="Filter by skill"
-              className="max-w-60 truncate"
+              className="max-w-60 truncate rounded-full border-transparent bg-muted font-semibold"
               value={skill}
               onChange={(event) => setSkill(event.target.value)}
             >
@@ -105,12 +106,12 @@ export function StaffTable({ team }: { team: Team }) {
               ))}
             </NativeSelect>
           </div>
-          <div className="overflow-hidden rounded-xl bg-card shadow-card">
+          <Tray>
             {/* Fixed columns, so one long name can’t push the others off the side. */}
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead className="pl-4 sm:pl-5">Name</TableHead>
                   <TableHead className="hidden lg:table-cell">Skills</TableHead>
                   <TableHead className="hidden w-64 xl:table-cell">Contact</TableHead>
                   <TableHead className="hidden w-28 text-right sm:table-cell">Weekly limit</TableHead>
@@ -130,7 +131,7 @@ export function StaffTable({ team }: { team: Team }) {
                   };
                   return (
                     <TableRow key={person.id}>
-                      <TableCell className="py-3 pl-4 whitespace-normal">
+                      <TableCell className="py-3.5 pl-4 whitespace-normal sm:pl-5">
                         <div className="flex items-center gap-3">
                           <Face name={person.display_name} />
                           <div className="min-w-0">
@@ -154,7 +155,7 @@ export function StaffTable({ team }: { team: Team }) {
                           <ShowMore
                             most={8}
                             list={nameRows(skills)}
-                            className="pl-1 text-xs"
+                            className="pl-1 text-sm"
                             {...popup}
                           >
                             {skills.map((name) => (
@@ -177,7 +178,7 @@ export function StaffTable({ team }: { team: Team }) {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                      <TableCell className="hidden text-right sm:table-cell">
                         {asHours(person.max_week_minutes)} hrs
                       </TableCell>
                       <TableCell>
@@ -216,7 +217,7 @@ export function StaffTable({ team }: { team: Team }) {
                 )}
               </TableBody>
             </Table>
-          </div>
+          </Tray>
         </>
       )}
       {open && <PersonSheet person={open.edit} team={team} onClose={() => setOpen(null)} />}
@@ -238,7 +239,7 @@ export function StaffTable({ team }: { team: Team }) {
 
 /** They've agreed to be contacted about covering shifts. */
 const CanAsk = () => (
-  <Badge variant="outline" className="border-board-green text-board-green">
+  <Badge variant="outline" className="border-shift-green text-shift-green">
     <PhoneCall /> OK to ask
   </Badge>
 );

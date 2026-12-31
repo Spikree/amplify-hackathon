@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -34,9 +35,12 @@ async function EmailConfirmed({ searchParams }: Pick<PageProps<"/login">, "searc
   return (
     <p
       role="status"
-      className="mt-6 rounded-lg border-l-4 border-board-green bg-white px-4 py-3 leading-snug"
+      className="mt-6 flex items-center justify-center gap-3 rounded-2xl bg-muted px-4 py-3 leading-snug"
     >
-      <strong>Email confirmed.</strong> Log in to get started.
+      <CircleCheck className="size-5 shrink-0 text-shift-yellow" />
+      <span>
+        <strong className="font-semibold">Email confirmed.</strong> Log in to get started.
+      </span>
     </p>
   );
 }

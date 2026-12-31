@@ -42,7 +42,7 @@ export const hoursInput = {
 
 /** The one place a form says why it wasn't saved. */
 export const Problem = ({ children }: { children: string }) =>
-  children && <FieldError className="text-base md:text-sm">{children}</FieldError>;
+  children && <FieldError>{children}</FieldError>;
 
 /** Asks once more before doing something that can't be undone. */
 export function ConfirmDialog({

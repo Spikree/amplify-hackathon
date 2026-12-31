@@ -1,43 +1,67 @@
-import Image from "next/image";
+import { ArrowRight } from "lucide-react";
+import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
+import type { CSSProperties, ReactNode } from "react";
 import { HeroRota } from "@/components/home/HeroRota";
+import { Logos } from "@/components/home/Logos";
+import {
+  at,
+  CallCard,
+  OnePlace,
+  Repair,
+  Rest,
+  RightSkill,
+  SaidYes,
+  SayWho,
+  Started,
+  TimeAway,
+  WeakSpots,
+  WeekHours,
+} from "@/components/home/pictures";
+import { Play } from "@/components/home/Play";
+import { Statement } from "@/components/home/Statement";
 import { Workplaces } from "@/components/home/Workplaces";
 import { Mark } from "@/components/Mark";
-import counter from "@/images/home/counter.jpg";
-import kitchen from "@/images/home/kitchen.jpg";
-import team from "@/images/home/team.jpg";
-
-const links = [
-  { href: "#how", label: "How it works" },
-  { href: "#rules", label: "The rules" },
-];
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { Button } from "@/components/ui/button";
+import joFace from "@/images/home/face-jo.jpg";
+import samFace from "@/images/home/face-sam.jpg";
+import joPhoto from "@/images/home/jo-hero.jpg";
 
 const steps = [
   {
     title: "Say who’s out",
     text: "Tap their name, then pick the shift, the day or the week.",
+    picture: <SayWho />,
   },
   {
     title: "See the rota repair itself",
     text: "It looks for the fix that changes the fewest people’s days, including swaps where one person covers and another covers them.",
+    picture: <Repair />,
+    wide: true,
   },
   {
     title: "Ring the people on the list",
     text: "Soonest shift first, with the reason each person was picked. If someone says no, it works out another way.",
+    picture: <CallCard />,
+    photo: joPhoto,
+    wide: true,
   },
   {
     title: "Change the rota",
     text: "Nothing moves until everyone involved has said yes.",
+    picture: <SaidYes />,
   },
 ];
 
 const rules = [
-  "Everyone has the skill the shift needs.",
-  "Nobody is in two places at once.",
-  "There are at least 11 hours between shifts.",
-  "Nobody goes over their hours for the week.",
-  "Nobody is booked when they’re away.",
-  "A shift that has started stays put.",
+  { title: "Everyone has the skill the shift needs.", picture: <RightSkill /> },
+  { title: "Nobody is in two places at once.", picture: <OnePlace /> },
+  { title: "There are at least 11 hours between shifts.", picture: <Rest /> },
+  { title: "Nobody goes over their hours for the week.", picture: <WeekHours /> },
+  { title: "Nobody is booked when they’re away.", picture: <TimeAway /> },
+  { title: "A shift that has started stays put.", picture: <Started /> },
 ];
 
 const promises = [
@@ -55,162 +79,195 @@ const promises = [
   },
 ];
 
-const heading =
-  "font-display text-[clamp(1.5rem,7.6vw,2.5rem)] leading-[1.12] text-balance lg:text-[clamp(2rem,2.9vw,2.625rem)]";
-
 export default function Home() {
   return (
-    <>
-      <main>
-        <HeroRota>
-          <header className="flex items-center justify-between gap-6">
-            <p className="flex items-center gap-2.5 font-display text-xl sm:text-2xl">
-              <Mark className="size-8 sm:size-9" />
-              Covered
-            </p>
-            <nav
-              aria-label="Account"
-              className="flex items-center gap-5 whitespace-nowrap text-base font-semibold sm:gap-6"
-            >
-              <Link className="py-2 underline-offset-4 hover:underline" href="/login">
-                Log in
-              </Link>
-              <Link
-                className="rounded-lg bg-apron px-4 py-2 font-bold text-white transition-colors hover:bg-apron-lift"
-                href="/signup"
-              >
-                Sign up
-              </Link>
-            </nav>
-          </header>
-          <h1 className="pt-9 font-display text-[clamp(1.75rem,9vw,2.2rem)] leading-[1.05] tracking-[-0.01em] text-balance sm:text-[6.2vw] lg:pt-12 lg:text-[clamp(2.5rem,4.2vw,4rem)]">
-            <span className="block">Sam can’t come in.</span>{" "}
-            <span className="block">The rota sorts itself out.</span>
-          </h1>
-          <p className="max-w-[35rem] pt-4 text-xl text-pretty">
-            For any team that works shifts. Find cover, see why it works, and know who to ring.
-            Here’s one Friday at a cafe.
-          </p>
-        </HeroRota>
-
-        <Workplaces headingClass={heading} />
-
-        <section id="how" className="bg-board-yellow px-(--edge) py-16 lg:py-28">
-          <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-8">
-            <div className="flex flex-col gap-8 lg:col-span-5 lg:gap-10">
-              <h2 className={heading}>
-                <span className="block">From “I can’t come in”</span> to covered
-              </h2>
-              <Image
-                src={counter}
-                alt="Two cafe staff serving at a busy counter"
-                placeholder="blur"
-                sizes="(min-width: 64rem) 40vw, 100vw"
-                className="w-full rounded-xl object-cover lg:min-h-0 lg:flex-1"
-              />
-            </div>
-            <ol className="lg:col-span-6 lg:col-start-7">
-              {steps.map(({ title, text }, index) => (
-                <li
-                  key={title}
-                  className="grid grid-cols-[3rem_1fr] items-baseline border-t border-apron/30 py-6 last:pb-0 lg:grid-cols-[4.5rem_1fr]"
-                >
-                  <span aria-hidden="true" className="font-display text-4xl leading-none">
-                    {index + 1}
-                  </span>
-                  <div>
-                    <h3 className="text-2xl font-bold leading-tight">{title}</h3>
-                    <p className="max-w-[34rem] pt-1.5 text-pretty">{text}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <section
-          id="rules"
-          className="grid bg-apron text-white lg:grid-cols-[minmax(0,1fr)_46%]"
-        >
-          <Image
-            src={kitchen}
-            alt="A cook in a striped apron chopping onions in a cafe kitchen"
-            placeholder="blur"
-            sizes="(min-width: 64rem) 76vw, 112vw"
-            className="h-72 w-full object-cover object-[60%_30%] sm:h-96 lg:order-last lg:h-full"
-          />
-          <div className="px-(--edge) py-16 lg:py-28 lg:pr-16">
-            <h2 className={heading}>Six rules it never breaks</h2>
-            <ul className="mt-8 border-b border-white/25 text-xl lg:mt-10">
-              {rules.map((rule) => (
-                <li key={rule} className="border-t border-white/25 py-3.5">
-                  {rule}
-                </li>
-              ))}
-            </ul>
-            <p className="max-w-[34rem] pt-6 text-base text-pretty text-white/80">
-              If a shift can’t be covered without breaking one, it stays open and you’re told what’s
-              in the way. These are the app’s own rules, not legal advice.
-            </p>
-          </div>
-        </section>
-
-        <section className="px-(--edge) py-16 lg:py-28">
-          <h2 className={heading}>It’s fine to say no</h2>
-          <ul className="mt-8 grid gap-8 lg:mt-10 lg:grid-cols-3">
-            {promises.map(({ title, text }) => (
-              <li key={title} className="border-t border-apron/30 pt-5">
-                <h3 className="text-2xl font-bold leading-tight">{title}</h3>
-                <p className="max-w-[34rem] pt-1.5 text-pretty">{text}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="bg-apron text-white [--focus:#fff]">
-          <Image
-            src={team}
-            alt="A team in aprons setting up behind the counter"
-            placeholder="blur"
-            sizes="(min-width: 64rem) 100vw, 134vw"
-            className="h-[clamp(15rem,40vw,38rem)] w-full object-cover object-[35%_100%]"
-          />
-          <div className="flex flex-col items-start gap-8 px-(--edge) py-14 lg:flex-row lg:items-center lg:justify-between lg:py-20">
-            <h2 className={heading}>
-              <span className="block">Break this rota.</span> It fixes itself in front of you.
-            </h2>
-            <Link
-              href="/demo"
-              className="flex min-h-14 items-center rounded-lg bg-board-yellow px-7 text-lg font-bold text-apron transition-colors hover:bg-white active:translate-y-px"
-            >
-              Try a full week
-            </Link>
-          </div>
-        </section>
-      </main>
-
-      <footer className="bg-apron px-(--edge) text-base text-white/80 [--focus:#fff]">
-        <div className="flex flex-col gap-6 border-t border-white/25 py-10 lg:flex-row lg:items-center lg:gap-16">
-          <p className="flex items-center gap-2.5 whitespace-nowrap font-display text-xl text-white">
-            <Mark className="size-8" />
-            Covered
-          </p>
-          <p className="max-w-[40rem] text-pretty">
-            The example cafe, its staff and their phone numbers are made up. The people pictured come from
-            public domain (CC0) photos and have no connection with Covered.
-          </p>
-          <nav
-            aria-label="Footer"
-            className="flex gap-7 whitespace-nowrap font-semibold text-white lg:ml-auto"
-          >
-            {links.map(({ href, label }) => (
-              <a key={href} className="py-2 underline-offset-4 hover:underline" href={href}>
-                {label}
-              </a>
-            ))}
-          </nav>
-        </div>
-      </footer>
-    </>
+    <div className="bg-primary">
+      <div className="rounded-b-4xl bg-background">
+        <SiteHeader />
+        <main>
+          <Hero />
+          <HeroRota />
+          <Logos />
+          <HowItWorks />
+          <Rules />
+          <Gaps />
+          <Workplaces />
+          <SayingNo />
+          <TryIt />
+        </main>
+      </div>
+      <SiteFooter />
+    </div>
   );
 }
+
+/** The headline plays its story once: Sam's photo turns grey, Jo pops up, and the logo's gap is covered. */
+const Hero = () => (
+  <section className="wrap pt-14 pb-14 text-center sm:pt-24 lg:pb-20">
+    <h1 className="text-display">
+      <span className="block">
+        Sam <Face photo={samFace} className="play-grey grayscale" style={at(0.6)} /> can’t come in.
+      </span>{" "}
+      <span className="play-darken block" style={at(1.1)}>
+        Jo <Face photo={joFace} className="play-pop" style={at(1.1)} /> can.
+      </span>{" "}
+      <span className="play-darken block" style={at(1.8)}>
+        <Mark className="play-cover mr-[0.08em] inline-block size-[0.84em] align-[-0.1em]" />{" "}
+        Covered.
+      </span>
+    </h1>
+    <p className="mx-auto max-w-[33rem] pt-7 text-xl leading-snug text-balance text-muted-foreground">
+      Say who’s out. Covered repairs the rota, shows why it works, and lists who to call.
+    </p>
+    <Actions />
+  </section>
+);
+
+/** Someone's face, the height of the words around it. */
+const Face = ({
+  photo,
+  className,
+  style,
+}: {
+  photo: StaticImageData;
+  className: string;
+  style: CSSProperties;
+}) => (
+  <Image
+    src={photo}
+    alt=""
+    loading="eager"
+    sizes="5rem"
+    className={`mx-[0.04em] inline-block size-[0.84em] rounded-[24%] object-cover align-[-0.1em] ring-1 ring-foreground/10 ${className}`}
+    style={style}
+  />
+);
+
+const Actions = () => (
+  <p className="flex flex-wrap justify-center gap-2 pt-9">
+    <Button asChild size="lg">
+      <Link href="/demo">Try the demo</Link>
+    </Button>
+    <Button asChild size="lg" variant="secondary">
+      <Link href="/signup">
+        Sign up <ArrowRight />
+      </Link>
+    </Button>
+  </p>
+);
+
+const HowItWorks = () => (
+  <section id="how" className="wrap border-t py-20 lg:py-36">
+    <Statement
+      title="Finding cover used to take all morning. Now it’s a short list."
+      text="Every manager knows the 6am message. An hour of ringing round later, the only person free doesn’t have the keys."
+    />
+    <ol className="grid gap-5 pt-14 lg:grid-cols-5 lg:pt-20">
+      {steps.map(({ title, text, picture, photo, wide }, index) => (
+        <li
+          key={title}
+          className={`relative flex flex-col justify-between gap-10 overflow-hidden rounded-3xl bg-muted p-6 sm:p-8 lg:min-h-104 ${
+            wide ? "lg:col-span-3" : "lg:col-span-2"
+          } ${photo ? "lg:pr-[46%]" : ""}`}
+        >
+          <div className="max-w-[26rem]">
+            <h3 className="text-heading text-balance">
+              {index + 1}. {title}
+            </h3>
+            <p className="pt-2 text-pretty text-muted-foreground">{text}</p>
+          </div>
+          <Play again aria-hidden="true">
+            {picture}
+          </Play>
+          {photo && (
+            <Image
+              src={photo}
+              alt=""
+              sizes="18rem"
+              className="absolute inset-y-0 right-0 h-full w-2/5 object-cover object-[50%_15%] max-lg:hidden"
+            />
+          )}
+        </li>
+      ))}
+    </ol>
+  </section>
+);
+
+const Rules = () => (
+  <section id="rules" className="wrap py-20 lg:py-36">
+    <h2 className="text-center text-title text-balance">Six rules it never breaks.</h2>
+    <ul className="grid gap-5 pt-12 sm:grid-cols-2 lg:grid-cols-3 lg:pt-16">
+      {rules.map(({ title, picture }) => (
+        <Card key={title} title={title}>
+          {picture}
+        </Card>
+      ))}
+    </ul>
+    <p className="mx-auto max-w-[40rem] pt-10 text-center text-balance text-muted-foreground">
+      If a shift can’t be covered without breaking one, it stays open and you’re told what’s in the
+      way. These are the app’s own rules, not legal advice.
+    </p>
+  </section>
+);
+
+const Card = ({ title, children }: { title: string; children: ReactNode }) => (
+  <li className="flex min-h-68 flex-col rounded-3xl bg-muted p-6 sm:min-h-80">
+    <h3 className="px-2 pt-1 text-center text-xl leading-snug font-semibold tracking-[-0.02em] text-balance">
+      {title}
+    </h3>
+    <Play again aria-hidden="true" className="my-auto pt-6">
+      {children}
+    </Play>
+  </li>
+);
+
+const Gaps = () => (
+  <section className="wrap grid items-center gap-12 pt-4 pb-24 lg:grid-cols-2 lg:gap-16 lg:pb-40">
+    <div>
+      <h2 className="text-title text-balance">Know which shifts have no backup.</h2>
+      <p className="max-w-[28rem] pt-5 text-lg text-pretty text-muted-foreground">
+        Covered tries the week with each person out, one day at a time. The demo’s rota takes 45
+        tests, and 13 of them find a weak spot.
+      </p>
+      <Button asChild variant="secondary" className="mt-8">
+        <Link href="/demo">Test the demo’s rota</Link>
+      </Button>
+    </div>
+    <Play
+      again
+      aria-hidden="true"
+      className="grid place-items-center rounded-3xl bg-muted p-5 sm:p-10 lg:aspect-square"
+    >
+      <WeakSpots />
+    </Play>
+  </section>
+);
+
+const SayingNo = () => (
+  <section className="wrap py-20 lg:py-36">
+    <Statement
+      title="It’s fine to say no."
+      text="The rota is there to help people, not to keep score of them."
+    />
+    <ul className="grid gap-10 pt-14 lg:grid-cols-3 lg:gap-12 lg:pt-20">
+      {promises.map(({ title, text }) => (
+        <li key={title} className="border-t pt-6">
+          <h3 className="text-xl font-semibold tracking-[-0.02em]">{title}</h3>
+          <p className="max-w-[34rem] pt-2 text-pretty text-muted-foreground">{text}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
+const TryIt = () => (
+  <section className="wrap pt-8 pb-28 text-center lg:pt-12 lg:pb-44">
+    <h2 className="text-[clamp(2.25rem,8vw,3.75rem)] leading-[1.02] font-semibold tracking-[-0.035em]">
+      <span className="block">Break this rota.</span> It fixes itself.
+    </h2>
+    <p className="mx-auto max-w-[27rem] pt-6 text-lg text-balance text-muted-foreground">
+      It’s a made-up cafe. No login needed, and nothing you do is saved.
+    </p>
+    <Actions />
+  </section>
+);

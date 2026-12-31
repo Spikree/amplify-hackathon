@@ -23,7 +23,7 @@ flowchart LR
 | Site | Next.js and TypeScript on Amplify Gen 3 | One codebase, already deploying |
 | Solver | Pure TypeScript in a Web Worker | Instant, and uses no free-plan compute |
 | Server | Next.js server routes | The browser cannot be trusted, so re-check everything |
-| Dashboard | shadcn/ui, copied into `src/components/ui` | Tested, accessible parts that we can restyle |
+| Buttons, forms and pop-ups | shadcn/ui, copied into `src/components/ui` | Tested, accessible parts that we can restyle, shared by the whole site |
 | Data | Amplify Postgres | Relational data, real transactions |
 | Login | Amplify Auth, managers only, through our server | Page scripts never see the session. Staff use private links |
 | AI | Bedrock, photo import only | Repairs never depend on AI |

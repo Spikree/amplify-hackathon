@@ -8,10 +8,15 @@ import { useSave } from "./useSave";
 export function JoinButton({ token, team }: { token: string; team: string }) {
   const { busy, problem, save } = useSave();
   return (
-    <div className="flex flex-col items-start gap-4">
+    <div className="grid max-w-full justify-items-center gap-4">
       <Problem>{problem}</Problem>
-      <Button size="lg" disabled={busy} onClick={() => save(() => joinTeam(token))}>
-        {busy ? "Joining…" : `Join ${team}`}
+      <Button
+        size="lg"
+        disabled={busy}
+        onClick={() => save(() => joinTeam(token))}
+        className="max-w-full"
+      >
+        <span className="truncate">{busy ? "Joining…" : `Join ${team}`}</span>
       </Button>
     </div>
   );

@@ -14,22 +14,9 @@ async function logIn(page: Page, email: string) {
   await press(page, "Log in");
 }
 
-/** On a phone the menu is hidden, and a tap does nothing until the page has loaded. */
-async function showMenu(page: Page) {
-  const account = page.getByRole("button", { name: "Your account" });
-  await expect(async () => {
-    if (await account.isVisible()) return;
-    await page.getByRole("button", { name: "Toggle Sidebar" }).first().click({ timeout: 1000 });
-    await expect(account).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 10_000 });
-}
-
 async function open(page: Page, name: string) {
-  await showMenu(page);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
-  // On a phone, the menu is still sliding shut.
-  await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
 test("sets up a team, then a second manager joins from an invite", async ({ page, browser }) => {
@@ -110,7 +97,6 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
   await expect(page.getByRole("heading", { name: "This invite doesn’t work any more" })).toBeVisible();
 
   await page.goto("/app");
-  await showMenu(page);
   await press(page, "Your account");
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL("/login");
