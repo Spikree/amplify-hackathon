@@ -30,6 +30,7 @@ export function stressBase(input: SolveInput): SolveInput {
     ...input,
     now: Math.min(...input.shifts.map(({ start }) => start)) - 1,
     excludedStaffIds: [],
+    lastResortIds: [],
     lockedChanges: [],
   };
   // Shifts that are empty already aren't caused by a test, so no test should count them.

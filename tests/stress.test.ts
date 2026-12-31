@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayRange, days, DEMO_START, team } from "@/demo/data";
-import { freshHistory, planRequest } from "@/demo/session";
+import { freshHistory, solverInput } from "@/demo/session";
 import { solve } from "@/solver/solve";
 import {
   caseInput,
@@ -110,7 +110,7 @@ describe("training", () => {
 });
 
 describe("the demo week", () => {
-  const base = stressBase(planRequest(freshHistory().now, DEMO_START).input);
+  const base = stressBase(solverInput(freshHistory().now, DEMO_START));
   const cases = stressCases(base, days.map((key, day) => ({ key, ...dayRange(day) })));
   const results = cases.map((item) => ({ case: item, rating: test(base, item) }));
   const weak = results.filter(isWeak);

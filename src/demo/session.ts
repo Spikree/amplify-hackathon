@@ -1,7 +1,7 @@
 import type { StressResult } from "@/solver/stress";
-import type { Plan, PlanRequest } from "@/solver/plan";
+import type { Plan } from "@/solver/plan";
 import { hasStarted, overlaps } from "@/solver/rules";
-import type { Assignment, Change, Id, Range, Repair } from "@/solver/types";
+import type { Assignment, Change, Id, Range, Repair, SolveInput } from "@/solver/types";
 import { dayOf, dayRange, shifts, team, usualRota } from "./data";
 
 /** The demo's in-memory rota. Everything here is pure, so undo is just the previous value. */
@@ -69,26 +69,24 @@ export const freshHistory = (): History => ({
   },
 });
 
-export function planRequest(session: Session, now: number): PlanRequest {
+export function solverInput(session: Session, now: number): SolveInput {
   const { saidNo = [], noAnswer = [], agreed = [], absences = [] } = session.incident ?? {};
   return {
-    noAnswerIds: noAnswer,
-    input: {
-      now,
-      minRestMinutes: 11 * 60,
-      staff: team.map((person) => ({
-        ...person,
-        recentCovers: session.covers[person.id],
-        volunteerWindows: session.volunteerDays[person.id].map(dayRange),
-      })),
-      shifts,
-      assignments: session.assignments,
-      absences: [...session.absences, ...absences],
-      excludedStaffIds: saidNo,
-      lockedChanges: agreed,
-      maxChainLength: 3,
-      timeLimitMs: 10_000,
-    },
+    now,
+    minRestMinutes: 11 * 60,
+    staff: team.map((person) => ({
+      ...person,
+      recentCovers: session.covers[person.id],
+      volunteerWindows: session.volunteerDays[person.id].map(dayRange),
+    })),
+    shifts,
+    assignments: session.assignments,
+    absences: [...session.absences, ...absences],
+    excludedStaffIds: saidNo,
+    lastResortIds: noAnswer,
+    lockedChanges: agreed,
+    maxChainLength: 3,
+    timeLimitMs: 10_000,
   };
 }
 
@@ -105,7 +103,6 @@ export const playCase = (session: Session, { case: test, repair, blockers }: Str
     chosen: 0,
     plan: {
       result: { best: repair, alternatives: [], provenBest: true, blockers, lockedConflict: false },
-      tryAgainIds: [],
     },
   },
 });

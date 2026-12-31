@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dayRange, days, DEMO_START } from "@/demo/data";
-import { planRequest, type Session } from "@/demo/session";
+import { solverInput, type Session } from "@/demo/session";
 import {
   caseInput,
   isWeak,
@@ -53,7 +53,7 @@ export function useStress(current: Session) {
     workers.cancel();
     const session = { ...from, incident: undefined };
     const base = stressBase({
-      ...planRequest(session, DEMO_START).input,
+      ...solverInput(session, DEMO_START),
       timeLimitMs: CASE_LIMIT_MS,
     });
     const cases = stressCases(base, days.map((key, day) => ({ key, ...dayRange(day) })));

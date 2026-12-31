@@ -28,6 +28,8 @@ export type SolveInput = {
   absences: { staffId: Id; range: Range }[];
   /** People who said no, or are being skipped, in this incident. */
   excludedStaffIds: Id[];
+  /** People who only get a shift when nobody else can take it. */
+  lastResortIds: Id[];
   /** Changes people have already agreed to. */
   lockedChanges: Change[];
   maxChainLength: number;
@@ -46,6 +48,8 @@ export type RuleCode =
 
 export type Score = {
   uncovered: number;
+  /** Shifts given to people who are a last resort. */
+  lastResorts: number;
   peopleChanged: number;
   nonVolunteers: number;
   recentCovers: number;

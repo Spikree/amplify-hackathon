@@ -84,6 +84,8 @@ export type SolveInput = {
   absences: { staffId: Id; range: Range }[];
   /** People who said no, or are being skipped, in this incident. */
   excludedStaffIds: Id[];
+  /** People who only get a shift when nobody else can take it. */
+  lastResortIds: Id[];
   /** Changes people have already agreed to. */
   lockedChanges: Change[];
   maxChainLength: number; // 3
@@ -96,6 +98,8 @@ export type RuleCode =
 
 export type Score = {
   uncovered: number;
+  /** Shifts given to people who are a last resort. */
+  lastResorts: number;
   peopleChanged: number;
   nonVolunteers: number;
   recentCovers: number;
@@ -124,20 +128,29 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult;
 
 `now` is passed in, so tests and the demo can control time. `weekKey` is the Monday of the shift's week in the team's time zone.
 
-### Algorithm: depth-first search with branch and bound
+### Algorithm
+
+**First, people who can simply take the shifts** (`shareOut.ts`). Swaps are rarely needed, and searching for them first ran out of time when someone was off all week.
 
 1. Remove absent people from their affected shifts. Those shifts become the open list.
-2. Apply `lockedChanges`. If they no longer pass the rules, report that instead of dropping them silently.
-3. Pick the open shift with the fewest possible people.
-4. For each person who could take it:
+2. For each person, list every set of open shifts they could take on top of their own.
+3. Add people one at a time, keeping only the best 3 ways to cover each set of shifts. This finds the best repairs without a swap, exactly, in a few milliseconds. More than 8 shifts are done 8 at a time, which is quick but not exact.
+
+**Then swaps**, by depth-first search with branch and bound:
+
+4. If shifts are still empty, keep that repair and look for swaps that fill them. After that, search everything.
+5. Pick the open shift with the fewest possible people. For each person who could take it:
    - If it fits, assign it.
-   - If exactly one of their own shifts is in the way, free that shift, add it to the open list, and continue the chain. Stop at `maxChainLength` people.
-5. Also try leaving the shift uncovered.
-6. Drop a branch when it can no longer beat the third-best result found so far.
-7. Before searching, work out which shifts can't be filled without leaving a gap somewhere. The search then knows the fewest gaps it can hope for.
-8. Search repairs with few people first, then allow one more at a time. If time runs out, there is already a sensible answer.
-9. The demo shows its answer after 1 second at most, then keeps checking for up to 10 more. Once the manager acts on a repair, it stops changing.
-10. Stop when the search is finished or time runs out. Set `provenBest` to match.
+   - If one of their own shifts is in the way, free that shift, add it to the open list, and continue the chain. Stop at `maxChainLength` people.
+6. Also try leaving the shift uncovered.
+7. Drop a branch when it can no longer beat the third-best result found so far, or when the people in it don't have enough spare hours between them.
+8. Before searching, work out which shifts can't be filled without leaving a gap somewhere. The search then knows the fewest gaps it can hope for.
+9. Search repairs with few people first, then allow one more at a time.
+10. Stop when nothing better is possible or time runs out. Set `provenBest` to match.
+
+**Agreed changes** (`lockedChanges`) are in every repair. A swap that was agreed is put in place first, then the rest is shared out. If they can't all be kept, `lockedConflict` says so instead of dropping one silently.
+
+The page shows an answer after about 1 second at most, then keeps checking for up to 10 more. Once the manager acts on a repair, it stops changing.
 
 Details that matter:
 - Never give a person back the shift they just gave up.

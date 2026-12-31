@@ -3,9 +3,9 @@ import { dayRange, DEMO_START, examples, shifts, team, usualRota } from "@/demo/
 import {
   callList,
   freshHistory,
-  planRequest,
   readyToApply,
   reducer,
+  solverInput,
   type Action,
   type History,
 } from "@/demo/session";
@@ -20,7 +20,7 @@ function play(history: History, ...actions: Action[]) {
     if (history.now.incident?.planning)
       history = reducer(history, {
         type: "planned",
-        plan: plan(planRequest(history.now, DEMO_START), noClock),
+        plan: plan(solverInput(history.now, DEMO_START), noClock),
       });
   }
   return history;
@@ -50,7 +50,7 @@ describe("demo week", () => {
   });
 
   it("starts without breaking any rule", () => {
-    expect(rotaWarnings(planRequest(freshHistory().now, DEMO_START).input)).toEqual([]);
+    expect(rotaWarnings(solverInput(freshHistory().now, DEMO_START))).toEqual([]);
   });
   it("gives every shift its own ID and a real person", () => {
     expect(new Set(shifts.map(({ id }) => id)).size).toBe(shifts.length);
@@ -89,7 +89,7 @@ describe("calling people", () => {
     const owner = Object.fromEntries(history.now.assignments.map((a) => [a.shiftId, a.staffId]));
     expect(owner).toMatchObject({ "wed-07-keys": "jo", "wed-08-kitchen": "morgan", "wed-10-till": "ash" });
     expect(history.now.log.at(-1)).toMatchObject({ kind: "applied", took: 90_000 });
-    expect(rotaWarnings(planRequest(history.now, DEMO_START).input)).toEqual([]);
+    expect(rotaWarnings(solverInput(history.now, DEMO_START))).toEqual([]);
   });
 
   it("works around a no, and keeps what others agreed", () => {

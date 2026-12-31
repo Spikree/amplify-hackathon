@@ -32,6 +32,7 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
     const people = staff.filter(({ id }) => gains.some((shift) => after.get(shift.id) === id));
     const score: Score = {
       uncovered: movable.filter(({ id }) => !after.get(id)).length,
+      lastResorts: gains.filter(({ id }) => input.lastResortIds.includes(after.get(id)!)).length,
       peopleChanged: people.length,
       nonVolunteers: people.filter((p) =>
         gains.some((shift) => after.get(shift.id) === p.id && !isVolunteer(p, shift)),
@@ -87,6 +88,7 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
 function compare(a: { score: Score; key: string }, b: { score: Score; key: string }) {
   for (const part of [
     "uncovered",
+    "lastResorts",
     "peopleChanged",
     "nonVolunteers",
     "recentCovers",

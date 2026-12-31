@@ -178,6 +178,7 @@ export const settingsOf = ({ minRestMinutes }: RotaTeam): SolveInput => ({
   assignments: [],
   absences: [],
   excludedStaffIds: [],
+  lastResortIds: [],
   lockedChanges: [],
   maxChainLength: 0,
   timeLimitMs: 0,

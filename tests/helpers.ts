@@ -1,3 +1,4 @@
+import { gainRules } from "@/solver/rules";
 import type { Shift, SolveInput, Staff } from "@/solver/types";
 
 export const HOUR = 3_600_000;
@@ -32,6 +33,7 @@ export const input = (over: Partial<SolveInput>): SolveInput => ({
   assignments: [],
   absences: [],
   excludedStaffIds: [],
+  lastResortIds: [],
   lockedChanges: [],
   maxChainLength: 3,
   timeLimitMs: 1000,
@@ -39,9 +41,36 @@ export const input = (over: Partial<SolveInput>): SolveInput => ({
 });
 
 export const noClock = () => 0;
+/** Only moves on when the solver looks at it, so a slow computer gets the same answer as a fast one. */
+export function stepClock() {
+  let looks = 0;
+  return () => looks++;
+}
+
+/**
+ * A team of `size` who all know the till, with Sam on it from Monday to Friday. Everyone else
+ * works four other days of eight hours. Half of them have no hours left, and the rest have room
+ * for one more shift.
+ */
+export function bigRota(size: number): SolveInput {
+  const others = Array.from({ length: size - 1 }, (_, i) =>
+    person(`p${String(i).padStart(3, "0")}`, { maxWeekMinutes: (i % 2 ? 40 : 32) * 60 }),
+  );
+  const nineToFive = (day: number) => [24 * day + 9, 24 * day + 17] as const;
+  const usual = [
+    ...[0, 1, 2, 3, 4].map((day) => ({ day, who: "sam" })),
+    ...others.flatMap(({ id }, i) => [0, 1, 2, 3].map((n) => ({ day: (i + n * 2) % 7, who: id }))),
+  ].map(({ day, who }) => ({ who, shift: shift(`${who}-${day}`, ...nineToFive(day)) }));
+  return input({
+    staff: [person("sam"), ...others],
+    shifts: usual.map(({ shift }) => shift),
+    assignments: usual.map(({ who, shift }) => ({ shiftId: shift.id, staffId: who })),
+    absences: [{ staffId: "sam", range: range(0, 168) }],
+  });
+}
 
 /** A small repeatable random number generator, so a failure can be run again. */
-function random(seed: number) {
+export function random(seed: number) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -80,5 +109,35 @@ export function randomRota(seed: number): SolveInput {
     now: at([0, 0, 0, 10][pick(4)]),
     minRestMinutes: [0, 660, 660][pick(3)],
     excludedStaffIds: next() < 0.15 ? [staff[staff.length - 1].id] : [],
+    lastResortIds: next() < 0.4 ? [staff[1 + pick(staff.length - 1)].id] : [],
   });
+}
+
+/** A lifelike week for a bigger team: early, day, late and short shifts, and four skills. */
+export function randomTeam(seed: number, size: number): SolveInput {
+  const next = random(seed);
+  const pick = <T,>(items: T[]) => items[Math.floor(next() * items.length)];
+  const skills = ["till", "keys", "bar", "floor"];
+  const staff = Array.from({ length: size }, (_, i) =>
+    person(`p${String(i).padStart(3, "0")}`, {
+      skillIds: skills.filter((_, k) => k === i % skills.length || next() < 0.4),
+      maxWeekMinutes: pick([20, 30, 40, 40]) * 60,
+      recentCovers: Math.floor(next() * 3),
+    }),
+  );
+  const rota = input({ staff, now: at(-24) });
+  const held = new Map<string, Shift[]>(staff.map(({ id }) => [id, []]));
+  for (let i = 0; i < size * 3.8; i++) {
+    const [from, hours] = pick([[7, 8], [10, 8], [15, 8], [12, 5]]);
+    const start = 24 * (i % 7) + from;
+    const made = shift(`s${String(i).padStart(4, "0")}`, start, start + hours, { skillId: pick(skills) });
+    rota.shifts.push(made);
+    const free = staff.filter((p) => !gainRules(p, made, held.get(p.id)!, rota).length);
+    if (!free.length) continue;
+    const who = pick(free).id;
+    held.get(who)!.push(made);
+    rota.assignments.push({ shiftId: made.id, staffId: who });
+  }
+  const busiest = [...held].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+  return { ...rota, absences: busiest.slice(0, 2).map(([staffId]) => ({ staffId, range: range(0, 168) })) };
 }

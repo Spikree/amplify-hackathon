@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { DEMO_START } from "@/demo/data";
-import { freshHistory, planRequest, reducer, type Action } from "@/demo/session";
+import { freshHistory, reducer, solverInput, type Action } from "@/demo/session";
 import type { Answer, Ask } from "@/worker/solver.worker";
 
 /** How long a shift stays red before the repair moves it. */
@@ -59,7 +59,7 @@ export function useDemo() {
       workers.current.push(startWorker());
     }
     busy.current = true;
-    workers.current[0]?.postMessage({ id, request: planRequest(session, now()) } satisfies Ask);
+    workers.current[0]?.postMessage({ id, input: solverInput(session, now()) } satisfies Ask);
   }, [session, planning, refining, now, startWorker]);
 
   // Newly empty shifts turn red first, then move once there is a repair.

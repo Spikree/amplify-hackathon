@@ -2,7 +2,21 @@ import { describe, expect, it } from "vitest";
 import { bruteForce } from "@/solver/bruteForce";
 import { plan } from "@/solver/plan";
 import { solve } from "@/solver/solve";
-import { input, noClock, person, randomRota, range, shift } from "./helpers";
+import { gainRules, openings } from "@/solver/rules";
+import { shareOut, type Offer, type Share } from "@/solver/shareOut";
+import type { Repair, SolveInput } from "@/solver/types";
+import {
+  bigRota,
+  input,
+  noClock,
+  person,
+  random,
+  randomRota,
+  randomTeam,
+  range,
+  shift,
+  stepClock,
+} from "./helpers";
 
 describe("against brute force", () => {
   const seeds = Array.from({ length: 500 }, (_, i) => i + 1);
@@ -29,6 +43,97 @@ describe("against brute force", () => {
       const truth = bruteForce(locked);
       expect({ seed, lockedConflict }).toEqual({ seed, lockedConflict: truth === undefined });
       if (truth) expect({ seed, score: best.score }).toEqual({ seed, score: truth.score });
+    }
+  });
+});
+
+/** Everything wrong with a repair, checked from scratch. */
+function faultsIn({ changes, uncoveredShiftIds }: Repair, rota: SolveInput) {
+  const before = new Map(rota.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
+  const after = new Map(before);
+  for (const id of uncoveredShiftIds) after.delete(id);
+  for (const { shiftId, to } of changes) after.set(shiftId, to);
+  const opened = openings(rota);
+  const settled = [...changes.map(({ shiftId }) => shiftId), ...uncoveredShiftIds];
+  return [
+    ...opened.shiftIds.filter((id) => !settled.includes(id)).map((id) => `${id} was forgotten`),
+    ...changes.flatMap(({ shiftId, from, to }) => {
+      const own = rota.shifts.filter(({ id }) => id !== shiftId && after.get(id) === to);
+      const broken = gainRules(
+        rota.staff.find(({ id }) => id === to)!,
+        rota.shifts.find(({ id }) => id === shiftId)!,
+        own,
+        rota,
+      );
+      return [
+        ...broken.map((rule) => `${to} on ${shiftId}: ${rule}`),
+        ...(from === (before.get(shiftId) ?? null) ? [] : [`${shiftId} wasn't ${from}'s`]),
+        // Nobody loses a shift without gaining another, unless they're the one who's out.
+        ...(from && !opened.shiftIds.includes(shiftId) && !changes.some((other) => other.to === from)
+          ? [`${from} lost ${shiftId} for nothing`]
+          : []),
+      ];
+    }),
+  ];
+}
+
+describe("on bigger random teams", () => {
+  const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+
+  it("only offers repairs that follow every rule, and keeps what was agreed", () => {
+    let kept = 0;
+    for (const seed of seeds) {
+      const rota = { ...randomTeam(seed, 12 + seed), timeLimitMs: 40 };
+      const first = solve(rota, stepClock());
+      for (const repair of [first.best, ...first.alternatives])
+        expect({ seed, faults: faultsIn(repair, rota) }).toEqual({ seed, faults: [] });
+
+      // The first two say yes, and the last says no.
+      const people = [...new Set(first.best.changes.map(({ to }) => to))];
+      const next = {
+        ...rota,
+        excludedStaffIds: people.slice(2).slice(-1),
+        lastResortIds: rota.staff.slice(0, 5).map(({ id }) => id),
+        lockedChanges: first.best.changes.filter(({ to }) => people.slice(0, 2).includes(to)),
+      };
+      const second = solve(next, stepClock());
+      if (second.lockedConflict) continue;
+      kept++;
+      for (const repair of [second.best, ...second.alternatives]) {
+        expect({ seed, faults: faultsIn(repair, next) }).toEqual({ seed, faults: [] });
+        for (const agreed of next.lockedChanges) expect(repair.changes).toContainEqual(agreed);
+      }
+    }
+    expect(kept).toBeGreaterThan(20);
+  });
+});
+
+describe("shareOut", () => {
+  it("finds the same best ways as trying everything", () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const next = random(seed);
+      const offers = [0, 1, 2, 3].map((person) =>
+        [1, 2, 3, 4, 5, 6, 7].flatMap((shifts): Offer[] =>
+          next() < 0.5 ? [{ person, shifts, cost: 1 + Math.floor(next() * 3) }] : [],
+        ),
+      );
+      const all: Share[][] = Array.from({ length: 8 }, () => []);
+      (function choose(person: number, covered: number, cost: number, who: number[]) {
+        if (person === offers.length) return void all[covered].push({ cost, who });
+        choose(person + 1, covered, cost, who);
+        for (const offer of offers[person])
+          if (!(offer.shifts & covered))
+            choose(
+              person + 1,
+              covered | offer.shifts,
+              cost + offer.cost,
+              who.map((before, i) => (offer.shifts & (1 << i) ? person : before)),
+            );
+      })(0, 0, 0, [-1, -1, -1]);
+      const best = all.map((ways) =>
+        ways.sort((a, b) => a.cost - b.cost || a.who.join().localeCompare(b.who.join())).slice(0, 3),
+      );
+      expect({ seed, ways: shareOut(3, offers, 3) }).toEqual({ seed, ways: best });
     }
   });
 });
@@ -141,16 +246,108 @@ describe("solve", () => {
   });
 
   it("admits when it ran out of time", () => {
-    const people = Array.from({ length: 12 }, (_, i) => person(`p${10 + i}`));
-    const shifts = people.map(({ id }, i) => shift(`s${id}`, 24 * (i % 5) + 9, 24 * (i % 5) + 17));
-    const busy = input({
-      staff: people,
-      shifts,
-      assignments: people.map(({ id }) => ({ shiftId: `s${id}`, staffId: id })),
-      absences: people.slice(0, 6).map(({ id }) => ({ staffId: id, range: range(0, 168) })),
-      timeLimitMs: 5,
+    // Jo has to swap with Charlie, and there was no time to look for swaps.
+    const { best, provenBest } = solve({ ...chain, timeLimitMs: 5 }, () => 6);
+    expect(best.uncoveredShiftIds).toEqual(["open"]);
+    expect(provenBest).toBe(false);
+  });
+});
+
+describe("a whole week off", () => {
+  // The clock moves on once for every 256 steps, so this is a small part of a real second.
+  const quickly = (rota: ReturnType<typeof bigRota>) => solve({ ...rota, timeLimitMs: 400 }, stepClock());
+
+  it.each([15, 40, 150])("fills every shift in a team of %i", (size) => {
+    const { best, provenBest } = quickly(bigRota(size));
+    // Nobody has room for more than one of them.
+    expect(best.score).toMatchObject({ uncovered: 0, peopleChanged: 5 });
+    expect(provenBest).toBe(true);
+  });
+
+  it("asks one person when one person can do it all", () => {
+    const rota = bigRota(40);
+    const { best } = quickly({ ...rota, staff: [...rota.staff, person("zoe")] });
+    expect(new Set(best.changes.map(({ to }) => to))).toEqual(new Set(["zoe"]));
+    expect(best.uncoveredShiftIds).toEqual([]);
+  });
+
+  it("offers other ways to do it", () => {
+    const { best, alternatives } = quickly(bigRota(40));
+    expect(alternatives).toHaveLength(2);
+    for (const { score } of alternatives) expect(score.uncovered).toBe(best.score.uncovered);
+  });
+
+  it("covers several people on the same day", () => {
+    const rota = bigRota(100);
+    const tuesday = rota.assignments.filter(({ shiftId }) => shiftId.endsWith("-1")).slice(0, 4);
+    const { best } = quickly({
+      ...rota,
+      absences: tuesday.map(({ staffId }) => ({ staffId, range: range(24, 48) })),
     });
-    expect(solve(busy, () => 6).provenBest).toBe(false);
+    expect(best.score).toMatchObject({ uncovered: 0, peopleChanged: 4 });
+  });
+
+  /** Only Jo has keys as well. Jo is free for all of Sam's shifts except Wednesday's. */
+  const keysNeeded = () => {
+    const rota = bigRota(60);
+    const own = shift("jo-2", 24 * 2 + 9, 24 * 2 + 17);
+    return {
+      ...rota,
+      staff: [...rota.staff, person("jo", { skillIds: ["keys", "till"], maxWeekMinutes: 48 * 60 })],
+      shifts: [...rota.shifts.map((s) => (s.id.startsWith("sam") ? { ...s, skillId: "keys" } : s)), own],
+      assignments: [...rota.assignments, { shiftId: "jo-2", staffId: "jo" }],
+    };
+  };
+
+  it("swaps when simple covers aren't enough", () => {
+    const { best } = quickly(keysNeeded());
+    expect(best.score).toMatchObject({ uncovered: 0, peopleChanged: 2 });
+    expect(best.changes.filter(({ to }) => to === "jo")).toHaveLength(5);
+    expect(best.changes).toContainEqual(expect.objectContaining({ shiftId: "jo-2", from: "jo" }));
+  });
+
+  it("keeps a swap people have agreed to while it finds the rest", () => {
+    // p011 is free on Wednesday, and has said yes to Jo's shift. Now p001 can't come in either.
+    const agreed = { shiftId: "jo-2", from: "jo", to: "p011" };
+    const rota = keysNeeded();
+    const { best, lockedConflict } = quickly({
+      ...rota,
+      absences: [...rota.absences, { staffId: "p001", range: range(0, 168) }],
+      lockedChanges: [agreed],
+    });
+    expect(lockedConflict).toBe(false);
+    expect(best.changes).toContainEqual(agreed);
+    expect(best.uncoveredShiftIds).toEqual([]);
+  });
+});
+
+describe("last resorts", () => {
+  const cover = input({
+    staff: ["sam", "a", "b"].map((id) => person(id)),
+    shifts: [shift("mon", 9, 17), shift("tue", 33, 41)],
+    assignments: ["mon", "tue"].map((shiftId) => ({ shiftId, staffId: "sam" })),
+    absences: [{ staffId: "sam", range: range(0, 48) }],
+  });
+
+  it("are left alone when someone else can do it, even if that takes more people", () => {
+    const { best } = solve(
+      {
+        ...cover,
+        staff: [person("sam"), person("a"), person("b", { maxWeekMinutes: 480 }), person("c", { maxWeekMinutes: 480 })],
+        lastResortIds: ["a"],
+      },
+      noClock,
+    );
+    expect(best.changes.map(({ to }) => to).sort()).toEqual(["b", "c"]);
+    expect(best.score).toMatchObject({ uncovered: 0, lastResorts: 0, peopleChanged: 2 });
+  });
+
+  it("only get the shifts that nobody else can take", () => {
+    const { best } = solve(
+      { ...cover, staff: [person("sam"), person("a"), person("b", { maxWeekMinutes: 480 })], lastResortIds: ["a"] },
+      noClock,
+    );
+    expect(best.score).toMatchObject({ uncovered: 0, lastResorts: 1, peopleChanged: 2 });
   });
 });
 
@@ -163,12 +360,10 @@ describe("plan", () => {
   });
 
   it("moves on from someone who didn't answer, and comes back to them if needed", () => {
-    const next = plan({ input: cover, noAnswerIds: ["a"] }, noClock);
+    const next = plan({ ...cover, lastResortIds: ["a"] }, noClock);
     expect(next.result.best.changes[0].to).toBe("b");
-    expect(next.tryAgainIds).toEqual([]);
-    const back = plan({ input: { ...cover, excludedStaffIds: ["b"] }, noAnswerIds: ["a"] }, noClock);
+    const back = plan({ ...cover, excludedStaffIds: ["b"], lastResortIds: ["a"] }, noClock);
     expect(back.result.best.changes[0].to).toBe("a");
-    expect(back.tryAgainIds).toEqual(["a"]);
   });
 
   it("asks before dropping something already agreed", () => {
@@ -179,7 +374,7 @@ describe("plan", () => {
       excludedStaffIds: ["charlie"],
       lockedChanges: [{ shiftId: "open", from: "sam", to: "jo" }],
     };
-    const { result, withoutPromises } = plan({ input: stuck, noAnswerIds: [] }, noClock);
+    const { result, withoutPromises } = plan(stuck, noClock);
     expect(result.best.score.uncovered).toBe(1);
     expect(withoutPromises?.best.changes).toEqual([{ shiftId: "open", from: "sam", to: "zed" }]);
   });

@@ -66,11 +66,12 @@ These are product rules, not legal advice. Say so in the app.
 Compare in this order. Move to the next line only on a tie.
 
 1. Fewest uncovered shifts
-2. Fewest people whose shifts change, not counting the absent person
-3. Fewest of those people who did not volunteer
-4. Lowest total of recent covers (last 28 days) among people gaining a shift
-5. Least total time moved
-6. Staff ID, so the same input always gives the same answer
+2. Fewest shifts given to a **last resort**: someone who didn't answer, or who hasn't said it's OK to ask them about cover
+3. Fewest people whose shifts change, not counting the absent person
+4. Fewest of those people who did not volunteer
+5. Lowest total of recent covers (last 28 days) among people gaining a shift
+6. Least total time moved
+7. Staff ID, so the same input always gives the same answer
 
 Only say "least disruptive" when the solver finished its search. If it hit the time limit, say "best found so far".
 
