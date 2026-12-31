@@ -173,6 +173,25 @@
   }
 }
 
+/* Whatever has just changed on a real rota. */
+.landed {
+  animation: landed 900ms;
+}
+
+@keyframes landed {
+  from {
+    box-shadow: 0 0 0 4px var(--color-foreground);
+  }
+}
+
+/* The team is along the bottom of the rota on smaller screens, so messages go above it. */
+@media (width < 80rem) {
+  body:has([data-team]) [data-sonner-toaster] {
+    --offset-bottom: 10rem !important;
+    --mobile-offset-bottom: 10rem !important;
+  }
+}
+
 @media (width >= 22.5rem) {
   .rota {
     --names: 6.75rem;
@@ -207,7 +226,8 @@
     scroll-behavior: auto;
   }
 
-  .step-in {
+  .step-in,
+  .landed {
     animation: none;
   }
 

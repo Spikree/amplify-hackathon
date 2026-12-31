@@ -309,3 +309,34 @@ Then we added movement. The two big statements on the home page darken word by w
 - One-hour shifts on a 24-hour chart were too thin to read. The chart now widens to fit the shortest shift, and scrolls sideways when it needs to.
 
 **Cost:** $0.
+
+## 2026-12-31: Drag and drop rota
+
+**What we did:** making a rota meant filling in a form for every shift, which was slow. We looked at how other rota apps do it, and at design advice about dragging. Then we rebuilt the rota page on a new branch, `drag-and-drop-rota`:
+
+- A Team list beside the week shows everyone's skills, days away and hours so far. Drag a name onto a shift, or onto an empty time to make a new one.
+- Nothing needs dragging. Pick a name, then press each shift they should be on. This works with a mouse, a finger or the keyboard.
+- Shifts can be drawn on an empty time, moved, stretched from either end and copied. A whole day can be copied to other days.
+- While a name is held, shifts that clash with their others turn grey, and a tag says which rules letting go would break.
+- Changes save by themselves and can be undone.
+
+The `aws-amplify` skill was not used, because the database and login didn't change. Nothing was deployed and no packages were added.
+
+**Sources:** help pages from [Connecteam](https://help.connecteam.com/en/articles/6569813-schedule-tricks-and-quick-actions), [UniFocus](https://help.unifocus.com/help/Content/Adding-shifts-Timeline-Scheduling.htm), [When I Work](https://help.wheniwork.com/articles/reassigning-shifts-computer) and [Planday](https://help.planday.com/en/articles/30398-move-copy-delete-or-approve-shifts). Design advice from [Nielsen Norman Group](https://www.nngroup.com/articles/drag-drop/), [Atlassian](https://atlassian.design/components/pragmatic-drag-and-drop/design-guidelines), [Cloudscape](https://cloudscape.design/patterns/general/drag-and-drop/) and the [web accessibility guidelines](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements).
+
+**Decisions:**
+
+- A finger only picks up names, never shifts, so the page still scrolls.
+- Each change says what the shift was like before. If another manager changed it first, nothing is saved and the page shows what they did.
+- Removing a shift no longer asks "are you sure?", because Undo puts it back.
+
+**How we checked it:** all 89 logic, 49 backend and 47 browser tests pass. New ones make a rota with a mouse, a finger and the keyboard, and have two managers change the same shift. We also ran the axe-core accessibility checker, and dragged names around a week with 150 people and about 700 shifts. It stayed at 60 frames a second.
+
+**What went wrong and how we fixed it:**
+
+- Drawing a new shift crashed the page. The code compared "nobody" with "nobody" and decided they were the same person.
+- Text hidden for screen readers made the page three times too wide on a phone, because it escaped from the scrolling team list.
+- On a short phone screen, the week opened hidden behind the team list, and holding a name over another day scrolled that day's button away. The buttons at the top now fit on one row, and the page stays still over a day's button.
+- The page used a browser feature that iPhones before iOS 17.4 don't have, so it would have crashed there. We replaced it.
+
+**Cost:** $0.

@@ -1,35 +1,26 @@
-import { execFileSync } from "node:child_process";
-import { expect, test, type Page } from "@playwright/test";
-import { addDays, dayAt, mondayOf } from "../../src/rota/time";
-import { backendUrl, confirmedAccount, testPassword } from "../local-backend";
+import { expect, test } from "@playwright/test";
+import { addDays } from "../../src/rota/time";
+import { backendUrl } from "../local-backend";
+import { nextWeek as week, saved, start } from "./cornerCafe";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
 
-/** A team with Ana, who has both skills, and Ben, who only has Till. */
-async function start(page: Page) {
-  const email = await confirmedAccount("Alex");
-  execFileSync("aws", [
-    "amplifygen3", "local", "db", "query",
-    `with t as (insert into teams (name) values ('Corner Cafe') returning id),
-     m as (insert into team_managers select t.id, u.id from t, auth."user" u where u.email = '${email}'),
-     k as (insert into skills (team_id, name) select t.id, n from t, unnest(array['Keys', 'Till']) n returning *),
-     p as (insert into staff (team_id, display_name, max_week_minutes)
-       select t.id, n, 2400 from t, unnest(array['Ana', 'Ben']) n returning *)
-     insert into staff_skills select k.team_id, p.id, k.id from k, p where k.name = 'Till' or p.display_name = 'Ana'`,
-  ]);
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page).toHaveURL("/app");
-}
-
 test("plans a week, checks it, and copies it to the next", async ({ page, isMobile }) => {
   await start(page);
-  const week = addDays(mondayOf(dayAt(Date.now(), "Europe/London")), 7);
   const press = (name: string | RegExp) => page.getByRole("button", { name }).click();
   const sheet = page.getByRole("dialog");
-  const problems = page.locator("section", { hasText: "Needs attention" }).first();
+  const line = page.getByRole("region", { name: "Needs attention" });
+  /** Everything that needs attention: the line above the week, or the pop-up with the rest. */
+  const problems = async () => {
+    const all = line.getByRole("button", { name: /^See all/ });
+    if (!(await all.count())) return line.innerText();
+    await all.click();
+    const popup = page.getByRole("dialog", { name: "Needs attention" });
+    const text = (await popup.getByRole("listitem").allInnerTexts()).join("\n");
+    await popup.getByRole("button", { name: "Close" }).click();
+    await expect(popup).toHaveCount(0);
+    return text;
+  };
   /** Phones show one day at a time. */
   const show = async (day: string) => {
     if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: day.slice(0, 3) }).click();
@@ -44,10 +35,10 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await sheet.getByRole("button", { name: "Add shifts" }).click();
   await expect(sheet.getByText("Choose someone, or add an empty place.")).toBeVisible();
   await sheet.getByLabel("Ana").check();
-  await sheet.getByRole("button", { name: "Add shifts" }).click();
+  await saved(page, () => sheet.getByRole("button", { name: "Add shifts" }).click());
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Till on Monday, 9am to 5pm Ana" })).toBeVisible();
-  await expect(problems).toContainText("Every shift is filled, and nothing breaks a rule.");
+  await expect(line).toContainText("Every shift is filled, and nothing breaks a rule.");
 
   // Opening hours find the time when nobody is in.
   await page.getByRole("link", { name: "Add your opening hours" }).click();
@@ -74,8 +65,9 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await sheet.getByLabel("Ana").uncheck();
   await sheet.getByRole("button", { name: "Add shifts" }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(problems).toContainText("Ben doesn’t have Keys, for Monday from 4pm to 6pm");
-  await expect(problems).not.toContainText("Nobody is working");
+  const wrong = await problems();
+  expect(wrong).toContain("Ben doesn’t have Keys, for Monday from 4pm to 6pm");
+  expect(wrong).not.toContain("Nobody is working");
 
   // Changing one shift leaves the other days alone.
   await show("Tuesday");
@@ -86,13 +78,18 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await sheet.getByLabel("Empty places to fill later").fill("1");
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("button", { name: /^Keys on Tuesday, 5pm to 6pm.*Nobody yet.*Ana/ })).toBeVisible();
-  await expect(problems).toContainText("Keys on Tuesday, 5pm to 6pm, needs someone");
+  expect(await problems()).toContain("Keys on Tuesday, 5pm to 6pm, needs someone");
   await show("Monday");
   await press(/^Keys on Monday/);
-  await sheet.getByRole("button", { name: "Remove shift" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await expect(page.getByText("Shift removed")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Keys on Monday/ })).toHaveCount(0);
+  const keys = page.getByRole("button", { name: /^Keys on Monday/ });
+  await saved(page, () => sheet.getByRole("button", { name: "Remove shift" }).click());
+  await expect(keys).toHaveCount(0);
+  // Removing it by mistake is easy to put right.
+  await saved(page, () => press("Undo"));
+  await expect(keys).toBeVisible();
+  await press(/^Keys on Monday/);
+  await saved(page, () => sheet.getByRole("button", { name: "Remove shift" }).click());
+  await expect(keys).toHaveCount(0);
 
   // Ana is away for the first Monday after that, so the copy leaves a gap there.
   await page.goto("/app/staff");
@@ -108,7 +105,8 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await expect(page.getByRole("row", { name: /Ana/ })).toContainText("Away");
 
   await page.goto(`/app/rota?week=${week}`);
-  await expect(problems).toContainText("Ana is away on Monday, but is on Till from 9am to 5pm");
+  await expect(line).toBeVisible();
+  expect(await problems()).toContain("Ana is away on Monday, but is on Till from 9am to 5pm");
   await page.getByRole("link", { name: "Week after" }).click();
   await press("Copy last week");
   await expect(page.getByText("Copied 4 shifts. 2 need someone.")).toBeVisible();

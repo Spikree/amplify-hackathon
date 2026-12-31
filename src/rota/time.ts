@@ -56,6 +56,17 @@ export const mondayOf = (day: string) => addDays(day, -weekdayOf(day));
 export const minutesInto = (day: string, time: number, zone: string) =>
   (wall(time, zone) - startOf(day)) / MINUTE;
 
+/**
+ * The instant when the clock on the wall reads `minutes` after midnight on `day`: the opposite of
+ * `minutesInto`. In the hour when the clocks change, the database has the last word.
+ */
+export function instantAt(day: string, minutes: number, zone: string) {
+  const reading = startOf(day) + minutes * MINUTE;
+  // How far a clock is from UTC depends on the instant, so guess first, then correct the guess.
+  const guess = reading - (wall(reading, zone) - reading);
+  return reading - (wall(guess, zone) - guess);
+}
+
 /** "07:30" as minutes. */
 export function minutesOf(time: string) {
   const [hour, minute] = time.split(":").map(Number);

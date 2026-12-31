@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, clock, dateWords, hoursWords, mondayOf, parseRange, dayAt, wall } from "@/rota/time";
+import { addDays, clock, dateWords, hoursWords, instantAt, minutesInto, mondayOf, parseRange, dayAt, wall } from "@/rota/time";
 import { chartHours, findProblems, intoLines, placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
 
 const LONDON = "Europe/London";
@@ -27,8 +27,9 @@ const team = (over: Partial<RotaTeam> = {}): RotaTeam => ({
   ...over,
 });
 const every = (opens: string, closes: string, days = [1]) => days.map((weekday) => ({ weekday, opens, closes }));
-const texts = (shifts: RotaShift[], over: Partial<RotaTeam> = {}, now = 0) =>
-  findProblems({ week: WEEK, team: team(over), shifts, now }).map(({ text }) => text);
+const problems = (shifts: RotaShift[], over: Partial<RotaTeam> = {}, now = 0, week = WEEK) =>
+  findProblems({ week, team: team(over), shifts: placeShifts(shifts, week, LONDON), now });
+const texts = (...given: Parameters<typeof problems>) => problems(...given).map(({ text }) => text);
 
 describe("time", () => {
   it("reads the clock on the wall, in summer and winter", () => {
@@ -46,6 +47,15 @@ describe("time", () => {
     expect(["2027-01-04", "2027-01-07", "2027-01-10"].map(mondayOf)).toEqual([WEEK, WEEK, WEEK]);
     expect(mondayOf("2027-01-03")).toBe("2026-12-28");
     expect(addDays("2027-03-27", 2)).toBe("2027-03-29");
+  });
+
+  it("turns clock times into instants and back, whenever the clocks change", () => {
+    const zones = [LONDON, "America/New_York", "Asia/Kolkata", "Australia/Lord_Howe", "Pacific/Auckland"];
+    for (const zone of zones)
+      for (const day of [WEEK, "2027-07-05", "2027-03-27", "2027-03-28", "2027-10-30", "2027-10-31"])
+        for (const minutes of [0, 7 * 60 + 15, 12 * 60, 22 * 60, 30 * 60])
+          expect([zone, day, minutesInto(day, instantAt(day, minutes, zone), zone)]).toEqual([zone, day, minutes]);
+    expect(instantAt("2027-07-05", 9 * 60, LONDON)).toBe(Date.UTC(2027, 6, 5, 8));
   });
 
   it("writes times and dates the way people say them", () => {
@@ -90,7 +100,10 @@ describe("the chart", () => {
       LONDON,
     );
     const blocks = intoLines(places, (place) => `${place.skillId} ${place.from} ${place.to}`);
-    expect(blocks.map(({ line, items }) => [line, items.length])).toEqual([[0, 2], [1, 1], [0, 1]]);
+    expect(blocks.map(({ line, items }) => [line, items.length])).toEqual([[0, 1], [1, 2], [0, 1]]);
+    // Whatever order they come in, so nothing jumps about when the page loads again.
+    const again = intoLines(places.toReversed(), (place) => `${place.skillId} ${place.from} ${place.to}`);
+    expect(again.map(({ key, line }) => [key, line])).toEqual(blocks.map(({ key, line }) => [key, line]));
   });
 
   it("fits the opening hours and every shift", () => {
@@ -99,6 +112,10 @@ describe("the chart", () => {
     expect(chartHours([], every("18:00", "02:00"))).toEqual({ from: 18, to: 26 });
     const [early] = placeShifts([shift("2027-01-04T06:15", "2027-01-04T10:00")], WEEK, LONDON);
     expect(chartHours([early], every("09:00", "17:00"))).toEqual({ from: 6, to: 17 });
+    // Room to drag to, but never before midnight.
+    expect(chartHours([early], every("09:00", "17:00"), 1)).toEqual({ from: 5, to: 18 });
+    expect(chartHours([], every("00:00", "00:00"), 1)).toEqual({ from: 0, to: 25 });
+    expect(chartHours([early], [], 1)).toEqual({ from: 5, to: 23 });
   });
 });
 
@@ -133,7 +150,7 @@ describe("opening hours", () => {
   });
 
   it("says it once when the same time is missing on several days", () => {
-    const at = (...days: number[]) => findProblems({ week: WEEK, team: team({ hours: every("09:00", "17:00", days) }), shifts: [], now: 0 });
+    const at = (...days: number[]) => problems([], { hours: every("09:00", "17:00", days) });
     expect(at(1, 3, 5)).toEqual([
       { kind: "gap", text: "Nobody is working from 9am to 5pm on Monday, Wednesday and Friday", days: [0, 2, 4], gap: { from: 540, to: 1020 } },
     ]);
@@ -185,8 +202,7 @@ describe("warnings", () => {
   it("counts real hours when the clocks change", () => {
     // 10pm to 6am is 7 hours when the clocks go forward, and 9 when they go back.
     const limit = { ...team().staff[0], maxWeekMinutes: 8 * 60 };
-    const on = (week: string, start: string, end: string) =>
-      findProblems({ week, team: team({ staff: [limit] }), shifts: [shift(start, end)], now: 0 }).map(({ text }) => text);
+    const on = (week: string, start: string, end: string) => texts([shift(start, end)], { staff: [limit] }, 0, week);
     expect(on("2027-03-22", "2027-03-27T22:00", "2027-03-28T05:00")).toEqual([]);
     expect(on("2027-10-25", "2027-10-30T21:00", "2027-10-31T06:00")).toEqual([
       "Jo has 9 hours this week, over their limit of 8",
@@ -195,7 +211,7 @@ describe("warnings", () => {
 
   it("groups empty places, and points to the shifts to open", () => {
     const empty = [1, 2].map(() => shift("2027-01-04T09:00", "2027-01-04T17:00", null));
-    const [problem] = findProblems({ week: WEEK, team: team(), shifts: empty, now: 0 });
+    const [problem] = problems(empty);
     expect(problem).toMatchObject({
       text: "Till on Monday, 9am to 5pm, needs 2 people",
       shiftId: empty[0].id,

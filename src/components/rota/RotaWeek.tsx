@@ -1,14 +1,21 @@
 "use client";
 
-import { CalendarPlus, ChevronLeft, ChevronRight, CircleCheck, Copy, Plus, TriangleAlert } from "lucide-react";
+import { CalendarX2, ChevronLeft, ChevronRight, Plus, Wrench } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useOptimistic,
+  useState,
+  useTransition,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { toast } from "sonner";
+import { Face } from "@/components/team/Face";
 import { PageHeader } from "@/components/team/PageHeader";
-import { Problem } from "@/components/team/parts";
-import { ShowMore } from "@/components/team/ShowMore";
-import { useSave } from "@/components/team/useSave";
-import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -18,27 +25,61 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { copyLastWeek } from "@/lib/rota";
-import { addDays, dateWords, dayAt, weekdayOf } from "@/rota/time";
+import { changeShifts } from "@/lib/rota";
+import {
+  applyChanges,
+  copyDay,
+  fitsFor,
+  minutesByPerson,
+  onItsDay,
+  planFor,
+  planNew,
+  shiftWith,
+  slotAt,
+  undoOf,
+  type Change,
+  type Held,
+  type Place,
+  type Plan,
+  type Spot,
+} from "@/rota/edit";
+import { addDays, dateWords, dayAt, dayNames, hoursWords, weekdayOf } from "@/rota/time";
 import {
   findProblems,
+  inHours,
+  list,
   placeShifts,
-  type PlacedShift,
-  type Problem as RotaProblem,
+  skillName,
   type RotaShift,
   type RotaTeam,
 } from "@/rota/week";
-import { ShiftSheet, type NewSlot } from "./ShiftSheet";
+import type { Id } from "@/solver/types";
+import { Attention, NothingYet } from "./Attention";
+import { Carry, isWide, pickUp, startDrag, timeAt, type Drag, type Point } from "./Carry";
+import { ShiftSheet, type NewShift } from "./ShiftSheet";
+import { SkillMenu } from "./SkillMenu";
+import { TeamPanel } from "./TeamPanel";
 import { WeekChart } from "./WeekChart";
 
 const linkTo = (week: string) => `/app/rota?week=${week}`;
+
+/** A name picked with a click, to put on shifts one press at a time. */
+type Picked = { held: Held & { kind: "person" }; skillId?: Id };
+/** Something ready to do, and where. `plan` is asked again once there's a skill. */
+type Doing = {
+  plan: (skillId?: Id) => Plan | null;
+  box: HTMLElement;
+  at: Point;
+  /** Whoever it's for, if it's for one person. */
+  staffId?: Id;
+};
 
 export function RotaWeek({
   team,
   week,
   thisWeek,
   shifts,
-  now,
+  now: time,
 }: {
   team: RotaTeam;
   week: string;
@@ -47,19 +88,147 @@ export function RotaWeek({
   shifts: RotaShift[];
   now: number;
 }) {
+  const router = useRouter();
   const over = week < thisWeek;
-  const today = week === thisWeek ? weekdayOf(dayAt(now, team.zone)) : undefined;
+  const today = week === thisWeek ? weekdayOf(dayAt(time, team.zone)) : undefined;
   const [day, setDay] = useState(today ?? 0);
-  /** The shift being changed, or roughly when a new one is. */
-  const [open, setOpen] = useState<{ places?: PlacedShift[]; slot?: NewSlot } | null>(null);
 
-  const placed = placeShifts(shifts, week, team.zone).filter((shift) => shift.week === week);
-  const problems = over ? [] : findProblems({ week, team, shifts, now });
-  /** Opens the whole shift that one place belongs to. */
-  function openShift(id: string) {
-    const one = placed.find((shift) => shift.id === id)!;
-    setOpen({ places: placed.filter((shift) => sameShift(shift, one)) });
+  // ---------- Changing the week ----------
+
+  // Changes show straight away. If one can't be saved, the week goes back to how it was.
+  const saved = useMemo(() => placeShifts(shifts, week, team.zone), [shifts, week, team.zone]);
+  const [placed, showNow] = useOptimistic(saved, (shifts, changes: Change[]) =>
+    applyChanges({ week, team, shifts }, changes),
+  );
+  const [saving, startSaving] = useTransition();
+  /** Everything done since the page was opened, so it can be undone. */
+  const [done, setDone] = useState<Change[][]>([]);
+  /** Places that were only made for whoever is on them. They go when that person does. */
+  const [extras, setExtras] = useState<Set<Id>>(new Set());
+  const [landed, setLanded] = useState<Set<Id>>(new Set());
+  /** What just happened, for anyone who can't see it. */
+  const [said, setSaid] = useState("");
+
+  const now = { week, team, shifts: placed };
+  const own = placed.filter((shift) => shift.week === week);
+  const problems = over ? [] : findProblems({ ...now, now: time });
+
+  function save(changes: Change[], words: string) {
+    if (!changes.length) return;
+    setSaid(words);
+    setLanded(new Set(changes.flatMap(({ after }) => after?.id ?? [])));
+    startSaving(async () => {
+      showNow(changes);
+      const result = await changeShifts({ week, changes }).catch(() => ({
+        ok: false as const,
+        message: "We can’t reach the server. Check your connection and try again.",
+      }));
+      if (result.ok) return;
+      toast.error(result.message);
+      setSaid(result.message);
+      setDone((done) => done.filter((other) => other !== changes));
+      router.refresh();
+    });
   }
+  function change(changes: Change[], words: string) {
+    if (changes.length) setDone([...done, changes]);
+    save(changes, words);
+  }
+  // Closing the page now could lose a change.
+  useEffect(() => {
+    if (!saving) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saving]);
+  function undo() {
+    const last = done.at(-1);
+    if (!last) return;
+    setDone(done.slice(0, -1));
+    save(undoOf(last), "Undone.");
+  }
+
+  // ---------- Dragging and picking ----------
+
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [asking, setAsking] = useState<(Doing & { shown: Plan }) | null>(null);
+  /** The side panel: the shift being changed, or roughly what a new one is. */
+  const [form, setForm] = useState<{ places?: Place[]; start?: NewShift } | null>(null);
+
+  const held = drag?.held ?? picked?.held;
+  const person = held?.kind === "person" ? held : undefined;
+  const isExtra = (placeId: Id) => extras.has(placeId);
+
+  /** Does what was planned. A new shift might need a skill first. */
+  function carryOut(doing: Doing) {
+    const plan = doing.plan();
+    if (!plan) return;
+    if (plan.refusal) return void toast.error(plan.refusal);
+    if (!plan.changes) return setAsking({ ...doing, shown: plan });
+    if (doing.staffId) {
+      const made = plan.changes.flatMap(({ before, after }) => (!before && after?.staffId ? after.id : []));
+      setExtras(new Set([...extras, ...made]));
+    }
+    change(plan.changes, plan.done);
+  }
+  function openForm(start: { places?: Place[]; start?: NewShift }) {
+    setPicked(null);
+    setForm(start);
+  }
+  function pick(staffId: Id) {
+    const letGo = picked?.held.staffId === staffId;
+    setPicked(letGo ? null : { held: { kind: "person", staffId } });
+    setSaid(letGo ? "" : "Now choose their shifts, or press Escape to stop.");
+  }
+  function press(event: PointerEvent<HTMLElement>) {
+    const held = pickUp(now, event, picked?.held.staffId);
+    if (held) startDrag(event, held, setDrag);
+  }
+  function pressShift(placeId: Id, event: MouseEvent<HTMLElement>) {
+    if (!picked) return openForm({ places: shiftWith(now, placeId) });
+    const { held } = picked;
+    carryOut({
+      plan: () => planFor(now, held, { on: "shift", placeId }, { tapping: true, isExtra }),
+      staffId: held.staffId,
+      ...where(event),
+    });
+  }
+  function pressTime(event: MouseEvent<HTMLElement>, day: number, gap?: { from: number; to: number }) {
+    const { currentTarget } = event;
+    const lane = currentTarget.closest<HTMLElement>("[data-lane]")!;
+    // A press from the keyboard isn't at any point, and nor is a row in a list.
+    const exact = isWide() && event.detail > 0;
+    if (!exact && !currentTarget.dataset.at) return;
+    if (!exact && !picked) return openForm({ start: { days: [day], ...gap } });
+    const at = exact ? timeAt(lane, event.clientX) : Number(currentTarget.dataset.at);
+    carryOut({
+      plan: (skillId) =>
+        picked
+          ? planFor(now, picked.held, { on: "time", day, at }, { skillId: skillId ?? picked.skillId })
+          : planNew(now, slotAt(now, day, at), { skillId }),
+      staffId: picked?.held.staffId,
+      ...where(event),
+      box: exact ? lane : currentTarget,
+    });
+  }
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const typing = (event.target as Element).closest?.("input, select, textarea, [role=dialog]");
+    if (event.key.toLowerCase() !== "z" || event.shiftKey || !(event.metaKey || event.ctrlKey) || typing) return;
+    event.preventDefault();
+    undo();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  // ---------- The page ----------
+
+  const planWith = (held: Held, skillId?: Id) => (spot: Spot, copy: boolean) =>
+    planFor(now, held, spot, { copy, tapping: !drag, skillId, isExtra });
 
   return (
     <>
@@ -80,202 +249,193 @@ export function RotaWeek({
               <Link href="/app/rota">This week</Link>
             </Button>
           )}
-          {placed.length > 0 && !over && (
-            <Button onClick={() => setOpen({ slot: { days: [day] } })}>
-              <Plus /> Add shifts
+          {!over && team.skills.length > 0 && (
+            <Button onClick={() => openForm({ start: { days: [day] } })}>
+              <Plus />
+              <span>
+                Add<span className="max-sm:sr-only"> shifts</span>
+              </span>
             </Button>
           )}
         </div>
       </PageHeader>
 
-      {placed.length ? (
+      {over && own.length > 0 && (
         <div className="grid gap-4">
-          {over ? (
-            <p className="text-muted-foreground">This week is over, so it can’t be changed.</p>
-          ) : (
-            <Attention
-              problems={problems}
-              hoursSet={team.hours.length > 0}
-              onPick={({ shiftId, days, gap }) =>
-                shiftId ? openShift(shiftId) : setOpen({ slot: { days, ...gap } })
-              }
-            />
-          )}
-          <WeekChart
+          <p className="text-muted-foreground">This week is over, so it can’t be changed.</p>
+          <WeekChart team={team} week={week} shifts={own} problems={[]} day={day} onDay={setDay} />
+        </div>
+      )}
+      {over && !own.length && (
+        <Empty className="rounded-3xl bg-muted">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CalendarX2 />
+            </EmptyMedia>
+            <EmptyTitle>Nothing was planned</EmptyTitle>
+            <EmptyDescription>This week is over, so it can’t be changed.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {!over && !team.skills.length && (
+        <Empty className="rounded-3xl bg-muted">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Wrench />
+            </EmptyMedia>
+            <EmptyTitle>Nothing planned yet</EmptyTitle>
+            <EmptyDescription>Every shift needs a skill, so add those first.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button asChild>
+              <Link href="/app/skills">Add skills</Link>
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+      {!over && team.skills.length > 0 && (
+        <div
+          onPointerDown={press}
+          className={`flex flex-col gap-4 xl:grid xl:grid-cols-[15.5rem_minmax(0,1fr)] xl:items-start ${
+            drag ? (drag.held.kind === "end" ? "cursor-ew-resize" : "cursor-grabbing") : ""
+          }`}
+        >
+          <TeamPanel
             team={team}
             week={week}
-            shifts={placed}
-            problems={problems}
-            today={today}
-            day={day}
-            onDay={setDay}
-            onPick={over ? undefined : openShift}
-            onGap={({ day, from, to }) => setOpen({ slot: { days: [day], from, to } })}
+            minutes={minutesByPerson(now)}
+            picked={picked?.held.staffId}
+            saving={saving}
+            onPick={pick}
+            onUndo={done.length ? undo : undefined}
           />
+          <div className="grid min-w-0 gap-4">
+            {own.length ? (
+              <Attention
+                problems={problems}
+                onFix={({ shiftId, days, gap }) => {
+                  if (shiftId) return openForm({ places: shiftWith(now, shiftId) });
+                  const slots = days.map((day) => onItsDay({ day, from: gap!.from, to: gap!.to }));
+                  const [{ from, to }] = slots;
+                  openForm({ start: { days: slots.flatMap((slot) => (slot.from === from ? slot.day : [])), from, to } });
+                }}
+              />
+            ) : (
+              <NothingYet week={week} canCopy={placed.some((shift) => shift.week === addDays(week, -7))} />
+            )}
+            <WeekChart
+              team={team}
+              week={week}
+              shifts={own}
+              problems={problems}
+              today={today}
+              day={day}
+              onDay={setDay}
+              editing={{
+                person: person?.staffId,
+                fits: person && fitsFor(now, person.staffId, person.from?.id),
+                moving: drag?.held.kind === "shift" ? drag.held.places[0].id : undefined,
+                landed,
+                onShift: pressShift,
+                onTime: pressTime,
+                onCopy: (day, days) => {
+                  const changes = copyDay(now, day, days);
+                  const to = list(days.map((day) => dayNames[day]));
+                  if (!changes.length) return void toast(`${to} already ${days.length === 1 ? "has" : "have"} those shifts.`);
+                  change(changes, `Copied ${dayNames[day]} to ${to}.`);
+                },
+              }}
+            />
+          </div>
         </div>
-      ) : (
-        <NothingYet
+      )}
+
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+      {held && !asking && !form && (
+        <Carry
+          // After each press, the tag waits for the mouse to move, so what changed can be seen.
+          key={drag ? "drag" : `${person?.staffId} ${done.length}`}
+          held={held}
+          drag={drag ?? undefined}
+          planAt={planWith(held, drag ? undefined : picked?.skillId)}
+          onDrop={({ spot, box }, copy, at) => {
+            const staffId =
+              held.kind === "person" || held.kind === "draw" ? held.staffId : undefined;
+            const skillId = held.kind === "draw" ? picked?.skillId : undefined;
+            carryOut({
+              plan: (chosen) => planWith(held, chosen ?? skillId)(spot, copy),
+              box,
+              at,
+              staffId,
+            });
+          }}
+          onDay={setDay}
+          onStop={() => (drag ? setDrag(null) : setPicked(null))}
+        >
+          <Holding team={team} held={held} minutes={person && minutesByPerson(now).get(person.staffId)} />
+        </Carry>
+      )}
+      {asking && (
+        <SkillMenu
           team={team}
-          week={week}
-          over={over}
-          canCopy={shifts.some((shift) => shift.week === addDays(week, -7))}
-          onAdd={() => setOpen({ slot: { days: [day] } })}
+          staffId={asking.staffId}
+          plan={asking.shown}
+          box={asking.box}
+          at={asking.at}
+          onChoose={(skillId) => {
+            // Whoever is picked keeps the same skill for their next shifts.
+            if (picked && picked.held.staffId === asking.staffId) setPicked({ ...picked, skillId });
+            carryOut({ ...asking, plan: () => asking.plan(skillId) });
+          }}
+          onMore={() => {
+            const { day, from, to } = asking.shown.where as { day: number; from: number; to: number };
+            openForm({ start: { days: [day], from, to, staffId: asking.staffId } });
+          }}
+          onClose={() => setAsking(null)}
         />
       )}
-      {open && (
+      {form && (
         <ShiftSheet
-          team={team}
-          week={week}
-          shifts={shifts}
-          places={open.places}
-          slot={open.slot}
-          onClose={() => setOpen(null)}
+          now={now}
+          places={form.places}
+          start={form.start}
+          onSave={change}
+          onClose={() => setForm(null)}
         />
       )}
     </>
   );
 }
 
-/** Places with the same skill and times are one shift. */
-const sameShift = (a: RotaShift, b: RotaShift) =>
-  a.skillId === b.skillId && a.start === b.start && a.end === b.end;
-
-function Attention({
-  problems,
-  hoursSet,
-  onPick,
-}: {
-  problems: RotaProblem[];
-  hoursSet: boolean;
-  onPick: (problem: RotaProblem) => void;
-}) {
-  const row = "flex w-full gap-3 px-5 py-3 text-left leading-snug";
-  return (
-    <Tray title="Needs attention">
-      {problems.length ? (
-        <ul className="grid py-1.5 md:grid-cols-2">
-          <ShowMore
-            most={6}
-            title="Needs attention"
-            count={`${problems.length} things to look at`}
-            as="li"
-            className="block px-5 py-3"
-          >
-            {problems.map((problem) => {
-              const words = (
-                <>
-                  <TriangleAlert className="size-5 shrink-0 fill-shift-yellow" strokeWidth={1.75} />
-                  <span className="min-w-0 wrap-anywhere">{problem.text}</span>
-                </>
-              );
-              return (
-                <li key={problem.text}>
-                  {problem.shiftId || problem.gap ? (
-                    <button
-                      type="button"
-                      onClick={() => onPick(problem)}
-                      className={`${row} cursor-pointer -outline-offset-3 transition-colors hover:bg-accent`}
-                    >
-                      {words}
-                    </button>
-                  ) : (
-                    <p className={row}>{words}</p>
-                  )}
-                </li>
-              );
-            })}
-          </ShowMore>
-        </ul>
-      ) : (
-        <p className="flex gap-3 p-5 leading-snug">
-          <CircleCheck className="size-5 shrink-0 text-shift-green" />
-          Every shift is filled, and nothing breaks a rule.
-        </p>
-      )}
-      {!hoursSet && (
-        <p className="border-t px-5 py-4 text-muted-foreground">
-          <Link href="/app/settings" className="font-semibold text-foreground underline underline-offset-4">
-            Add your opening hours
-          </Link>{" "}
-          to see any time when nobody is working.
-        </p>
-      )}
-    </Tray>
-  );
+/** Where something was pressed. From the keyboard, that's the middle of it. */
+function where({ currentTarget: box, detail, clientX, clientY }: MouseEvent<HTMLElement>) {
+  const { left, top, width, height } = box.getBoundingClientRect();
+  return { box, at: detail ? { x: clientX, y: clientY } : { x: left + width / 2, y: top + height / 2 } };
 }
 
-function NothingYet({
-  team,
-  week,
-  over,
-  canCopy,
-  onAdd,
-}: {
-  team: RotaTeam;
-  week: string;
-  over: boolean;
-  canCopy: boolean;
-  onAdd: () => void;
-}) {
-  const { busy, problem, save } = useSave();
-  if (over)
+/** What's in someone's hand, at the top of the tag. */
+function Holding({ team, held, minutes = 0 }: { team: RotaTeam; held: Held; minutes?: number }) {
+  if (held.kind === "person") {
+    const person = team.staff.find(({ id }) => id === held.staffId);
     return (
-      <Empty className="rounded-3xl bg-muted">
-        <EmptyHeader>
-          <EmptyTitle>Nothing was planned</EmptyTitle>
-          <EmptyDescription>This week is over, so it can’t be changed.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  const ready = team.skills.length > 0;
-  return (
-    <Empty className="rounded-3xl bg-muted">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <CalendarPlus />
-        </EmptyMedia>
-        <EmptyTitle>Nothing planned yet</EmptyTitle>
-        <EmptyDescription>
-          {!ready
-            ? "Every shift needs a skill, so add those first."
-            : canCopy
-              ? "Start with last week’s shifts, or add new ones."
-              : "Add a shift once and put it on as many days as you like."}
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <div className="flex flex-wrap justify-center gap-2">
-          {!ready && (
-            <Button asChild>
-              <Link href="/app/skills">Add skills</Link>
-            </Button>
-          )}
-          {ready && canCopy && (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                save(
-                  () => copyLastWeek(week),
-                  ({ shifts, empty }) =>
-                    toast.success(
-                      `Copied ${shifts} ${shifts === 1 ? "shift" : "shifts"}.${
-                        empty ? ` ${empty} ${empty === 1 ? "needs" : "need"} someone.` : ""
-                      }`,
-                    ),
-                )
-              }
-            >
-              <Copy /> {busy ? "Copying…" : "Copy last week"}
-            </Button>
-          )}
-          {ready && (
-            <Button variant={canCopy ? "secondary" : "default"} onClick={onAdd}>
-              <Plus /> Add shifts
-            </Button>
-          )}
+      <div className="flex items-center gap-2 pb-0.5">
+        <Face name={person?.name ?? ""} small />
+        <div className="min-w-0 leading-tight">
+          <p className="truncate text-base font-semibold">{person?.name}</p>
+          <p className="opacity-75">
+            {inHours(minutes)} of {inHours(person?.maxWeekMinutes ?? 0)} hours
+          </p>
         </div>
-        <Problem>{problem}</Problem>
-      </EmptyContent>
-    </Empty>
+      </div>
+    );
+  }
+  if (held.kind === "draw") return null;
+  const [{ skillId, from, to }] = held.places;
+  return (
+    <p className="text-base font-semibold">
+      {skillName(team, skillId)}, {hoursWords(from, to)}
+    </p>
   );
 }

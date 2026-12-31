@@ -36,8 +36,8 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 src/
   solver/        pure logic: no React, database, clock or network
     types.ts  rules.ts  solve.ts  reasons.ts  plan.ts  bruteForce.ts  stress.ts
-  rota/          pure logic for a saved rota: clock times, the chart, what needs attention
-    time.ts  week.ts
+  rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
+    time.ts  week.ts  edit.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and import services
@@ -465,7 +465,9 @@ Notes:
 - **Saving** (`changeTeam()`) uses the server's own database login, which skips those rules and can't switch to a limited role. The team comes from the login, never from the request, and every query must include it. Each action needs a test for the wrong team.
 - **A new table** needs a policy and a `select` grant before the app can read it.
 - **One change at a time:** changing shifts, opening hours or the time zone, adding time away and removing someone all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
-- **Times:** forms send clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
+- **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them.
+- **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is.
+- **Times:** the page sends clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
 - **Size limit:** the data API returns at most 1,000 rows for each list, so a week can hold 1,000 shifts.
 - **Creating a team** adds the team and its first manager together, in one transaction.
 - **The log** also refuses `truncate`. It isn't linked to `teams`, so deleting a team leaves its log entries, which hold only IDs.
@@ -537,10 +539,11 @@ Details and sources are in `docs/build-log.md`.
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
 | Rota | Gaps in opening hours, closing after midnight, each warning, copying a week, past weeks, time away, two managers saving at once |
+| Changing the rota | What each drag, press and copy does, undoing it, a change from an out-of-date page |
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Apply | Old version, repeated request, failure halfway |
-| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run |
+| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard |
 
 ## 12. Rules for the coding agent
 

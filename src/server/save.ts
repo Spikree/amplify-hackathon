@@ -49,6 +49,7 @@ const databaseMessages: Record<string, string> = {
   skills_name_any_case: "You already have that skill.",
   skills_team_id_name_key: "You already have that skill.",
   shifts_team_id_skill_id_fkey: "Shifts on the rota still need this skill, so it can’t be removed.",
+  shifts_pkey: gone,
   no_double_booking: "Someone would be in two places at once. Reload the page and try again.",
   shifts_during_check: clocksChange,
 };

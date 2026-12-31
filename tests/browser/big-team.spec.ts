@@ -153,7 +153,7 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
   await expect(days).toContainText("and 48 more");
   await expect(week.getByRole("button", { name: /5 places empty/ }).first()).toBeVisible();
   // A shift from the long list opens on top of it, and closes back to it.
-  await page.getByRole("button", { name: /^\d+ more$/ }).click();
+  await page.getByRole("button", { name: /^See all \d+$/ }).click();
   const all = page.getByRole("dialog", { name: "Needs attention" });
   await all.getByRole("button").first().click();
   const sheet = page.getByRole("dialog", { name: /shift/ });

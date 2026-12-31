@@ -40,6 +40,17 @@ export type RotaTeam = {
 export type Slot = { day: number; from: number; to: number };
 export type PlacedShift = RotaShift & Slot;
 
+/** Puts things with the same key together. Object.groupBy isn't on iPhones before iOS 17.4. */
+export function groupBy<T>(items: T[], keyOf: (item: T) => string): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const same = groups.get(keyOf(item));
+    if (same) same.push(item);
+    else groups.set(keyOf(item), [item]);
+  }
+  return [...groups.values()];
+}
+
 // ---------- The chart ----------
 
 /** Puts each shift on the day it starts. Shifts from the weeks around get days outside 0 to 6. */
@@ -57,15 +68,17 @@ export const placeShifts = (shifts: RotaShift[], week: string, zone: string): Pl
 
 /**
  * Groups things that share a key into blocks, then gives each block the first line with room,
- * so blocks on the same line never overlap.
+ * so blocks on the same line never overlap. The longest of those that start together goes first.
  */
-export function intoLines<T extends { from: number; to: number }>(
+export function intoLines<T extends { from: number; to: number; until?: number }>(
+  /** `until` is for things that take up more room than their time does. */
   items: T[],
   keyOf: (item: T) => string,
 ) {
   const blocks = new Map<string, { key: string; from: number; to: number; line: number; items: T[] }>();
   const ends: number[] = [];
-  for (const item of items.toSorted((a, b) => a.from - b.from)) {
+  const order = (a: T, b: T) => a.from - b.from || b.to - a.to || keyOf(a).localeCompare(keyOf(b));
+  for (const item of items.toSorted(order)) {
     const key = keyOf(item);
     const same = blocks.get(key);
     if (same) {
@@ -74,19 +87,21 @@ export function intoLines<T extends { from: number; to: number }>(
     }
     const free = ends.findIndex((end) => end <= item.from);
     const line = free < 0 ? ends.length : free;
-    ends[line] = item.to;
+    ends[line] = item.until ?? item.to;
     blocks.set(key, { key, from: item.from, to: item.to, line, items: [item] });
   }
   return [...blocks.values()];
 }
 
-/** The whole hours the chart covers. After midnight is 25, 26 and so on. */
-export function chartHours(shifts: Slot[], hours: OpeningHours[]) {
+/** The whole hours the chart covers, with some to spare. After midnight is 25, 26 and so on. */
+export function chartHours(shifts: Slot[], hours: OpeningHours[], spare = 0) {
   const times = [...shifts, ...hours.map(openSlot)];
-  if (!times.length) return { from: 8, to: 18 };
+  // Until opening hours are set, most of the day has to be within reach.
+  if (spare && !hours.length) times.push({ day: 0, from: 7 * 60, to: 22 * 60 });
+  if (!times.length) times.push({ day: 0, from: 8 * 60, to: 18 * 60 });
   return {
-    from: Math.floor(Math.min(...times.map(({ from }) => from)) / 60),
-    to: Math.ceil(Math.max(...times.map(({ to }) => to)) / 60),
+    from: Math.max(0, Math.floor(Math.min(...times.map(({ from }) => from)) / 60) - spare),
+    to: Math.ceil(Math.max(...times.map(({ to }) => to)) / 60) + spare,
   };
 }
 
@@ -134,7 +149,7 @@ export type Problem = {
 };
 
 /** Someone's details, the way the rules want them. */
-const asStaff = ({ id, name, skillIds, maxWeekMinutes, away }: RotaPerson): Staff => ({
+export const asStaff = ({ id, name, skillIds, maxWeekMinutes, away }: RotaPerson): Staff => ({
   id,
   name,
   skillIds,
@@ -143,82 +158,80 @@ const asStaff = ({ id, name, skillIds, maxWeekMinutes, away }: RotaPerson): Staf
   unavailable: away,
   volunteerWindows: [],
 });
-const asShift = ({ id, skillId, week, start, end }: RotaShift): Shift => ({
+export const asShift = ({ id, skillId, week, start, end }: RotaShift): Shift => ({
   id,
   skillId,
   weekKey: week,
   start,
   end,
 });
-const inHours = (minutes: number) => Math.round(minutes / 6) / 10;
-const count = (hours: number) => `${hours} ${hours === 1 ? "hour" : "hours"}`;
-const restWords = (hours: number) => (hours === 1 ? "1 hour’s" : `${hours} hours’`);
+/** What the rules need to know besides the people and their shifts. */
+export const settingsOf = ({ minRestMinutes }: RotaTeam): SolveInput => ({
+  now: -Infinity,
+  minRestMinutes,
+  staff: [],
+  shifts: [],
+  assignments: [],
+  absences: [],
+  excludedStaffIds: [],
+  lockedChanges: [],
+  maxChainLength: 0,
+  timeLimitMs: 0,
+});
+export const inHours = (minutes: number) => Math.round(minutes / 6) / 10;
+export const hourCount = (minutes: number) => {
+  const hours = inHours(minutes);
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+};
+/** "9 hours’", to go before "rest". */
+export const restWords = (minutes: number) => `${hourCount(minutes)}’`.replace(/r’$/, "r’s");
+export const skillName = (team: RotaTeam, id: Id) =>
+  team.skills.find((skill) => skill.id === id)?.name ?? "A skill";
 
-const list = (items: string[]) =>
+export const list = (items: string[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-
-/** Someone's planned minutes for one week. */
-export const plannedMinutes = (shifts: RotaShift[], staffId: Id, week: string) =>
-  weekMinutes(shifts.filter((shift) => shift.staffId === staffId).map(asShift), week);
 
 /**
  * Everything a manager should look at, most urgent first. These are warnings: they never stop
- * a shift being saved. `shifts` should include the weeks on either side, for rest between them.
+ * a shift being saved. `placed` should include the weeks on either side, for rest between them.
  */
 export function findProblems({
   week,
   team,
-  shifts,
+  shifts: placed,
   now,
 }: {
   week: string;
   team: RotaTeam;
-  shifts: RotaShift[];
+  shifts: PlacedShift[];
   /** Anything that finished before this is left out. */
   now: number;
 }): Problem[] {
-  const placed = placeShifts(shifts, week, team.zone);
   const shown = placed.filter((shift) => shift.week === week && shift.end > now);
-  const skillName = (id: Id) => team.skills.find((skill) => skill.id === id)?.name ?? "A skill";
   const nowMinutes = minutesInto(week, now, team.zone);
 
   const stillToCome = openGaps(team.hours, placed).filter(({ day, to }) => day * DAY + to > nowMinutes);
-  const gaps = Object.values(Object.groupBy(stillToCome, ({ from, to }) => `${from} ${to}`)).map(
-    (same): Problem => {
-      const [{ from, to }] = same!;
-      const days = same!.map(({ day }) => day);
-      const when = to - from >= DAY ? "all day" : `from ${hoursWords(from, to)}`;
-      const on = days.length === 7 ? "every day" : `on ${list(days.map((day) => dayNames[day]))}`;
-      return { kind: "gap", text: `Nobody is working ${when} ${on}`, days, gap: { from, to } };
-    },
-  );
+  const gaps = groupBy(stillToCome, ({ from, to }) => `${from} ${to}`).map((same): Problem => {
+    const [{ from, to }] = same;
+    const days = same.map(({ day }) => day);
+    const when = to - from >= DAY ? "all day" : `from ${hoursWords(from, to)}`;
+    const on = days.length === 7 ? "every day" : `on ${list(days.map((day) => dayNames[day]))}`;
+    return { kind: "gap", text: `Nobody is working ${when} ${on}`, days, gap: { from, to } };
+  });
 
   const empty = shown.filter(({ staffId }) => !staffId).sort((a, b) => a.start - b.start);
-  const empties = Object.values(
-    Object.groupBy(empty, ({ skillId, start, end }) => `${skillId} ${start} ${end}`),
-  ).map((places): Problem => {
-    const [{ id, skillId, day, from, to }] = places!;
-    const needs = places!.length === 1 ? "someone" : `${places!.length} people`;
+  const empties = groupBy(empty, ({ skillId, start, end }) => `${skillId} ${start} ${end}`).map((places): Problem => {
+    const [{ id, skillId, day, from, to }] = places;
+    const needs = places.length === 1 ? "someone" : `${places.length} people`;
     return {
       kind: "empty",
-      text: `${skillName(skillId)} on ${dayNames[day]}, ${hoursWords(from, to)}, needs ${needs}`,
+      text: `${skillName(team, skillId)} on ${dayNames[day]}, ${hoursWords(from, to)}, needs ${needs}`,
       days: [day],
       shiftId: id,
     };
   });
 
-  const input: SolveInput = {
-    now: -Infinity,
-    minRestMinutes: team.minRestMinutes,
-    staff: [],
-    shifts: [],
-    assignments: [],
-    absences: [],
-    excludedStaffIds: [],
-    lockedChanges: [],
-    maxChainLength: 0,
-    timeLimitMs: 0,
-  };
+  const settings = settingsOf(team);
   const people = team.staff.flatMap((person): Problem[] => {
     const own = placed.filter(({ staffId }) => staffId === person.id).sort((a, b) => a.start - b.start);
     const staff = asStaff(person);
@@ -227,26 +240,26 @@ export function findProblems({
       if (shift.week !== week || shift.end <= now) return [];
       const at = { days: [shift.day], shiftId: shift.id };
       const when = `${dayNames[shift.day]} from ${hoursWords(shift.from, shift.to)}`;
-      const broken = fixedRules(staff, asShift(shift), input);
+      const broken = fixedRules(staff, asShift(shift), settings);
       const problems: Problem[] = [];
       if (broken.includes("UNAVAILABLE"))
         problems.push({
           ...at,
           kind: "away",
-          text: `${name} is away on ${dayNames[shift.day]}, but is on ${skillName(shift.skillId)} from ${hoursWords(shift.from, shift.to)}`,
+          text: `${name} is away on ${dayNames[shift.day]}, but is on ${skillName(team, shift.skillId)} from ${hoursWords(shift.from, shift.to)}`,
         });
       const before = own[index - 1];
       if (before && pairRule(before, shift, team.minRestMinutes) === "REST")
         problems.push({
           ...at,
           kind: "rest",
-          text: `${name} only has ${restWords(inHours(gapBetween(before, shift)))} rest before ${dayNames[shift.day]} at ${clock(shift.from)}`,
+          text: `${name} only has ${restWords(gapBetween(before, shift))} rest before ${dayNames[shift.day]} at ${clock(shift.from)}`,
         });
       if (broken.includes("MISSING_SKILL"))
         problems.push({
           ...at,
           kind: "skill",
-          text: `${name} doesn’t have ${skillName(shift.skillId)}, for ${when}`,
+          text: `${name} doesn’t have ${skillName(team, shift.skillId)}, for ${when}`,
         });
       return problems;
     });
@@ -255,7 +268,7 @@ export function findProblems({
       found.push({
         kind: "hours",
         days: [],
-        text: `${name} has ${count(inHours(total))} this week, over their limit of ${inHours(person.maxWeekMinutes)}`,
+        text: `${name} has ${hourCount(total)} this week, over their limit of ${inHours(person.maxWeekMinutes)}`,
       });
     return found;
   });

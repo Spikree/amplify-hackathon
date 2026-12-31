@@ -1,26 +1,29 @@
-import { TriangleAlert } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Copy, Plus, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import type { CSSProperties, MouseEvent } from "react";
 import { Tray } from "@/components/Tray";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Fit } from "@/rota/edit";
 import { addDays, clock, dayNames, hoursWords } from "@/rota/time";
 import {
   chartHours,
   intoLines,
   openSlot,
+  skillName,
   type PlacedShift,
   type Problem,
   type RotaTeam,
   type Slot,
 } from "@/rota/week";
-
-/** A skill keeps its colour all week. Its name is always there too, because colours run out. */
-const colours = [
-  "bg-shift-yellow",
-  "bg-shift-blue text-white",
-  "bg-shift-green text-white",
-  "bg-shift-orange",
-  "bg-shift-purple text-white",
-  "bg-shift-sky",
-];
+import type { Id } from "@/solver/types";
+import { colourOf } from "./colours";
 
 /** The most names on one shift before the rest become a number. */
 const MOST_NAMES = 12;
@@ -28,20 +31,34 @@ const MOST_NAMES = 12;
 const COLUMN = 15;
 
 type Item = Slot & { shift?: PlacedShift };
+type Times = { from: number; to: number };
+
+/** What can be done to a week. Left out for one that's over. */
+export type Editing = {
+  /** Whoever is being put on shifts, and how each shift suits them. */
+  person?: Id;
+  fits?: Map<Id, Fit>;
+  /** A place on the shift that's being moved. */
+  moving?: Id;
+  /** Places that have just changed. */
+  landed: Set<Id>;
+  onShift: (placeId: Id, event: MouseEvent<HTMLElement>) => void;
+  /** An empty time was pressed. `gap` is one of the times when nobody is working. */
+  onTime: (event: MouseEvent<HTMLElement>, day: number, gap?: Times) => void;
+  onCopy: (day: number, days: number[]) => void;
+};
 
 /**
- * How wide an hour has to be, in rem, for the shortest shift to fit a name and the shortest gap
- * to say "Nobody". Past what the screen has room for, the chart scrolls sideways.
+ * How wide an hour has to be, in rem, for the shortest shift to fit a name. Past what the screen
+ * has room for, the chart scrolls sideways.
  */
-function hourWidth(shifts: Slot[], gaps: { from: number; to: number }[]) {
-  const shortest = (slots: { from: number; to: number }[]) =>
-    Math.min(...slots.map(({ from, to }) => (to - from) / 60));
-  return Math.min(8.75, Math.max(3.25, 8.75 / shortest(shifts), 4.25 / shortest(gaps)));
-}
+const hourWidth = (shifts: Slot[]) =>
+  Math.min(8.75, Math.max(2, 8.75 / Math.min(...shifts.map(({ from, to }) => (to - from) / 60))));
 
 /**
  * The week, with days down the side and time across the top. Phones show one day at a time, as
- * a list, because the bars would be too narrow to read.
+ * a list, because the bars would be too narrow to read. Dragging is in Carry.tsx, which finds
+ * things here by their data attributes.
  */
 export function WeekChart({
   team,
@@ -51,8 +68,7 @@ export function WeekChart({
   today,
   day: shownDay,
   onDay,
-  onPick,
-  onGap,
+  editing,
 }: {
   team: RotaTeam;
   week: string;
@@ -61,22 +77,18 @@ export function WeekChart({
   today?: number;
   day: number;
   onDay: (day: number) => void;
-  /** Left out for a week that's over. */
-  onPick?: (shiftId: string) => void;
-  onGap: (gap: Slot) => void;
+  editing?: Editing;
 }) {
-  const { from, to } = chartHours(shifts, team.hours);
+  // An hour to spare on each side, so shifts can be dragged there.
+  const { from, to } = chartHours(shifts, team.hours, editing ? 1 : 0);
   const across = (minutes: number) => `${((minutes / 60 - from) / (to - from)) * 100}%`;
   const column = (minutes: number) => Math.round((minutes - from * 60) / COLUMN) + 1;
-  const hour = hourWidth(shifts, problems.flatMap(({ gap }) => gap ?? []));
   const step = to - from > 24 ? 4 : to - from > 16 ? 3 : 2;
   const marks = Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
-
-  const names = new Map(team.staff.map(({ id, name }) => [id, name]));
-  const skills = new Map(team.skills.map(({ id, name }, i) => [id, { name, colour: colours[i % colours.length] }]));
   const warned = new Set(
     problems.flatMap(({ kind, shiftId }) => (shiftId && kind !== "empty" ? shiftId : [])),
   );
+  const isOpen = (day: number) => !team.hours.length || team.hours.some(({ weekday }) => weekday === day + 1);
 
   return (
     <Tray>
@@ -87,6 +99,7 @@ export function WeekChart({
             <button
               key={name}
               type="button"
+              data-tab={day}
               aria-pressed={day === shownDay}
               onClick={() => onDay(day)}
               className={`relative h-11 min-w-0 flex-1 cursor-pointer rounded-full text-sm font-semibold transition-colors ${
@@ -111,10 +124,17 @@ export function WeekChart({
       </div>
 
       {/* Focusable, so a long day can be scrolled with the keyboard. */}
-      <div tabIndex={0} role="region" aria-label="The week" className="relative overflow-x-auto -outline-offset-3">
+      <div
+        id="week"
+        data-chart
+        tabIndex={0}
+        role="region"
+        aria-label="The week"
+        className={`relative overflow-x-auto -outline-offset-3 ${editing ? "lg:select-none" : ""}`}
+      >
         <div
           className="p-4 max-lg:min-w-0! lg:p-5"
-          style={{ minWidth: `${(to - from) * hour + 9.5}rem` }}
+          style={{ minWidth: `${(to - from) * hourWidth(shifts) + 9.5}rem` }}
         >
           <div aria-hidden="true" className="relative ml-28 h-7 text-sm text-muted-foreground max-lg:hidden">
             {marks.map((hour) => (
@@ -132,33 +152,46 @@ export function WeekChart({
           <ul>
             {dayNames.map((dayName, day) => {
               const open = team.hours.map(openSlot).find((slot) => slot.day === day);
+              const own = shifts.filter((shift) => shift.day === day);
+              const gaps = problems.flatMap(({ gap, days }) => (gap && days.includes(day) ? gap : []));
               const items: Item[] = [
-                ...shifts.filter((shift) => shift.day === day).map((shift) => ({ ...shift, shift })),
-                ...problems.flatMap(({ gap, days }) => (gap && days.includes(day) ? { day, ...gap } : [])),
+                ...own.map((shift) => ({ ...shift, shift })),
+                ...gaps.map((gap) => ({ day, ...gap })),
               ];
               const blocks = intoLines(
                 items,
-                ({ shift, from, to }) => `${shift ? `${shift.skillId} ${shift.start} ${shift.end}` : "gap"} ${from} ${to}`,
+                ({ shift, from, to }) => `${shift ? shift.skillId : "gap"} ${from} ${to}`,
               );
               return (
                 <li
                   key={dayName}
-                  className={`py-2 lg:flex lg:border-t ${day === shownDay ? "" : "max-lg:hidden"}`}
+                  className={`max-lg:py-2 lg:flex lg:border-t ${day === shownDay ? "" : "max-lg:hidden"}`}
                 >
-                  <div className="shrink-0 pb-3 lg:sticky lg:left-0 lg:z-10 lg:w-28 lg:bg-background lg:pt-1 lg:pb-1">
-                    <h2 className="font-semibold">
-                      <span className="lg:hidden">{dayName}</span>
-                      <span aria-hidden="true" className="max-lg:hidden">
-                        {dayName.slice(0, 3)}
-                      </span>
-                      <span className="sr-only max-lg:hidden">{dayName}</span>{" "}
-                      {Number(addDays(week, day).slice(8))}
-                      {day === today && (
-                        <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
-                          Today
+                  <div className="shrink-0 pb-3 lg:sticky lg:left-0 lg:z-20 lg:w-28 lg:bg-background lg:pt-2.5 lg:pr-1">
+                    <div className="flex min-h-8 items-center gap-1">
+                      <h2 className="flex items-center gap-1 font-semibold">
+                        <span className="lg:hidden">{dayName}</span>
+                        <span aria-hidden="true" className="max-lg:hidden">
+                          {dayName.slice(0, 3)}
                         </span>
+                        <span className="sr-only max-lg:hidden">{dayName}</span>{" "}
+                        <span className={day === today ? "rounded-full bg-primary px-2 text-primary-foreground" : ""}>
+                          {Number(addDays(week, day).slice(8))}
+                        </span>
+                        {day === today && <span className="lg:sr-only">Today</span>}
+                      </h2>
+                      {editing && own.length > 0 && (
+                        <CopyDay
+                          day={day}
+                          // Days that are over don't need any more shifts.
+                          others={dayNames.flatMap((_, other) =>
+                            other !== day && other >= (today ?? 0) ? other : [],
+                          )}
+                          isOpen={isOpen}
+                          onCopy={(days) => editing.onCopy(day, days)}
+                        />
                       )}
-                    </h2>
+                    </div>
                     {team.hours.length > 0 && (
                       <p className="text-sm text-muted-foreground">
                         {!open
@@ -170,7 +203,13 @@ export function WeekChart({
                     )}
                   </div>
                   <ul
-                    className="relative flex min-h-10 flex-1 flex-col gap-1.5 lg:grid lg:content-start lg:gap-y-1"
+                    data-lane={day}
+                    data-from={from * 60}
+                    data-to={to * 60}
+                    onClick={(event) => event.target === event.currentTarget && editing?.onTime(event, day)}
+                    className={`relative flex min-w-0 flex-1 flex-col gap-1.5 lg:grid lg:min-h-16 lg:content-start lg:gap-y-1 lg:pt-2 ${
+                      editing ? "lg:cursor-cell lg:pb-5" : "lg:pb-2"
+                    }`}
                     style={{ gridTemplateColumns: `repeat(${((to - from) * 60) / COLUMN}, minmax(0, 1fr))` }}
                   >
                     {/* Grey is when you're closed. */}
@@ -182,7 +221,7 @@ export function WeekChart({
                               key={start}
                               aria-hidden="true"
                               style={{ left: across(start), right: `calc(100% - ${across(end)})` }}
-                              className="absolute -inset-y-2 bg-muted max-lg:hidden"
+                              className="pointer-events-none absolute inset-y-0 bg-muted max-lg:hidden"
                             />
                           ),
                       )}
@@ -191,11 +230,11 @@ export function WeekChart({
                         key={hour}
                         aria-hidden="true"
                         style={{ left: across(hour * 60) }}
-                        className="absolute -inset-y-2 w-px bg-border max-lg:hidden"
+                        className="pointer-events-none absolute inset-y-0 w-px bg-border max-lg:hidden"
                       />
                     ))}
                     {!blocks.length && (
-                      <li className="relative self-center pl-3 text-muted-foreground max-lg:pl-0 lg:col-span-full">
+                      <li className="pointer-events-none relative self-center pt-2 pl-3 text-muted-foreground max-lg:p-0 lg:col-span-full">
                         No shifts
                       </li>
                     )}
@@ -211,10 +250,12 @@ export function WeekChart({
                           <li key={block.key} style={place} className="relative mx-px flex">
                             <button
                               type="button"
-                              onClick={() => onGap({ day, from: block.from, to: block.to })}
-                              className="hatch flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-xl p-1"
+                              data-at={block.from}
+                              onClick={(event) => editing?.onTime(event, day, { from: block.from, to: block.to })}
+                              className="hatch @container relative flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-xl p-1 lg:cursor-cell"
                             >
-                              <span className="rounded-full bg-background px-1.5 py-0.5 text-sm font-semibold">
+                              {/* The lines alone say it, where the word doesn't fit. */}
+                              <span className="rounded-full bg-background px-1.5 py-0.5 text-sm font-semibold @max-[4rem]:sr-only">
                                 Nobody
                                 <span className="lg:sr-only"> from {when}</span>
                                 <span className="sr-only"> on {dayName}. Add a shift</span>
@@ -225,17 +266,28 @@ export function WeekChart({
                       return (
                         <li key={block.key} style={place} className="relative mx-px flex self-start max-lg:self-stretch">
                           <Shift
+                            team={team}
                             places={block.items.map((item) => item.shift!)}
-                            skill={skills.get(shift.skillId)}
-                            names={names}
                             warned={warned}
                             when={when}
                             day={dayName}
-                            onPick={onPick}
+                            editing={editing}
                           />
                         </li>
                       );
                     })}
+                    {editing && (
+                      <li className="flex lg:hidden">
+                        <button
+                          type="button"
+                          data-at={gaps[0]?.from ?? open?.from ?? 540}
+                          onClick={(event) => editing.onTime(event, day)}
+                          className="relative flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-input font-semibold"
+                        >
+                          <Plus className="size-4" /> Add a shift
+                        </button>
+                      </li>
+                    )}
                   </ul>
                 </li>
               );
@@ -243,51 +295,134 @@ export function WeekChart({
           </ul>
         </div>
       </div>
+      {editing && (
+        <p className={`border-t px-5 py-3 text-sm text-muted-foreground ${team.hours.length ? "max-lg:hidden" : ""}`}>
+          <span className="max-lg:hidden">
+            Click or drag across an empty time to add a shift. Drag a shift to move it, or its ends to change
+            the times.{" "}
+          </span>
+          {!team.hours.length && (
+            <>
+              <Link href="/app/settings" className="font-semibold text-foreground underline underline-offset-4">
+                Add your opening hours
+              </Link>{" "}
+              to see any time when nobody is working.
+            </>
+          )}
+        </p>
+      )}
     </Tray>
   );
 }
 
+/** Puts a day's shifts on other days as well. */
+function CopyDay({
+  day,
+  others,
+  isOpen,
+  onCopy,
+}: {
+  day: number;
+  others: number[];
+  isOpen: (day: number) => boolean;
+  onCopy: (days: number[]) => void;
+}) {
+  const open = others.filter(isOpen);
+  if (!others.length) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Copy ${dayNames[day]}`}
+        title={`Copy ${dayNames[day]}`}
+        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+      >
+        <Copy className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuLabel>Copy {dayNames[day]} to</DropdownMenuLabel>
+        {open.length > 1 && (
+          <>
+            <DropdownMenuItem onSelect={() => onCopy(open)}>
+              {open.length === others.length ? "Every other day" : "Every other open day"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {others.map((other) => (
+          <DropdownMenuItem key={other} onSelect={() => onCopy([other])}>
+            {dayNames[other]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function Shift({
+  team,
   places,
-  skill,
-  names,
   warned,
   when,
   day,
-  onPick,
+  editing,
 }: {
+  team: RotaTeam;
   places: PlacedShift[];
-  skill?: { name: string; colour: string };
-  names: Map<string, string>;
   /** Shifts that break a rule for whoever is on them. */
   warned: Set<string>;
   when: string;
   day: string;
-  onPick?: (shiftId: string) => void;
+  editing?: Editing;
 }) {
+  const [{ id, skillId }] = places;
   const people = places
     .filter(({ staffId }) => staffId)
-    .map(({ id, staffId }) => ({ id, name: names.get(staffId!) ?? "Removed" }))
+    .map(({ id, staffId }) => ({
+      id,
+      staffId,
+      name: team.staff.find((person) => person.id === staffId)?.name ?? "Removed",
+    }))
     // Anyone with a warning first, so they're never hidden in "more".
     .sort((a, b) => Number(warned.has(b.id)) - Number(warned.has(a.id)) || a.name.localeCompare(b.name));
   const empty = places.length - people.length;
   const extra = people.length - MOST_NAMES;
   const shown = extra > 1 ? people.slice(0, MOST_NAMES) : people;
-  const tag = "flex min-h-7.5 max-w-full items-center gap-1 rounded-lg px-2.5 text-[0.9375rem] leading-tight font-semibold text-foreground";
+  const fits = places.map(({ id }) => editing?.fits?.get(id));
+  const fit = fits.includes("on") ? "on" : fits[0];
+  // Grey, for whoever is held and already working then. The skill's name is still there.
+  const colour = fit === "busy" ? "bg-muted text-muted-foreground" : colourOf(team, skillId);
+  const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
+  const tag = "flex min-h-7.5 max-w-full items-center gap-1 rounded-lg px-2.5 text-[0.9375rem] leading-tight font-semibold";
   const contents = (
     <>
       <span className="w-full min-w-0 px-1.5 pt-0.5 text-sm leading-tight wrap-anywhere">
-        <strong className="font-semibold">{skill?.name ?? "Shift"}</strong>
+        <strong className="font-semibold">{skillName(team, skillId)}</strong>
         <span className="sr-only"> on {day},</span>{" "}
         <span className="whitespace-nowrap">{when}</span>
       </span>
       {empty > 0 && (
-        <span className={`hatch ${tag}`}>{empty === 1 ? "Nobody yet" : `${empty} places empty`}</span>
+        <span
+          className={`hatch text-foreground ${tag} ${places.some(({ id, staffId }) => !staffId && landed(id)) ? "landed" : ""}`}
+        >
+          {empty === 1 ? "Nobody yet" : `${empty} places empty`}
+        </span>
       )}
-      {shown.map(({ id, name }) => (
-        <span key={id} className={`bg-background ${tag}`}>
+      {shown.map(({ id, staffId, name }) => (
+        <span
+          key={id}
+          data-place={id}
+          className={`${tag} ${landed(id)} ${
+            editing?.person === staffId
+              ? "bg-primary text-primary-foreground"
+              : `bg-background ${fit === "busy" ? "" : "text-foreground"}`
+          } ${editing ? "lg:cursor-grab lg:hover:ring-2 lg:hover:ring-foreground/40" : ""}`}
+        >
           {warned.has(id) && (
-            <TriangleAlert className="size-4 shrink-0 fill-shift-yellow" aria-label="Warning" strokeWidth={2} />
+            <TriangleAlert
+              className="size-4 shrink-0 fill-shift-yellow text-foreground"
+              aria-label="Warning"
+              strokeWidth={2}
+            />
           )}
           <span className="truncate">{name}</span>
         </span>
@@ -295,12 +430,35 @@ function Shift({
       {extra > 1 && <span className="px-1.5 text-sm font-semibold">and {extra} more</span>}
     </>
   );
-  const look = `flex min-w-0 flex-1 flex-wrap content-start items-center gap-1 rounded-xl p-1 text-left ${skill?.colour ?? "bg-muted"}`;
-  return onPick ? (
-    <button type="button" onClick={() => onPick(places[0].id)} className={`cursor-pointer transition-opacity hover:opacity-85 ${look}`}>
+  const look = `flex min-w-0 flex-1 flex-wrap content-start items-center gap-1 rounded-xl p-1 text-left ${colour}`;
+  if (!editing) return <div className={look}>{contents}</div>;
+  return (
+    <button
+      type="button"
+      data-shift={id}
+      onClick={(event) => editing.onShift(id, event)}
+      className={`group relative cursor-pointer ${look} ${
+        editing.person ? "" : "lg:cursor-grab"
+      } ${editing.moving === id ? "opacity-40" : ""}`}
+    >
       {contents}
+      {fit === "busy" && <span className="sr-only">, already working then</span>}
+      {fit === "warned" && (
+        <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-shift-yellow text-xs font-bold text-foreground ring-2 ring-background">
+          <span aria-hidden="true">!</span>
+          <span className="sr-only">, would break a rule</span>
+        </span>
+      )}
+      {!editing.person &&
+        ["left-0", "right-0"].map((side) => (
+          <span
+            key={side}
+            aria-hidden="true"
+            className={`absolute inset-y-0 flex w-1.75 cursor-ew-resize items-center justify-center max-lg:hidden ${side}`}
+          >
+            <span className="h-4 w-0.75 rounded-full bg-current opacity-0 transition-opacity group-hover:opacity-60" />
+          </span>
+        ))}
     </button>
-  ) : (
-    <div className={look}>{contents}</div>
   );
 }

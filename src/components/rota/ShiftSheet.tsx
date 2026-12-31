@@ -2,9 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useId, useState } from "react";
-import { toast } from "sonner";
-import { ConfirmDialog, Problem, TextField } from "@/components/team/parts";
-import { useSave } from "@/components/team/useSave";
+import { Problem, TextField } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -25,55 +23,72 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { removeShift, saveShift } from "@/lib/rota";
-import { asHours } from "@/components/team/words";
-import { addDays, dayAt, dayNames, timeInput } from "@/rota/time";
 import {
-  openSlot,
-  plannedMinutes,
-  type PlacedShift,
-  type RotaPerson,
-  type RotaShift,
-  type RotaTeam,
-} from "@/rota/week";
+  fitRank,
+  issuesWith,
+  minutesByPerson,
+  refusalOf,
+  removeAll,
+  writeShift,
+  type Change,
+  type Issue,
+  type Place,
+  type Week,
+} from "@/rota/edit";
+import { DAY, dayNames, minutesOf, timeInput } from "@/rota/time";
+import { inHours, openSlot } from "@/rota/week";
+import type { Id } from "@/solver/types";
 
 /** Search only appears once a list is longer than this. */
 const LONG_LIST = 10;
 
-/** The days a new shift is wanted, and the times if they're known. */
-export type NewSlot = { days: number[]; from?: number; to?: number };
+/** The days a new shift is wanted, with anything else that's known about it. */
+export type NewShift = { days: number[]; from?: number; to?: number; staffId?: Id };
 
 /** The side panel for adding shifts, or changing every place on the shift passed in. */
 export function ShiftSheet({
-  team,
-  week,
-  shifts,
+  now,
   places,
-  slot,
+  start: slot,
+  onSave,
   onClose,
 }: {
-  team: RotaTeam;
-  week: string;
-  shifts: RotaShift[];
-  places?: PlacedShift[];
-  /** Roughly when a new shift is wanted. */
-  slot?: NewSlot;
+  now: Week;
+  places?: Place[];
+  /** Roughly what a new shift is. */
+  start?: NewShift;
+  onSave: (changes: Change[], words: string) => void;
   onClose: () => void;
 }) {
-  const { busy, problem, save } = useSave();
+  const { team } = now;
   const skillInput = useId();
-  const [removing, setRemoving] = useState(false);
+  const [problem, setProblem] = useState("");
   const [first] = places ?? [];
   const [days, setDays] = useState(first ? [first.day] : (slot?.days ?? [0]));
   const usual = team.hours.map(openSlot).find(({ day }) => day === days[0]);
-  const [skillId, setSkillId] = useState(first?.skillId ?? team.skills[0].id);
+  const own = team.staff.find(({ id }) => id === slot?.staffId)?.skillIds[0];
+  const [skillId, setSkillId] = useState(first?.skillId ?? own ?? team.skills[0].id);
   const [start, setStart] = useState(timeInput(first?.from ?? slot?.from ?? usual?.from ?? 540));
   const [end, setEnd] = useState(timeInput(first?.to ?? slot?.to ?? usual?.to ?? 1020));
   const [staffIds, setStaffIds] = useState(
-    () => new Set(places?.flatMap(({ staffId }) => staffId ?? [])),
+    () => new Set(places ? places.flatMap(({ staffId }) => staffId ?? []) : (slot?.staffId ?? [])),
   );
   const pickDay = (day: number, on: boolean) =>
     setDays(places ? [day] : on ? [...days, day] : days.filter((other) => other !== day));
+  const from = minutesOf(start);
+  // By the start time or before it means the next day.
+  const to = minutesOf(end) + (minutesOf(end) > from ? 0 : DAY);
+
+  /** The changes to save, or why they can't be. */
+  function finish(empty: number): Change[] | string {
+    if (!days.length) return "Choose at least one day.";
+    if (start === end) return "Enter different start and finish times.";
+    // Someone who has left the team can't be put on it again.
+    const chosen = team.staff.flatMap(({ id }) => (staffIds.has(id) ? id : []));
+    if (!chosen.length && !empty) return "Choose someone, or add an empty place.";
+    const changes = writeShift({ places, days, skillId, from, to, staffIds: chosen, empty });
+    return refusalOf(issuesWith(now, changes)) ?? changes;
+  }
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -82,26 +97,10 @@ export function ShiftSheet({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            const empty = Number(new FormData(event.currentTarget).get("empty"));
-            save(
-              () =>
-                saveShift({
-                  week,
-                  ids: places?.map(({ id }) => id),
-                  days,
-                  skillId,
-                  start,
-                  end,
-                  // Someone who has left the team can't be saved again.
-                  staffIds: team.staff.flatMap(({ id }) => (staffIds.has(id) ? id : [])),
-                  empty,
-                }),
-              () => {
-                const made = days.length;
-                toast.success(places ? "Shift saved" : made === 1 ? "Shift added" : `Added on ${made} days`);
-                onClose();
-              },
-            );
+            const changes = finish(Number(new FormData(event.currentTarget).get("empty")));
+            if (typeof changes === "string") return setProblem(changes);
+            onSave(changes, places ? "Shift saved." : days.length === 1 ? "Shift added." : `Added on ${days.length} days.`);
+            onClose();
           }}
         >
           <SheetHeader className="border-b">
@@ -159,11 +158,19 @@ export function ShiftSheet({
               />
             </div>
             <People
-              team={team}
-              week={week}
-              shifts={shifts}
-              days={days}
-              skillId={skillId}
+              now={now}
+              // How this shift would suit someone, if it was all they had on it.
+              check={(staffId) =>
+                start && end && start !== end
+                  ? issuesWith(now, [
+                      ...removeAll(places ?? []),
+                      ...days.map((day) => ({
+                        before: null,
+                        after: { id: `day ${day}`, skillId, staffId, day, from, to },
+                      })),
+                    ])
+                  : []
+              }
               chosen={staffIds}
               onChange={setStaffIds}
             />
@@ -180,11 +187,19 @@ export function ShiftSheet({
           </FieldGroup>
           <SheetFooter className="border-t">
             <Problem>{problem}</Problem>
-            <Button type="submit" size="lg" disabled={busy}>
-              {busy ? "Saving…" : places ? "Save changes" : "Add shifts"}
+            <Button type="submit" size="lg">
+              {places ? "Save changes" : "Add shifts"}
             </Button>
             {places ? (
-              <Button type="button" size="lg" variant="secondary" onClick={() => setRemoving(true)}>
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                onClick={() => {
+                  onSave(removeAll(places), "Shift removed.");
+                  onClose();
+                }}
+              >
                 Remove shift
               </Button>
             ) : (
@@ -194,54 +209,42 @@ export function ShiftSheet({
             )}
           </SheetFooter>
         </form>
-        {removing && places && (
-          <ConfirmDialog
-            title="Remove this shift?"
-            description="It comes off the rota for everyone on it."
-            confirm="Remove"
-            change={() => removeShift(places.map(({ id }) => id))}
-            onClose={(done) => {
-              setRemoving(false);
-              if (!done) return;
-              toast.success("Shift removed");
-              onClose();
-            }}
-          />
-        )}
       </SheetContent>
     </Sheet>
   );
 }
 
-/** Who to put on the shift. People with the skill come first, and nobody is ruled out. */
+/** Who to put on the shift. Whoever suits it best comes first, and nobody is ruled out. */
 function People({
-  team,
-  week,
-  shifts,
-  days,
-  skillId,
+  now: week,
+  check,
   chosen,
   onChange,
 }: {
-  team: RotaTeam;
-  week: string;
-  shifts: RotaShift[];
-  days: number[];
-  skillId: string;
-  chosen: Set<string>;
-  onChange: (chosen: Set<string>) => void;
+  now: Week;
+  check: (staffId: Id) => Issue[];
+  chosen: Set<Id>;
+  onChange: (chosen: Set<Id>) => void;
 }) {
+  const { team } = week;
   const [search, setSearch] = useState("");
   const wanted = search.trim().toLowerCase();
-  const able = ({ skillIds }: RotaPerson) => skillIds.includes(skillId);
+  const minutes = minutesByPerson(week);
   const shown = team.staff
     .filter(({ name }) => name.toLowerCase().includes(wanted))
-    .sort((a, b) => Number(able(b)) - Number(able(a)));
-  const dates = days.map((day) => addDays(week, day));
-  const isAway = ({ away }: RotaPerson) =>
-    away.some(({ start, end }) =>
-      dates.some((date) => dayAt(start, team.zone) <= date && date < dayAt(end, team.zone)),
-    );
+    .map((person) => {
+      const issues = check(person.id);
+      const over = issues.some(({ rule }) => rule === "MAX_HOURS");
+      return {
+        ...person,
+        rank: fitRank(issues),
+        notes: [
+          ...new Set(issues.map(({ rule, note }) => (rule === "MAX_HOURS" ? `${note} with this` : note))),
+          ...(over ? [] : [`${inHours(minutes.get(person.id) ?? 0)} of ${inHours(person.maxWeekMinutes)} hours`]),
+        ],
+      };
+    })
+    .sort((a, b) => b.rank - a.rank);
 
   return (
     <FieldSet>
@@ -272,11 +275,7 @@ function People({
             <Choice
               key={person.id}
               name={person.name}
-              notes={[
-                isAway(person) && "Away",
-                !able(person) && "Doesn’t have this skill",
-                `${asHours(plannedMinutes(shifts, person.id, week))} of ${asHours(person.maxWeekMinutes)} hours`,
-              ]}
+              notes={person.notes}
               checked={chosen.has(person.id)}
               onChange={(on) => {
                 const next = new Set(chosen);
@@ -301,7 +300,7 @@ function Choice({
   onChange,
 }: {
   name: string;
-  notes: (string | false)[];
+  notes: string[];
   checked: boolean;
   onChange: (on: boolean) => void;
 }) {
@@ -312,7 +311,7 @@ function Choice({
       <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline justify-between gap-x-3 py-2.5">
         <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
         <span id={`${id}-notes`} aria-hidden="true" className="text-sm text-muted-foreground">
-          {notes.filter(Boolean).join(", ")}
+          {notes.join(", ")}
         </span>
       </label>
     </li>

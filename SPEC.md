@@ -134,7 +134,9 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - A team can have several equal managers. They invite each other with a link that works once, for 7 days. A team always keeps at least one. Each person can run one team for now.
 - Managers see only their own team, and only managers see phone numbers and emails.
 - Managers can note that someone agreed to be contacted about cover. Phone numbers and emails can be saved either way.
-- **Weekly rota:** the manager types it in. A shift can be added to several days at once, and last week can be copied. Past weeks can be read but not changed.
+- **Weekly rota:** the manager drags names from a team list onto the week, or picks a name and then the shifts. Shifts can be drawn on an empty time, moved, stretched and copied. A shift can be added to several days at once, a day can be copied to others, and last week can be copied. Past weeks can be read but not changed.
+- **Nothing needs dragging.** Everything on the rota can also be done with clicks, taps or the keyboard.
+- **Changes to the rota save by themselves and can be undone.** Copying last week is the exception: it only works on an empty week, and can't be undone.
 - **Opening hours** are set for each day: open, open 24 hours or closed. Closing can be after midnight.
 - **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
 - **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.

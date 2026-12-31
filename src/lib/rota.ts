@@ -1,8 +1,8 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { addDays, weekdayOf } from "@/rota/time";
+import type { Change, Place } from "@/rota/edit";
+import { addDays, DAY, weekdayOf } from "@/rota/time";
 import type { Db } from "@/server/db";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
@@ -19,30 +19,41 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter times like 09:
 const date = z.iso.date({ error: "Choose a date.", abort: true });
 const week = date.refine((day) => weekdayOf(day) === 0, "Weeks start on a Monday.");
 
-/** Used by: saveShift, removeShift. */
-const shiftIds = z.array(id, gone).min(1, gone).max(MOST_SHIFTS, gone);
-
-/** Used by: saveShift. */
-const shiftDetails = z
+/** One place on a shift, before or after a change. Used by: changeShifts. */
+const place = z
   .object(
     {
-      week,
-      ids: shiftIds.optional(),
-      days: z.array(z.int().min(0).max(6), "Choose at least one day.").min(1, "Choose at least one day."),
-      skillId: z.uuid("Choose a skill."),
-      start: time,
-      end: time,
-      staffIds: z.array(id).max(200, "Add up to 200 people at a time."),
-      empty: z
-        .int("Enter empty places from 0 to 50.")
-        .min(0, "Enter empty places from 0 to 50.")
-        .max(50, "Enter empty places from 0 to 50."),
+      id,
+      skillId: id,
+      staffId: id.nullable(),
+      day: z.int(gone).min(0, gone).max(6, gone),
+      from: z.int(gone).min(0, gone).max(DAY - 1, gone),
+      to: z.int(gone),
     },
-    "Fill in the shift’s details.",
+    gone,
   )
-  .refine(({ start, end }) => start !== end, "Enter different start and finish times.")
-  .refine(({ staffIds, empty }) => staffIds.length + empty > 0, "Choose someone, or add an empty place.")
-  .refine(({ ids, days }) => !ids || days.length === 1, "Choose one day.");
+  .refine(({ from, to }) => to > from && to < from + DAY, "Enter different start and finish times.");
+
+/** Used by: changeShifts. */
+const shiftChanges = z.object(
+  {
+    week,
+    changes: z
+      .array(z.object({ before: place.nullable(), after: place.nullable() }, gone), gone)
+      .min(1, gone)
+      .max(MOST_SHIFTS, "That’s too many shifts to change at once.")
+      // Each one is about a single place, and no place is in two of them.
+      .refine((changes) => {
+        const ids = changes.map(({ before, after }) => (before ?? after)?.id);
+        return new Set(ids).size === ids.length && !ids.includes(undefined);
+      }, gone)
+      .refine(
+        (changes) => changes.every(({ before, after }) => !before || !after || before.id === after.id),
+        gone,
+      ),
+  },
+  gone,
+);
 
 /** Used by: saveOpeningHours. */
 const openingHours = z
@@ -78,7 +89,7 @@ async function openWeek(db: Db, teamId: string, monday: string) {
   return { weekId: saved.rows[0].id as string, timezone };
 }
 
-/** Names whoever would be in two places at once. The database refuses it too. Used by: saveShift. */
+/** Names whoever would be in two places at once. The database refuses it too. Used by: changeShifts. */
 async function refuseDoubleBooking(db: Db, teamId: string, staffIds: string[], timezone: string) {
   const { rows } = await db.query(
     `select p.display_name as name, to_char(lower(a.during) at time zone $3, 'FMDay') as day
@@ -93,7 +104,7 @@ async function refuseDoubleBooking(db: Db, teamId: string, staffIds: string[], t
     throw new Refusal(`${rows[0].name} is already working at that time on ${rows[0].day}.`);
 }
 
-/** Used by: saveShift, copyLastWeek. */
+/** Used by: changeShifts, copyLastWeek. */
 async function refuseTooMany(db: Db, weekId: string) {
   const { rows } = await db.query("select count(*)::int from shifts where rota_week_id = $1", [weekId]);
   if (rows[0].count > MOST_SHIFTS) throw new Refusal("A week can have up to 1,000 shifts.");
@@ -101,107 +112,81 @@ async function refuseTooMany(db: Db, weekId: string) {
 
 // ---------- Shifts ----------
 
-export type ShiftInput = {
-  week: string;
-  /** Every place on the shift being changed. Left out for a new one. */
-  ids?: string[];
-  /** Monday is 0. A new shift can be on several days. */
-  days: number[];
-  skillId: string;
-  /** Like "09:00". If the end isn't after the start, it's the next day. */
-  start: string;
-  end: string;
-  staffIds: string[];
-  /** Places to fill later. */
-  empty: number;
-};
-
-export async function saveShift(input: ShiftInput): Promise<SaveResult> {
+/**
+ * Makes any changes to one week, or none of them if something is wrong. Each one says what a
+ * place was like before, so nothing is saved over a change this page hasn't seen yet.
+ */
+export async function changeShifts(input: { week: string; changes: Change[] }): Promise<SaveResult> {
   return save(() => {
-    const shift = check(shiftDetails, input);
-    const staffIds = [...new Set(shift.staffIds)];
-    const ids = [...new Set(shift.ids)];
+    const { week: monday, changes } = check(shiftChanges, input);
+    const before = changes.flatMap(({ before }) => before ?? []);
+    const after = changes.flatMap(({ after }) => after ?? []);
+    const added = changes.flatMap(({ before, after }) => (!before && after) || []);
+    const kept = changes.flatMap(({ before, after }) => (before && after) || []);
+    const removed = changes.flatMap(({ before, after }) => (after ? [] : before!.id));
+    // Someone who has left can stay on a shift, but can't be put on another.
+    const joining = changes.flatMap(({ before, after }) =>
+      after?.staffId && after.staffId !== before?.staffId ? after.staffId : [],
+    );
+
     return changeTeam(async (db, teamId) => {
-      const { weekId, timezone } = await openWeek(db, teamId, shift.week);
+      const { weekId, timezone } = await openWeek(db, teamId, monday);
+      /** Runs a query that can use these places as a table. $1 is the team, and $2 is the week. */
+      const using = (places: Place[], query: string) =>
+        db.query(
+          `with place as (
+             select id, "skillId" as skill_id, "staffId" as staff_id, tstzrange(
+               ($4::date + make_interval(days => day, mins => "from")) at time zone $5,
+               ($4::date + make_interval(days => day, mins => "to")) at time zone $5) as during
+             from jsonb_to_recordset($3) as given (
+               id uuid, "skillId" uuid, "staffId" uuid, day int, "from" int, "to" int)
+           ) ${query}`,
+          [teamId, weekId, JSON.stringify(places), monday, timezone],
+        );
+
+      const same = await using(
+        before,
+        `select 1 from place
+         join shifts s on s.id = place.id and s.skill_id = place.skill_id and s.during = place.during
+         left join assignments a on a.shift_id = s.id
+         where s.team_id = $1 and s.rota_week_id = $2 and a.staff_id is not distinct from place.staff_id`,
+      );
+      if (same.rowCount !== before.length)
+        throw new Refusal("That shift was changed somewhere else, so nothing was saved. This is how it is now.");
+      const skillIds = [...new Set(after.map(({ skillId }) => skillId))];
+      const staffIds = [...new Set(joining)];
       const found = await db.query(
         `select (select count(*)::int from staff where team_id = $1 and active and id = any($2)) as staff,
-           (select count(*)::int from skills where team_id = $1 and id = $3) as skills`,
-        [teamId, staffIds, shift.skillId],
+           (select count(*)::int from skills where team_id = $1 and id = any($3)) as skills`,
+        [teamId, staffIds, skillIds],
       );
-      if (found.rows[0].staff !== staffIds.length || !found.rows[0].skills) throw new Refusal(gone);
+      if (found.rows[0].staff !== staffIds.length || found.rows[0].skills !== skillIds.length)
+        throw new Refusal(gone);
 
-      const { rows: old } = await db.query(
-        `select s.id, a.staff_id from shifts s left join assignments a on a.shift_id = s.id
-         where s.team_id = $1 and s.rota_week_id = $2 and s.id = any($3)`,
-        [teamId, weekId, ids],
-      );
-      if (old.length !== ids.length) throw new Refusal(gone);
-
-      // Whoever stays on the shift keeps the same place. Everyone else gets a spare or a new one.
-      const kept = new Map(old.map(({ id, staff_id }) => [staff_id, id]));
-      const spare = old
-        .filter(({ staff_id }) => !staffIds.includes(staff_id))
-        .map(({ id }) => id as string);
-      const places = [...new Set(shift.days)].flatMap((day) =>
-        [...staffIds, ...Array<null>(shift.empty).fill(null)].map((staffId) => ({
-          day,
-          staffId,
-          id: (staffId && kept.get(staffId)) ?? spare.shift() ?? randomUUID(),
-        })),
-      );
-      await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [teamId, ids]);
-      await db.query("delete from shifts where team_id = $1 and id = any($2)", [teamId, spare]);
-      await db.query(
-        `insert into shifts (id, team_id, rota_week_id, skill_id, during)
-         select place.id, $1, $2, $3, tstzrange(
-           ($4::date + place.day + $5::time) at time zone $7,
-           ($4::date + place.day + $6::time
-             + case when $6::time <= $5::time then interval '1 day' else interval '0' end) at time zone $7)
-         from unnest($8::uuid[], $9::int[]) as place (id, day)
-         on conflict (id) do update set skill_id = excluded.skill_id, during = excluded.during`,
-        [
-          teamId,
-          weekId,
-          shift.skillId,
-          shift.week,
-          shift.start,
-          shift.end,
-          timezone,
-          places.map(({ id }) => id),
-          places.map(({ day }) => day),
-        ],
-      );
-      await db.query(
-        `insert into assignments (shift_id, team_id, staff_id, during)
-         select s.id, s.team_id, place.staff_id, s.during
-         from unnest($2::uuid[], $3::uuid[]) as place (id, staff_id)
-         join shifts s on s.team_id = $1 and s.id = place.id
-         where place.staff_id is not null`,
-        [teamId, places.map(({ id }) => id), places.map(({ staffId }) => staffId)],
-      );
-      await refuseDoubleBooking(db, teamId, staffIds, timezone);
-      await refuseTooMany(db, weekId);
-    });
-  });
-}
-
-/** Takes a whole shift off the rota: every place on it. */
-export async function removeShift(ids: string[]): Promise<SaveResult> {
-  return save(() => {
-    const places = [...new Set(check(shiftIds, ids))];
-    return changeTeam(async (db, teamId) => {
-      const { rows } = await db.query(
-        `select distinct w.week_start::text as week from shifts s
-         join rota_weeks w on w.id = s.rota_week_id where s.team_id = $1 and s.id = any($2)`,
-        [teamId, places],
-      );
-      if (rows.length !== 1) throw new Refusal(gone);
-      await openWeek(db, teamId, rows[0].week);
-      const removed = await db.query("delete from shifts where team_id = $1 and id = any($2)", [
+      await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [
         teamId,
-        places,
+        before.map(({ id }) => id),
       ]);
-      if (removed.rowCount !== places.length) throw new Refusal(gone);
+      await db.query("delete from shifts where team_id = $1 and id = any($2)", [teamId, removed]);
+      await using(
+        kept,
+        `update shifts s set skill_id = place.skill_id, during = place.during from place
+         where s.team_id = $1 and s.rota_week_id = $2 and s.id = place.id`,
+      );
+      await using(
+        added,
+        `insert into shifts (id, team_id, rota_week_id, skill_id, during)
+         select id, $1, $2, skill_id, during from place`,
+      );
+      await using(
+        after,
+        `insert into assignments (shift_id, team_id, staff_id, during)
+         select s.id, s.team_id, place.staff_id, s.during from place
+         join shifts s on s.team_id = $1 and s.rota_week_id = $2 and s.id = place.id
+         where place.staff_id is not null`,
+      );
+      await refuseDoubleBooking(db, teamId, after.flatMap(({ staffId }) => staffId ?? []), timezone);
+      await refuseTooMany(db, weekId);
     });
   });
 }
