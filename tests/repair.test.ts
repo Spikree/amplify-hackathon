@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askedAbout, callList, chosenRepair, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
 import { solverInput, type Answer } from "@/repair/saved";
-import { changeWords, teamVoice } from "@/repair/team";
+import { aboutWords, changeWords, needWords, teamVoice } from "@/repair/team";
 import { duration, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
 import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
 import { plan } from "@/solver/plan";
@@ -85,11 +85,16 @@ describe("what the solver is asked", () => {
     { id: "mon", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(9, 17) },
     { id: "tue", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(33, 41) },
   ];
-  const ask = (staff: RotaPerson[], answers: Answer[] = [], covers = {}) =>
+  const ask = (staff: RotaPerson[], answers: Answer[] = [], covers = {}, wanted: Id[] = []) =>
     solverInput({
       team: team(...staff),
-      shifts,
-      repair: { out: [{ id: "a", staffId: "ana", range: range(0, 48) }], answers, covers },
+      shifts: [...shifts, { ...shifts[1], id: "empty", staffId: null, ...range(57, 65) }],
+      repair: {
+        out: [{ id: "a", staffId: "ana", range: range(0, 48) }],
+        wanted: wanted.map((shiftId) => ({ shiftId })),
+        answers,
+        covers,
+      },
       now: at(0),
     });
   const said = (staffId: Id, reply: Answer["reply"], shiftId = "mon"): Answer => ({ staffId, shiftId, reply });
@@ -120,6 +125,15 @@ describe("what the solver is asked", () => {
       [said("ben", "yes"), said("ben", "yes", "gone"), said("ana", "yes", "tue")],
     );
     expect(lockedChanges).toEqual([change("mon", "ben")]);
+  });
+
+  it("only finds someone for an empty shift if a manager wants that", () => {
+    const people = [person("ana"), person("ben")];
+    const yes = [said("ben", "yes", "empty")];
+    expect(ask(people, yes).lockedChanges).toEqual([]);
+    const wanting = ask(people, yes, {}, ["empty"]);
+    expect(wanting.lockedChanges).toEqual([change("empty", "ben", null)]);
+    expect(openings(wanting).shiftIds).toEqual(["mon", "tue", "empty"]);
   });
 
   it("is fair to whoever has covered most lately", () => {
@@ -179,6 +193,31 @@ describe("words", () => {
       ["also tue"],
     ]);
     expect(changeWords(real, [change("deleted", "ben", null)])).toBe("ben works a shift that has gone.");
+  });
+
+  it("says who is out, and which empty shifts need someone", () => {
+    const ana = { id: "a", staffId: "ana", range: range(9, 17) };
+    const empty = (shiftId: Id, start: number) => ({ shiftId, skillId: "till", range: range(start, start + 8) });
+    const words = (out: (typeof ana)[], ...wanted: ReturnType<typeof empty>[]) =>
+      needWords({ out, wanted }, (id) => id, [{ id: "till", name: "Till" }], "Europe/London");
+    expect(words([ana])).toBe("ana can’t come in on Monday 4 January, 9am to 5pm.");
+    expect(words([], empty("x", 33))).toBe("Till needs someone on Tuesday 5 January, 9am to 5pm.");
+    expect(words([], empty("x", 33), empty("y", 33))).toBe("Till needs 2 people on Tuesday 5 January, 9am to 5pm.");
+    expect(words([ana], empty("x", 33), empty("y", 57))).toBe(
+      "ana can’t come in on Monday 4 January, 9am to 5pm. 2 empty shifts need someone.",
+    );
+  });
+
+  it("remembers what a past repair was about", () => {
+    const past = (out: { staffId: Id }[], ...shiftIds: Id[]) => ({
+      ...{ id: "r", openedAt: 0, coveredAt: null, closedAt: 1 },
+      out: out.map((absence) => ({ ...absence, range: range(9, 17) })),
+      steps: shiftIds.length ? [{ kind: "wanted" as const, at: 0, staffId: null, shiftIds }] : [],
+    });
+    const nameOf = (id: Id | null) => String(id);
+    expect(aboutWords(past([{ staffId: "ana" }, { staffId: "ana" }]), nameOf)).toBe("ana");
+    expect(aboutWords(past([], "x"), nameOf)).toBe("1 empty shift");
+    expect(aboutWords(past([{ staffId: "ana" }], "x", "y"), nameOf)).toBe("ana and 2 empty shifts");
   });
 
   it("says why someone was picked, and why nobody can", () => {

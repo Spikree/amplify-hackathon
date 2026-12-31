@@ -11,6 +11,7 @@ type SavedIncident = {
   covered_at: string | null;
   closed_at: string;
   absences: SavedAbsence[];
+  wanted_shifts: { shifts: { id: string; skill_id: string; during: string } }[];
   responses: { staff_id: string; shift_id: string; response: Reply }[];
 };
 type SavedEvent = {
@@ -32,10 +33,11 @@ const asAbsence = ({ id, staff_id, during }: SavedAbsence) => ({
   range: parseRange(during),
 });
 
-/** Who is out and what everyone has said, or null if nobody is looking for cover. */
+/** What needs cover and what everyone has said, or null if nobody is looking for any. */
 export async function getOpenRepair(): Promise<OpenRepair | null> {
   const [open] = await readIncidents({
-    select: "id,opened_at,absences(id,staff_id,during),responses(staff_id,shift_id,response)",
+    select:
+      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during)),responses(staff_id,shift_id,response)",
     closed_at: "is.null",
     "absences.cancelled_at": "is.null",
     "absences.order": "during,id",
@@ -49,6 +51,9 @@ export async function getOpenRepair(): Promise<OpenRepair | null> {
     id: open.id,
     openedAt: Date.parse(open.opened_at),
     out: open.absences.map(asAbsence),
+    wanted: open.wanted_shifts
+      .map(({ shifts: { id, skill_id, during } }) => ({ shiftId: id, skillId: skill_id, range: parseRange(during) }))
+      .sort((a, b) => a.range.start - b.range.start || (a.shiftId < b.shiftId ? -1 : 1)),
     answers: open.responses.map(({ staff_id, shift_id, response }) => ({
       staffId: staff_id,
       shiftId: shift_id,
@@ -125,12 +130,22 @@ export const forgetCoverFor = (db: Db, teamId: string, incidentId: string, staff
     [teamId, incidentId, staffId],
   );
 
-/** Stops looking for cover once there's nobody left to cover for. */
-export const closeIfNobodyIsOut = (db: Db, teamId: string) =>
+/** Stops looking for cover once nobody is out and no empty shift needs anyone. */
+export const closeIfDone = (db: Db, teamId: string) =>
   db.query(
-    `update incidents i set closed_at = now()
-     where team_id = $1 and closed_at is null and not exists (
-       select 1 from absences a where a.incident_id = i.id and a.cancelled_at is null
+    // Someone might have been put on an empty shift by hand.
+    `with filled as (
+       delete from wanted_shifts w using incidents i, assignments a
+       where i.team_id = $1 and i.closed_at is null and w.incident_id = i.id and a.shift_id = w.shift_id
+       returning w.shift_id
+     )
+     update incidents i
+     set closed_at = now(), covered_at = case when exists (select 1 from filled) then now() end
+     where i.team_id = $1 and i.closed_at is null and not exists (
+       select 1 from absences o where o.incident_id = i.id and o.cancelled_at is null
+     ) and not exists (
+       select 1 from wanted_shifts w
+       where w.incident_id = i.id and w.shift_id not in (select shift_id from filled)
      )`,
     [teamId],
   );
@@ -155,5 +170,5 @@ export async function leaveRepairs(db: Db, teamId: string, staffId: string) {
   await forgetCoverFor(db, teamId, incidentId, staffId);
   if (cancelled.rows.some(({ incident_id }) => incident_id === incidentId))
     await record(db, teamId, incidentId, [{ kind: "left_team", staffId }]);
-  await closeIfNobodyIsOut(db, teamId);
+  await closeIfDone(db, teamId);
 }

@@ -400,3 +400,18 @@ We used the `aws-amplify` skill for the database: each team has one repair at a 
 - Three browser tests failed, but only when all of them ran together, with "browser has been closed". The Mac's own log had the answer: macOS closes a hidden Chrome after 30 seconds if Chrome isn't allowed to run in the background, and the tests had just become longer than that. The app was fine. We now run them in three shorter parts, as described in `docs/deploying.md`.
 
 **Cost:** $0.
+
+## 2026-12-31: Finding someone for empty shifts
+
+**What we did:** a place on the rota that was never filled now has a "Find cover" button. It works just like when someone is out: who to call, why them, and the rota changes once they have said yes. "Stop looking" leaves it empty. We used the `aws-amplify` skill to add a table, `wanted_shifts`, that remembers which empty shifts need someone. Nothing was deployed and no packages were added.
+
+**Decision:** this wasn't in the spec, so it's something to try. The table and the feature are separate commits. To take the feature out, revert its commit and leave the table: a database change that has been used can't be removed from the folder, and an unused table does no harm.
+
+**How we checked it:** all 133 logic, 80 backend and 57 browser tests pass. New ones compare the solver with one that tries everything, on 250 random rotas with empty shifts. Others fill the shift by hand halfway through, remove it, and try it from another team.
+
+**What went wrong and how we fixed it:**
+
+- After filling one empty shift, the page said every shift was covered, even when others were still empty. It now only talks about what was asked for.
+- Pressing "Find cover" on a shift further down left the answer out of sight at the top of the page. The page now goes there.
+
+**Cost:** $0.

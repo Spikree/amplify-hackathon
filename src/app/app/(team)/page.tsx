@@ -13,7 +13,7 @@ import { asHours, people } from "@/components/team/words";
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { weeksOf } from "@/repair/saved";
-import { namesOf, outWords } from "@/repair/team";
+import { namesOf, needWords } from "@/repair/team";
 import { getOpenRepair, getPastRepairs } from "@/server/repairs";
 import { requireTeam, type Team } from "@/server/team";
 
@@ -61,7 +61,7 @@ async function Overview() {
       </PageHeader>
       {open && (
         <OutNotice
-          title={outWords(open.out, nameOf, timezone)}
+          title={needWords(open, nameOf, skills, timezone)}
           button={
             <Button asChild size="sm">
               <Link href={linkTo(weeksOf(open, timezone)[0])}>Find cover</Link>

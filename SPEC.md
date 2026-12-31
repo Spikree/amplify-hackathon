@@ -149,6 +149,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Every step is saved as it happens,** so the page can be closed, or another manager can carry on. A team has one repair at a time, and anyone else who is out joins it.
 - **People who haven't said it's OK to ask** are only suggested when nobody else can cover, and the call list says so.
 - **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
+- **Empty shifts:** "Find cover" on a place that was never filled works the same way, in the same repair as anyone who is out. "Stop looking" leaves it empty.
 - **If someone can come in after all,** they leave the repair, and it's called off if nobody else is out.
 - **Once the rota has changed,** it can only be changed back by hand, because people have been told.
 - **History:** the Overview shows the last 20 times cover was needed, what happened, and how long it took. It never says why someone was off.

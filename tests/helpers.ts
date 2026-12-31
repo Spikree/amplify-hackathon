@@ -32,6 +32,7 @@ export const input = (over: Partial<SolveInput>): SolveInput => ({
   shifts: [],
   assignments: [],
   absences: [],
+  wantedShiftIds: [],
   excludedStaffIds: [],
   lastResortIds: [],
   lockedChanges: [],

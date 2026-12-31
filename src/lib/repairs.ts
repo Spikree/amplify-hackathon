@@ -5,13 +5,13 @@ import { solverInput, type Answer, type Reply } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { RotaPerson, RotaShift } from "@/rota/week";
 import type { Db } from "@/server/db";
-import { closeIfNobodyIsOut, forgetCoverFor, record } from "@/server/repairs";
+import { closeIfDone, forgetCoverFor, record } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 import { findFault, type Fault } from "@/solver/check";
 import type { Id } from "@/solver/types";
 
-/** Everything a manager can do while someone is out. */
+/** Everything a manager can do to find cover. */
 
 // ---------- Helpers: only used in this file ----------
 
@@ -55,6 +55,7 @@ const repairDetails = z.object(
   gone,
 );
 
+const started = "That shift has already started. You can still change it by hand.";
 const changed = "The rota or team has changed since this was worked out, so nothing was saved.";
 const faults: Record<Fault, string> = {
   OUT_OF_DATE: changed,
@@ -62,7 +63,25 @@ const faults: Record<Fault, string> = {
   NOT_AGREED: "Not everyone has said yes to this yet, so nothing was saved.",
 };
 
-/** Stops the change if this was finished, perhaps by another manager. Used by: everything except markOut and cancelOut. */
+/** The repair under way, or a new one. A team has one at a time. Used by: markOut, wantCover. */
+async function openIncident(db: Db, teamId: string): Promise<string> {
+  const { rows } = await db.query(
+    `with old as (
+       select id from incidents where team_id = $1 and closed_at is null
+     ), new as (
+       insert into incidents (team_id) select $1::uuid where not exists (select 1 from old)
+       returning id
+     )
+     select id from old union all select id from new`,
+    [teamId],
+  );
+  return rows[0].id;
+}
+
+/**
+ * Stops the change if this was finished, perhaps by another manager.
+ * Used by: saveAnswer, takeBack, startAgain, applyRepair.
+ */
 async function mustBeOpen(db: Db, teamId: string, incidentId: string) {
   const { rowCount } = await db.query(
     "select 1 from incidents where team_id = $1 and id = $2 and closed_at is null",
@@ -81,6 +100,10 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
   const { rows: absences } = await db.query(
     `select id, staff_id as "staffId", during::text from absences
      where team_id = $1 and incident_id = $2 and cancelled_at is null`,
+    about,
+  );
+  const { rows: wanted } = await db.query(
+    'select shift_id as "shiftId" from wanted_shifts where team_id = $1 and incident_id = $2',
     about,
   );
   const { rows: answers } = await db.query(
@@ -108,7 +131,7 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
      join rota_weeks w on w.id = s.rota_week_id
      left join assignments a on a.shift_id = s.id
      where s.team_id = $1 and (s.id = any($2) or a.staff_id = any($3))`,
-    [teamId, shiftIds, people],
+    [teamId, [...shiftIds, ...wanted.map(({ shiftId }) => shiftId)], people],
   );
   return solverInput({
     team: {
@@ -122,6 +145,7 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
     shifts: shifts.map(({ during, ...shift }): RotaShift => ({ ...shift, ...parseRange(during) })),
     repair: {
       out: absences.map(({ during, ...absence }) => ({ ...absence, range: parseRange(during) })),
+      wanted: wanted as { shiftId: Id }[],
       answers: answers as Answer[],
       covers: {},
     },
@@ -178,20 +202,9 @@ export async function markOut(input: OutInput): Promise<SaveResult> {
         [teamId, staffId, shiftId, timezone, length],
       );
       if (!rows[0]) throw new Refusal("They aren’t on that shift any more, so nothing was saved.");
-      if (rows[0].started)
-        throw new Refusal("That shift has already started. You can still change it by hand.");
+      if (rows[0].started) throw new Refusal(started);
 
-      const { rows: open } = await db.query(
-        `with old as (
-           select id from incidents where team_id = $1 and closed_at is null
-         ), new as (
-           insert into incidents (team_id) select $1::uuid where not exists (select 1 from old)
-           returning id
-         )
-         select id from old union all select id from new`,
-        [teamId],
-      );
-      const incidentId: string = open[0].id;
+      const incidentId = await openIncident(db, teamId);
       const { rowCount } = await db.query(
         `insert into absences (team_id, incident_id, staff_id, during)
          select $1::uuid, $2::uuid, $3::uuid, $4::tstzrange
@@ -231,7 +244,61 @@ export async function cancelOut(absenceIds: string[]): Promise<SaveResult> {
         await forgetCoverFor(db, teamId, incidentId, staffId);
         await record(db, teamId, incidentId, [{ kind: "back", staffId }]);
       }
-      await closeIfNobodyIsOut(db, teamId);
+      await closeIfDone(db, teamId);
+    });
+  });
+}
+
+// ---------- Empty shifts ----------
+
+/** Finds someone for empty shifts, in the same repair as anyone who is out. */
+export async function wantCover(shiftIds: string[]): Promise<SaveResult> {
+  return save(() => {
+    const wanted = check(someIds, shiftIds);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      const { rows: shifts } = await db.query(
+        `select lower(s.during) <= now() as started, a.shift_id is not null as filled
+         from shifts s left join assignments a on a.shift_id = s.id
+         where s.team_id = $1 and s.id = any($2)`,
+        [teamId, wanted],
+      );
+      if (shifts.length !== wanted.length) throw new Refusal(gone);
+      if (shifts.some(({ filled }) => filled))
+        throw new Refusal("Someone is on that shift now, so nothing was saved.");
+      if (shifts.some((shift) => shift.started)) throw new Refusal(started);
+      const incidentId = await openIncident(db, teamId);
+      const { rows: added } = await db.query(
+        `insert into wanted_shifts (team_id, incident_id, shift_id)
+         select $1, $2, unnest($3::uuid[]) on conflict do nothing returning shift_id as "shiftId"`,
+        [teamId, incidentId, wanted],
+      );
+      await record(db, teamId, incidentId, added.map(({ shiftId }) => ({ kind: "wanted", shiftId })));
+    });
+  });
+}
+
+/** Leaves empty shifts as they are. Whoever said yes to one isn't needed for it any more. */
+export async function stopLooking(shiftIds: string[]): Promise<SaveResult> {
+  return save(() => {
+    const unwanted = check(someIds, shiftIds);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      const { rows } = await db.query(
+        `delete from wanted_shifts w using incidents i
+         where i.team_id = $1 and i.closed_at is null and w.incident_id = i.id and w.shift_id = any($2)
+         returning w.incident_id as "incidentId"`,
+        [teamId, unwanted],
+      );
+      if (rows.length !== unwanted.length) throw new Refusal(gone);
+      const [{ incidentId }] = rows;
+      await db.query(
+        `delete from responses
+         where team_id = $1 and incident_id = $2 and response = 'yes' and shift_id = any($3)`,
+        [teamId, incidentId, unwanted],
+      );
+      await record(db, teamId, incidentId, unwanted.map((shiftId) => ({ kind: "not_wanted", shiftId })));
+      await closeIfDone(db, teamId);
     });
   });
 }
@@ -269,8 +336,7 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
       );
       if (shifts.length !== shiftIds.length) throw new Refusal(gone);
       if (reply === "yes") {
-        if (shifts.some(({ started }) => started))
-          throw new Refusal("That shift has already started. You can still change it by hand.");
+        if (shifts.some((shift) => shift.started)) throw new Refusal(started);
         const { rows: taken } = await db.query(
           `select p.display_name as name from responses r
            join staff p on p.id = r.staff_id
@@ -388,12 +454,17 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
       const fault = findFault(now, steps, uncovered);
       if (fault) throw new Refusal(faults[fault]);
 
-      // Any other shift they were out for is over, and nobody worked it.
+      // Any other shift that needed someone is over, and nobody worked it.
       const { rows: missed } = await db.query(
-        `delete from assignments a using absences o
-         where a.team_id = $1 and o.team_id = $1 and o.incident_id = $2 and o.cancelled_at is null
-           and a.staff_id = o.staff_id and a.during && o.during and a.shift_id <> all($3)
-         returning a.shift_id as "shiftId"`,
+        `with emptied as (
+           delete from assignments a using absences o
+           where a.team_id = $1 and o.team_id = $1 and o.incident_id = $2 and o.cancelled_at is null
+             and a.staff_id = o.staff_id and a.during && o.during and a.shift_id <> all($3)
+           returning a.shift_id
+         )
+         select shift_id as "shiftId" from emptied
+         union select shift_id from wanted_shifts
+         where team_id = $1 and incident_id = $2 and shift_id <> all($3)`,
         [teamId, incidentId, moved],
       );
       const empty = [...uncovered, ...missed.map(({ shiftId }) => shiftId as string)];

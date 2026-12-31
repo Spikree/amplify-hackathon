@@ -92,6 +92,13 @@ describe("absences", () => {
     const lockedChanges = [{ shiftId: "past", from: "a", to: "b" }];
     expect(openings(input({ ...base, now: at(4), absences, lockedChanges })).shiftIds).toEqual(["past", "mon"]);
   });
+  it("opens an empty shift that's wanted, until it's over or someone is on it", () => {
+    const wantedShiftIds = ["past", "mon", "night"];
+    const assignments = [{ shiftId: "night", staffId: "a" }];
+    const opened = openings(input({ ...base, now: at(4), assignments, wantedShiftIds }));
+    expect(opened).toEqual({ shiftIds: ["mon"], staffIds: [] });
+    expect(openings(input({ ...base, assignments })).shiftIds).toEqual([]);
+  });
   it("opens an overnight shift that runs into the absence", () => {
     expect(openings(input({ ...base, absences: [{ staffId: "a", range: range(48, 72) }] })).shiftIds).toEqual(["night"]);
   });

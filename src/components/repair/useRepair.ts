@@ -144,7 +144,7 @@ export function useRepair({
         gaps
           ? `Rota changed, with ${count(gaps, "shift")} still open.`
           : chosen.changes.length
-            ? "Rota changed. Every shift is covered."
+            ? "Rota changed. That’s all covered."
             : "All sorted.",
       );
     });

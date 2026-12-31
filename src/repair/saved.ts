@@ -6,6 +6,8 @@ import type { Id, Range, SolveInput } from "@/solver/types";
 
 export type Reply = "yes" | "no" | "no_answer";
 export type Absence = { id: Id; staffId: Id; range: Range };
+/** A shift that was empty already, and needs someone. */
+export type Wanted = { shiftId: Id; skillId: Id; range: Range };
 export type Answer = { staffId: Id; shiftId: Id; reply: Reply };
 
 /** Everything that goes in the permanent log. */
@@ -14,6 +16,8 @@ export type StepKind =
   | "back"
   /** They were removed from the team. */
   | "left_team"
+  | "wanted"
+  | "not_wanted"
   | Reply
   | "answer_cleared"
   | "started_again"
@@ -38,6 +42,8 @@ export type OpenRepair = {
   id: Id;
   openedAt: number;
   out: Absence[];
+  /** Soonest first. There's always this, or someone who is out. */
+  wanted: Wanted[];
   /** In the order they were given. */
   answers: Answer[];
   /** How many shifts each person has covered in the last 28 days. */
@@ -48,8 +54,8 @@ export type OpenRepair = {
  * The weeks with shifts to cover, first to last. Someone is out for one shift, a day, or the rest
  * of a week, so each absence belongs to the week it starts in.
  */
-export const weeksOf = ({ out }: Pick<OpenRepair, "out">, zone: string) =>
-  [...new Set(out.map(({ range }) => mondayOf(dayAt(range.start, zone))))].sort();
+export const weeksOf = ({ out, wanted }: Pick<OpenRepair, "out" | "wanted">, zone: string) =>
+  [...new Set([...out, ...wanted].map(({ range }) => mondayOf(dayAt(range.start, zone))))].sort();
 
 /** The answers once someone has said something new. What they said about other shifts still stands. */
 export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply: Reply): Answer[] => [
@@ -61,13 +67,13 @@ export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply
 export function solverInput({
   team,
   shifts,
-  repair: { out, answers, covers },
+  repair: { out, wanted, answers, covers },
   now,
 }: {
   team: RotaTeam;
   /** Every week with a shift to cover, and the weeks on either side. */
   shifts: RotaShift[];
-  repair: Pick<OpenRepair, "out" | "answers" | "covers">;
+  repair: Pick<OpenRepair, "out" | "answers" | "covers"> & { wanted: Pick<Wanted, "shiftId">[] };
   now: number;
 }): SolveInput {
   const owner = new Map(shifts.map(({ id, staffId }) => [id, staffId]));
@@ -82,14 +88,16 @@ export function solverInput({
     shifts: shifts.map(asShift),
     assignments: shifts.flatMap(({ id, staffId }) => (staffId ? { shiftId: id, staffId } : [])),
     absences: out.map(({ staffId, range }) => ({ staffId, range })),
+    wantedShiftIds: wanted.map(({ shiftId }) => shiftId),
     excludedStaffIds: answers.flatMap(({ staffId, reply }) => (reply === "no" ? staffId : [])),
     lastResortIds: team.staff.flatMap(({ id, canAsk }) =>
       canAsk && latest.get(id) !== "no_answer" ? [] : id,
     ),
     lockedChanges: answers.flatMap(({ staffId, shiftId, reply }) => {
       const from = owner.get(shiftId);
-      // Nothing to change if the shift has gone, is empty anyway, or is already theirs.
-      return reply !== "yes" || !from || from === staffId ? [] : { shiftId, from, to: staffId };
+      // Nothing to change if the shift has gone, is already theirs, or can stay empty.
+      const needed = from ? from !== staffId : wanted.some((shift) => shift.shiftId === shiftId);
+      return reply === "yes" && from !== undefined && needed ? { shiftId, from, to: staffId } : [];
     }),
     maxChainLength: 3,
     timeLimitMs: 10_000,

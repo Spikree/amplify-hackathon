@@ -180,6 +180,7 @@ export const settingsOf = ({ minRestMinutes }: RotaTeam): SolveInput => ({
   shifts: [],
   assignments: [],
   absences: [],
+  wantedShiftIds: [],
   excludedStaffIds: [],
   lastResortIds: [],
   lockedChanges: [],
@@ -193,8 +194,8 @@ export const hourCount = (minutes: number) => {
 };
 /** "9 hours’", to go before "rest". */
 export const restWords = (minutes: number) => `${hourCount(minutes)}’`.replace(/r’$/, "r’s");
-export const skillName = (team: RotaTeam, id: Id) =>
-  team.skills.find((skill) => skill.id === id)?.name ?? "A skill";
+export const skillName = ({ skills }: Pick<RotaTeam, "skills">, id: Id) =>
+  skills.find((skill) => skill.id === id)?.name ?? "A skill";
 
 export const list = (items: string[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

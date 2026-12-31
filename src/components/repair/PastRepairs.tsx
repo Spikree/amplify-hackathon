@@ -2,9 +2,8 @@ import { ChevronDown } from "lucide-react";
 import { ShowMore } from "@/components/team/ShowMore";
 import { Tray } from "@/components/Tray";
 import type { PastRepair } from "@/repair/saved";
-import { resultWords, stepWords } from "@/repair/team";
+import { aboutWords, resultWords, stepWords } from "@/repair/team";
 import { clock, dayAt, dayNames, minutesInto, rangeWords, weekdayOf } from "@/rota/time";
-import { list } from "@/rota/week";
 import type { Id } from "@/solver/types";
 
 /** "Mon 10:32am" */
@@ -13,7 +12,7 @@ function timeWords(at: number, zone: string) {
   return `${dayNames[weekdayOf(day)].slice(0, 3)} ${clock(minutesInto(day, at, zone))}`;
 }
 
-/** Every time someone was out lately: how it ended, and what happened on the way. */
+/** Every time cover was needed lately: how it ended, and what happened on the way. */
 export function PastRepairs({
   past,
   nameOf,
@@ -23,7 +22,7 @@ export function PastRepairs({
   nameOf: (staffId: Id | null) => string;
   zone: string;
 }) {
-  const title = "When someone was out";
+  const title = "When you needed cover";
   return (
     <Tray title={title}>
       <ul className="py-1.5">
@@ -34,7 +33,7 @@ export function PastRepairs({
                 <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-3 leading-snug -outline-offset-3 transition-colors hover:bg-accent [&::-webkit-details-marker]:hidden">
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold wrap-anywhere">
-                      {list([...new Set(repair.out.map(({ staffId }) => nameOf(staffId)))])}
+                      {aboutWords(repair, nameOf)}
                     </span>
                     <span className="block text-sm text-muted-foreground">
                       {[...new Set(repair.out.map(({ range }) => rangeWords(range, zone)))].join("; ")}

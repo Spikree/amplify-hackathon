@@ -61,22 +61,24 @@ export const weekMinutes = (shifts: Shift[], weekKey: string) =>
   shifts.reduce((sum, shift) => sum + (shift.weekKey === weekKey ? minutes(shift) : 0), 0);
 
 /**
- * Shifts left empty by the absences, and whose they were. Finished shifts are history, unless
- * someone agreed to work them.
+ * Shifts that need someone: any left empty by the absences, and whose they were, with any empty
+ * ones that are wanted too. Finished shifts are history, unless someone agreed to work them.
  */
 export function openings(input: SolveInput) {
-  const { shifts, assignments, absences, now } = input;
+  const { shifts, assignments, absences, wantedShiftIds, now } = input;
   const byId = new Map(shifts.map((shift) => [shift.id, shift]));
+  const isOver = (shift: Shift) => shift.end <= now && agreedTo(input, shift.id).length === 0;
   const opened = assignments.filter(({ shiftId, staffId }) => {
     const shift = byId.get(shiftId);
-    return (
-      shift &&
-      (shift.end > now || agreedTo(input, shiftId).length > 0) &&
-      absences.some((a) => a.staffId === staffId && overlaps(a.range, shift))
-    );
+    return shift && !isOver(shift) && absences.some((a) => a.staffId === staffId && overlaps(a.range, shift));
+  });
+  const taken = new Set(assignments.map(({ shiftId }) => shiftId));
+  const empty = wantedShiftIds.filter((id) => {
+    const shift = byId.get(id);
+    return shift && !isOver(shift) && !taken.has(id);
   });
   return {
-    shiftIds: opened.map(({ shiftId }) => shiftId),
+    shiftIds: [...opened.map(({ shiftId }) => shiftId), ...empty],
     staffIds: [...new Set(opened.map(({ staffId }) => staffId))] as Id[],
   };
 }

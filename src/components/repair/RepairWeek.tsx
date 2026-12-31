@@ -2,14 +2,15 @@ import { useMemo, useState, type ReactNode } from "react";
 import { WeekChart, type Swap } from "@/components/rota/WeekChart";
 import { ConfirmDialog } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
-import { cancelOut } from "@/lib/repairs";
+import { cancelOut, stopLooking } from "@/lib/repairs";
 import { chosenRepair } from "@/repair/calls";
 import type { OpenRepair } from "@/repair/saved";
-import { answersSoFar, changeWords, outWords, replyWords, teamVoice } from "@/repair/team";
-import { fixWords, inOrder, together } from "@/repair/words";
+import { answersSoFar, changeWords, needWords, replyWords, teamVoice } from "@/repair/team";
+import { count, fixWords, inOrder, together, type Voice } from "@/repair/words";
 import { rangeWords } from "@/rota/time";
 import { groupBy, list, placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
-import type { Id } from "@/solver/types";
+import type { SaveResult } from "@/server/save";
+import type { Change, Id } from "@/solver/types";
 import { RepairPanel } from "./RepairPanel";
 import { Steps } from "./Steps";
 import { useRedFirst } from "./useRedFirst";
@@ -20,11 +21,11 @@ export type Open = {
   repair: OpenRepair;
   /** Which version of each week this is. */
   versions: Record<string, number>;
-  /** Only sent while someone is out, because that's when they're needed. */
+  /** Only sent while someone is finding cover, because that's when they're needed. */
   contacts: Record<Id, { phone: string | null; email: string | null }>;
 };
 
-/** The week while someone is out: what went wrong, what would fix it, and who to call. */
+/** The week while it needs cover: what went wrong, what would fix it, and who to call. */
 export function RepairWeek({
   team,
   week,
@@ -57,7 +58,7 @@ export function RepairWeek({
     versions,
     now,
   });
-  const redIsOver = useRedFirst(repair.out.length);
+  const redIsOver = useRedFirst(repair.out.length + repair.wanted.length);
   const fix = redIsOver ? chosenRepair(arranging) : undefined;
 
   const own = placed.filter((shift) => shift.week === week);
@@ -69,10 +70,11 @@ export function RepairWeek({
     ({ shiftId }) => shiftId,
     ({ from, to }) => `${from} ${to}`,
   );
-  const swaps = new Map<Id, Swap>(opened.map((id) => [id, { was: nameOf(byId.get(id)!.staffId!) }]));
+  const nameIfAny = (staffId: Id | null) => (staffId ? nameOf(staffId) : undefined);
+  const swaps = new Map<Id, Swap>(opened.map((id) => [id, { was: nameIfAny(byId.get(id)!.staffId) }]));
   steps.forEach((same, i) =>
     same.forEach(({ shiftId, from, to }) =>
-      swaps.set(shiftId, { was: from ? nameOf(from) : undefined, now: nameOf(to), step: i + 1 }),
+      swaps.set(shiftId, { was: nameIfAny(from), now: nameOf(to), step: i + 1 }),
     ),
   );
   const answered = answersSoFar(answers);
@@ -82,7 +84,7 @@ export function RepairWeek({
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-6">
         <div className="px-1 pb-2">
           <h2 className="text-heading wrap-anywhere">
-            {outWords(repair.out, nameOf, team.zone)}
+            {needWords(repair, nameOf, team.skills, team.zone)}
             {fix &&
               (fix.changes.length === 0
                 ? fix.uncoveredShiftIds.length > 0 && " Nobody can cover."
@@ -148,7 +150,7 @@ export function RepairWeek({
               </ul>
             </details>
           )}
-          <WhoIsOut team={team} repair={repair} promised={arranging.agreed} nameOf={nameOf} />
+          <Needs zone={team.zone} repair={repair} promised={arranging.agreed} voice={voice} />
         </section>
 
         <WeekChart
@@ -166,65 +168,112 @@ export function RepairWeek({
   );
 }
 
-/** Everyone who is out, and a way back for whoever can come in after all. */
-function WhoIsOut({
-  team,
+/** One reason cover is needed, and what to say if it isn't any more. */
+type Need = {
+  name: string;
+  notes: string[];
+  button: string;
+  /** The button's full name, for screen readers. */
+  label: string;
+  title: string;
+  description: string;
+  /** Whether someone was only needed because of this. */
+  isFor: (change: Change) => boolean;
+  stop: () => Promise<SaveResult>;
+};
+
+/** Everyone who is out, and any empty shifts that need someone, each with a way to stop looking. */
+function Needs({
+  zone,
   repair,
   promised,
-  nameOf,
+  voice: { nameOf, shiftName },
 }: {
-  team: RotaTeam;
+  zone: string;
   repair: OpenRepair;
-  promised: { from: Id | null; to: Id }[];
-  nameOf: (id: Id) => string;
+  promised: Change[];
+  voice: Voice;
 }) {
-  const [back, setBack] = useState<Id>();
-  const people = groupBy(repair.out, ({ staffId }) => staffId);
-  // Once nobody is out, none of the cover is needed.
-  const letDown = [
-    ...new Set(promised.flatMap(({ from, to }) => (people.length === 1 || from === back ? nameOf(to) : []))),
-  ];
+  const [stopping, setStopping] = useState<Need>();
+  const people = groupBy(repair.out, ({ staffId }) => staffId).map((absences): Need => {
+    const [{ staffId }] = absences;
+    const name = nameOf(staffId);
+    return {
+      name,
+      notes: absences.map(({ range }) => rangeWords(range, zone)),
+      button: "Can come in",
+      label: `${name} can come in after all`,
+      title: `${name} can come in after all?`,
+      description: "They keep their shifts, and we’ll stop looking for cover.",
+      isFor: ({ from }) => from === staffId,
+      stop: () => cancelOut(absences.map(({ id }) => id)),
+    };
+  });
+  const empty = groupBy(repair.wanted, ({ shiftId }) => shiftName(shiftId)).map((places): Need => {
+    const ids = places.map(({ shiftId }) => shiftId);
+    const name = shiftName(ids[0]);
+    return {
+      name,
+      notes: ids.length > 1 ? [count(ids.length, "place")] : [],
+      button: "Stop looking",
+      label: `Stop looking for ${name}`,
+      title: "Stop looking for someone?",
+      description: `${name}, stays empty.`,
+      isFor: ({ shiftId }) => ids.includes(shiftId),
+      stop: () => stopLooking(ids),
+    };
+  });
+  // Once there's nothing else to cover, nobody is needed at all.
+  const isLast = people.length + empty.length === 1;
+  const letDown = promised.flatMap((change) => (isLast || stopping?.isFor(change) ? nameOf(change.to) : []));
   return (
-    <div className="border-t pt-4">
-      <h3 className="py-1 font-semibold">Who’s out</h3>
-      <ul>
-        {people.map((absences) => {
-          const [{ staffId }] = absences;
-          return (
-            <li key={staffId} className="flex items-center justify-between gap-3 border-t py-2 first:border-t-0">
-              <div className="min-w-0 leading-snug">
-                <p className="wrap-anywhere">{nameOf(staffId)}</p>
-                {absences.map(({ id, range }) => (
-                  <p key={id} className="text-sm text-muted-foreground">
-                    {rangeWords(range, team.zone)}
-                  </p>
+    <>
+      {[
+        { title: "Who’s out", needs: people },
+        { title: "Empty shifts", needs: empty },
+      ].map(
+        ({ title, needs }) =>
+          needs.length > 0 && (
+            <div key={title} className="border-t pt-4">
+              <h3 className="py-1 font-semibold">{title}</h3>
+              <ul>
+                {needs.map((need) => (
+                  <li key={need.label} className="flex items-center justify-between gap-3 border-t py-2 first:border-t-0">
+                    <div className="min-w-0 leading-snug">
+                      <p className="wrap-anywhere">{need.name}</p>
+                      {need.notes.map((note) => (
+                        <p key={note} className="text-sm text-muted-foreground">
+                          {note}
+                        </p>
+                      ))}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="bg-background"
+                      aria-label={need.label}
+                      onClick={() => setStopping(need)}
+                    >
+                      {need.button}
+                    </Button>
+                  </li>
                 ))}
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="bg-background"
-                aria-label={`${nameOf(staffId)} can come in after all`}
-                onClick={() => setBack(staffId)}
-              >
-                Can come in
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-      {back && (
+              </ul>
+            </div>
+          ),
+      )}
+      {stopping && (
         <ConfirmDialog
-          title={`${nameOf(back)} can come in after all?`}
-          description={`They keep their shifts, and we’ll stop looking for cover.${
-            letDown.length ? ` ${list(letDown)} said yes to covering, so let them know.` : ""
+          title={stopping.title}
+          description={`${stopping.description}${
+            letDown.length ? ` ${list([...new Set(letDown)])} said yes to covering, so let them know.` : ""
           }`}
           confirm="Yes, stop looking"
           variant="default"
-          change={() => cancelOut(repair.out.flatMap(({ id, staffId }) => (staffId === back ? id : [])))}
-          onClose={() => setBack(undefined)}
+          change={stopping.stop}
+          onClose={() => setStopping(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 import { addDays, dayNames, dayWords, hoursWords, rangeWords } from "@/rota/time";
 import { groupBy, list, skillName, type PlacedShift, type RotaTeam } from "@/rota/week";
 import type { Change, Id } from "@/solver/types";
-import type { Absence, Answer, PastRepair, Reply, Step } from "./saved";
+import type { Absence, Answer, OpenRepair, PastRepair, Reply, Step, Wanted } from "./saved";
 import { count, duration, type Voice } from "./words";
 
 /** What to say about a real team, whose skills could be anything. Pure logic. */
@@ -43,12 +43,32 @@ export function changeWords({ nameOf, shiftNames }: Voice, same: Change[]) {
 }
 
 /** "Ana can’t come in on Monday 4 January, 9am to 5pm." */
-export function outWords(out: Pick<Absence, "staffId" | "range">[], nameOf: Voice["nameOf"], zone: string) {
+function outWords(out: Absence[], nameOf: Voice["nameOf"], zone: string) {
   const names = [...new Set(out.map(({ staffId }) => nameOf(staffId)))];
   const when = new Set(out.map(({ range }) => rangeWords(range, zone, true)));
   const who = names.length > 3 ? count(names.length, "person", "people") : list(names);
   return `${who} can’t come in${when.size === 1 ? ` ${[...when][0]}` : ""}.`;
 }
+
+/** "Till needs someone on Monday 4 January, 9am to 5pm." */
+function emptyWords(wanted: Wanted[], skills: RotaTeam["skills"], zone: string) {
+  const same = groupBy(wanted, ({ skillId, range }) => `${skillId} ${range.start} ${range.end}`);
+  if (same.length > 1) return `${count(wanted.length, "empty shift")} need someone.`;
+  const [{ skillId, range }] = wanted;
+  const who = wanted.length > 1 ? count(wanted.length, "person", "people") : "someone";
+  return `${skillName({ skills }, skillId)} needs ${who} ${rangeWords(range, zone, true)}.`;
+}
+
+/** Why cover is needed: who is out, and any empty shifts. */
+export const needWords = (
+  { out, wanted }: Pick<OpenRepair, "out" | "wanted">,
+  nameOf: Voice["nameOf"],
+  skills: RotaTeam["skills"],
+  zone: string,
+) =>
+  [out.length ? outWords(out, nameOf, zone) : [], wanted.length ? emptyWords(wanted, skills, zone) : []]
+    .flat()
+    .join(" ");
 
 export const replyWords: Record<Reply, string> = {
   yes: "said yes",
@@ -63,6 +83,12 @@ export const answersSoFar = (answers: Answer[]) => [
   ).values(),
 ];
 
+/** What it was about, for the history: "Ana and 1 empty shift". */
+export function aboutWords({ out, steps }: PastRepair, nameOf: (id: Id | null) => string) {
+  const empty = new Set(steps.flatMap(({ kind, shiftIds }) => (kind === "wanted" ? shiftIds : []))).size;
+  return list([...new Set(out.map(({ staffId }) => nameOf(staffId))), empty ? count(empty, "empty shift") : []].flat());
+}
+
 /** One line of what happened, for the history. */
 export function stepWords({ kind, staffId, shiftIds }: Step, { steps }: PastRepair, nameOf: (id: Id | null) => string) {
   const name = nameOf(staffId);
@@ -74,6 +100,10 @@ export function stepWords({ kind, staffId, shiftIds }: Step, { steps }: PastRepa
       return `${name} could come in after all`;
     case "left_team":
       return "Someone who was out was removed from the team";
+    case "wanted":
+      return `${count(shiftIds.length, "empty shift")} needed someone`;
+    case "not_wanted":
+      return `Stopped looking for someone for ${shifts}`;
     case "yes":
     case "no":
     case "no_answer":

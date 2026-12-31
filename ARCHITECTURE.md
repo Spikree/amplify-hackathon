@@ -84,6 +84,8 @@ export type SolveInput = {
   shifts: Shift[];
   assignments: Assignment[];
   absences: { staffId: Id; range: Range }[];
+  /** Shifts that were empty already and need someone too. */
+  wantedShiftIds: Id[];
   /** People who said no in this incident. They keep any shift they said yes to before that. */
   excludedStaffIds: Id[];
   /** People who only get a shift when nobody else can take it. */
@@ -134,7 +136,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult;
 
 **First, people who can simply take the shifts** (`shareOut.ts`). Swaps are rarely needed, and searching for them first ran out of time when someone was off all week.
 
-1. Remove absent people from their affected shifts. Those shifts become the open list.
+1. Remove absent people from their affected shifts. Those shifts become the open list, with any empty ones the manager wants filled.
 2. For each person, list every set of open shifts they could take on top of their own.
 3. Add people one at a time, keeping only the best 3 ways to cover each set of shifts. This finds the best repairs without a swap, exactly, in a few milliseconds. More than 8 shifts are done 8 at a time, which is quick but not exact.
 
@@ -381,6 +383,16 @@ create table absences (
   foreign key (team_id, staff_id) references staff(team_id, id)
 );
 
+-- Empty shifts that a manager wants to find someone for.
+create table wanted_shifts (
+  team_id uuid not null,
+  incident_id uuid not null,
+  shift_id uuid not null,
+  primary key (incident_id, shift_id),
+  foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade,
+  foreign key (team_id, shift_id) references shifts(team_id, id) on delete cascade
+);
+
 create table repairs (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null,
@@ -497,6 +509,7 @@ Notes:
 - **One change at a time:** changing shifts, opening hours or the time zone, adding time away, removing someone and every step of finding cover all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
 - **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them. Changing one by hand drops any yes to it, because they agreed to how it was before.
 - **One repair at a time:** a team has one open incident, and anyone else who is out joins it. Someone who is out counts as away everywhere else too, such as when copying a week.
+- **Empty shifts** only join a repair when a manager asks for that. Then they have a row in `wanted_shifts`, which goes if the manager stops looking or fills the shift by hand.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
 - **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.
 - **Times:** the page sends clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
@@ -515,7 +528,7 @@ Everything a manager does is a Server Action:
 | `src/lib/auth.ts` | Sign up, log in, log out and reset a password |
 | `src/lib/team.ts` | Teams, skills, staff, managers and invites |
 | `src/lib/rota.ts` | Shifts, copying a week, opening hours and time away |
-| `src/lib/repairs.ts` | Mark someone as out or back in, save or undo an answer, start again, change the rota |
+| `src/lib/repairs.ts` | Mark someone as out or back in, look for someone for an empty shift, save or undo an answer, start again, change the rota |
 
 Two routes are still to come:
 
@@ -579,7 +592,7 @@ Details and sources are in `docs/build-log.md`.
 | Changing the rota | What each drag, press and copy does, undoing it, a change from an out-of-date page |
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
-| Finding cover | Who is out and for how long, each answer, a second person out, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
+| Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
 | Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 
 ## 12. Rules for the coding agent

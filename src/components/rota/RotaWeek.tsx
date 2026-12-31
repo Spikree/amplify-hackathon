@@ -88,6 +88,7 @@ export function RotaWeek({
   now: time,
   outButton,
   onOut,
+  onFindCover,
   notice,
 }: {
   team: RotaTeam;
@@ -104,6 +105,8 @@ export function RotaWeek({
   outButton: ReactNode;
   /** Someone on one of these places is out. */
   onOut: (placeIds: Id[]) => void;
+  /** These places are empty, and need someone. */
+  onFindCover: (placeIds: Id[]) => void;
   /** Goes above the week. */
   notice?: ReactNode;
 }) {
@@ -264,10 +267,10 @@ export function RotaWeek({
 
   // ---------- The page ----------
 
-  /** Whoever is on the shift in the side panel, if it hasn't started. */
-  const canBeOut = placed.flatMap(({ id, staffId, start }) =>
-    staffId && start > time && form?.places?.some((place) => place.id === id) ? id : [],
-  );
+  /** The places on the shift in the side panel, unless it has started. */
+  const toCome = placed.filter(({ id, start }) => start > time && form?.places?.some((place) => place.id === id));
+  const taken = toCome.flatMap(({ id, staffId }) => (staffId ? id : []));
+  const empty = toCome.flatMap(({ id, staffId }) => (staffId ? [] : id));
   const planWith = (held: Held, skillId?: Id) => (spot: Spot, copy: boolean) =>
     planFor(now, held, spot, { copy, tapping: !drag, skillId, isExtra });
 
@@ -436,7 +439,8 @@ export function RotaWeek({
           places={form.places}
           start={form.start}
           onSave={change}
-          onOut={canBeOut.length ? () => onOut(canBeOut) : undefined}
+          onOut={taken.length ? () => onOut(taken) : undefined}
+          onFindCover={empty.length ? () => onFindCover(empty) : undefined}
           onClose={() => setForm(null)}
         />
       )}

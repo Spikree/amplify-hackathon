@@ -29,6 +29,7 @@ export function stressBase(input: SolveInput): SolveInput {
   const base: SolveInput = {
     ...input,
     now: Math.min(...input.shifts.map(({ start }) => start)) - 1,
+    wantedShiftIds: [],
     excludedStaffIds: [],
     lastResortIds: [],
     lockedChanges: [],

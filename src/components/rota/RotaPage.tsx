@@ -3,16 +3,17 @@
 import { Pencil, UserRoundX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
 import { OutDialog } from "@/components/repair/OutDialog";
 import { OutNotice } from "@/components/repair/OutNotice";
 import { RepairWeek, type Open } from "@/components/repair/RepairWeek";
 import { Problem } from "@/components/team/parts";
-import { useSave } from "@/components/team/useSave";
+import { tryChange, useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
-import { applyRepair } from "@/lib/repairs";
+import { applyRepair, wantCover } from "@/lib/repairs";
 import { solverInput, weeksOf, type OpenRepair } from "@/repair/saved";
-import { namesOf, outWords } from "@/repair/team";
+import { namesOf, needWords } from "@/repair/team";
 import { count } from "@/repair/words";
 import { dayAt, weekdayOf } from "@/rota/time";
 import { placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
@@ -21,7 +22,7 @@ import type { Id } from "@/solver/types";
 import { RotaWeek } from "./RotaWeek";
 import { linkTo, WeekHeader } from "./WeekHeader";
 
-/** One week of the rota. While someone is out that week, it's all about finding cover. */
+/** One week of the rota. While any of it needs cover, it's all about finding someone. */
 export function RotaPage({
   team,
   week,
@@ -55,6 +56,21 @@ export function RotaPage({
   }, [open, team, shifts, week, now]);
   // Narrow screens show one day at a time, so they start with one that needs cover.
   const [day, setDay] = useState(() => left.find((shift) => shift.week === week)?.day ?? today ?? 0);
+
+  /** Shows who can cover, which is at the top of the page. */
+  const showRepair = () => {
+    setByHand(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const [, startWanting] = useTransition();
+  const findCover = (placeIds: Id[]) =>
+    startWanting(async () => {
+      const result = await tryChange(() => wantCover(placeIds));
+      if (result.ok) return showRepair();
+      toast.error(result.message);
+      router.refresh();
+    });
 
   const outButton = week >= thisWeek && shifts.length > 0 && (
     <Button variant="secondary" onClick={() => setMarking({})}>
@@ -94,9 +110,10 @@ export function RotaPage({
           now={now}
           outButton={outButton}
           onOut={(among) => setMarking({ among })}
+          onFindCover={findCover}
           notice={
             open && (
-              <StillLooking team={team} week={week} left={left} repair={open.repair} onBack={() => setByHand(false)} />
+              <StillLooking team={team} week={week} left={left} repair={open.repair} onBack={showRepair} />
             )
           }
         />
@@ -111,7 +128,7 @@ export function RotaPage({
           among={marking.among}
           onClose={(outFor) => {
             setMarking(null);
-            if (outFor) setByHand(false);
+            if (outFor) showRepair();
             if (outFor && outFor.week !== week) return router.push(linkTo(outFor.week));
             if (outFor) setDay(outFor.day);
             if (startOut) router.replace(linkTo(week));
@@ -122,7 +139,7 @@ export function RotaPage({
   );
 }
 
-/** Says someone is still out, on a week that isn't about them or while it's edited by hand. */
+/** Says cover is still needed, on a week that isn't about it or while it's edited by hand. */
 function StillLooking({
   team,
   week,
@@ -140,7 +157,7 @@ function StillLooking({
   const { busy, problem, save } = useSave();
   return (
     <OutNotice
-      title={outWords(repair.out, namesOf(team.staff), team.zone)}
+      title={needWords(repair, namesOf(team.staff), team.skills, team.zone)}
       button={
         !left.length ? (
           <Button

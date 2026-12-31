@@ -75,7 +75,8 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   function assign(index: number) {
     if (index === movable.length) return judge();
     for (const owner of [null, ...staff.map(({ id }) => id)]) {
-      if (owner === before.get(movable[index].id) && opened.shiftIds.includes(movable[index].id))
+      // Whoever is out can't stay on it.
+      if (owner && owner === before.get(movable[index].id) && opened.shiftIds.includes(movable[index].id))
         continue;
       after.set(movable[index].id, owner);
       assign(index + 1);

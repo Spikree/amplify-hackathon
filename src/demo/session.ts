@@ -75,6 +75,7 @@ export function solverInput(session: Session, now: number): SolveInput {
     shifts,
     assignments: session.assignments,
     absences: [...session.absences, ...absences],
+    wantedShiftIds: [],
     excludedStaffIds: saidNo,
     lastResortIds: noAnswer,
     lockedChanges: agreed,

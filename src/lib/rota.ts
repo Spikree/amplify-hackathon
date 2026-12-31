@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Change, Place } from "@/rota/edit";
 import { addDays, DAY, weekdayOf } from "@/rota/time";
 import type { Db } from "@/server/db";
+import { closeIfDone } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 
@@ -194,6 +195,7 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
       );
       await refuseDoubleBooking(db, teamId, after.flatMap(({ staffId }) => staffId ?? []), timezone);
       await refuseTooMany(db, weekId);
+      await closeIfDone(db, teamId);
     });
   });
 }

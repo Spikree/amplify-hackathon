@@ -70,6 +70,17 @@ describe("checking a repair before it's saved", () => {
     expect(check({}, swap, ["late", "nothing"])).toBe(old);
   });
 
+  it("covers every empty shift that was asked for", () => {
+    const wanting = { shifts: [...rota.shifts, shift("spare", 57, 65)], wantedShiftIds: ["spare"] };
+    const change = { shiftId: "spare", from: null, to: "ben" };
+    expect(check(wanting, [...swap, change])).toBeUndefined();
+    expect(check(wanting, swap, ["late", "spare"])).toBeUndefined();
+    expect(check(wanting)).toBe("OUT_OF_DATE");
+    // Someone has been put on it since, or nobody asked.
+    expect(check({ ...wanting, assignments: [...rota.assignments, { shiftId: "spare", staffId: "cal" }] }, [...swap, change])).toBe("OUT_OF_DATE");
+    expect(check({ ...wanting, wantedShiftIds: [] }, [...swap, change])).toBe("OUT_OF_DATE");
+  });
+
   it("refuses it until everyone has said yes to exactly this", () => {
     expect(check({ lockedChanges: [] })).toBe("NOT_AGREED");
     expect(check({ lockedChanges: [swap[0]] })).toBe("NOT_AGREED");

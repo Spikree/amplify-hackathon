@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, UserRoundX } from "lucide-react";
+import { Search, UserRoundSearch, UserRoundX } from "lucide-react";
 import { useId, useState } from "react";
 import { Problem, TextField } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ export function ShiftSheet({
   start: slot,
   onSave,
   onOut,
+  onFindCover,
   onClose,
 }: {
   now: Week;
@@ -61,6 +62,8 @@ export function ShiftSheet({
   onSave: (changes: Change[], words: string) => void;
   /** Someone on this shift can't come in. Left out if there's nobody on it, or it has started. */
   onOut?: () => void;
+  /** Finds someone for its empty places. Left out if there aren't any, or it has started. */
+  onFindCover?: () => void;
   onClose: () => void;
 }) {
   const { team } = now;
@@ -193,18 +196,35 @@ export function ShiftSheet({
             <Button type="submit" size="lg">
               {places ? "Save changes" : "Add shifts"}
             </Button>
-            {onOut && (
-              <Button
-                type="button"
-                size="lg"
-                variant="secondary"
-                onClick={() => {
-                  onClose();
-                  onOut();
-                }}
-              >
-                <UserRoundX /> Someone’s out
-              </Button>
+            {(onOut || onFindCover) && (
+              <div className="flex gap-2 *:min-w-0 *:flex-1 *:px-3">
+                {onOut && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="secondary"
+                    onClick={() => {
+                      onClose();
+                      onOut();
+                    }}
+                  >
+                    <UserRoundX /> Someone’s out
+                  </Button>
+                )}
+                {onFindCover && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="secondary"
+                    onClick={() => {
+                      onClose();
+                      onFindCover();
+                    }}
+                  >
+                    <UserRoundSearch /> Find cover
+                  </Button>
+                )}
+              </div>
             )}
             {places ? (
               <Button

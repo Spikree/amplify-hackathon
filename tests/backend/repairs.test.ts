@@ -499,6 +499,135 @@ test("only makes a repair that spans two weeks if both are still the same", asyn
   expect([await version(week), await version(next)]).toEqual([2, 3]);
 });
 
+// ---------- Empty shifts ----------
+
+/** Empty places on the till, one on each of these days. */
+const spares = (week: string, ...days: number[]) => add(week, ...days.map((day) => ({ staffId: null, day })));
+const wanted = async () => (await incident()).wanted.map(({ shiftId }) => shiftId);
+const put = async (week: string, id: string, staffId: string | null) => {
+  const place = (await placeOf(week, id))!;
+  expect(await changeShifts({ week, changes: [{ before: place, after: { ...place, staffId } }] })).toEqual(ok);
+};
+
+test("finds someone for an empty shift, with nobody out", async () => {
+  const { week } = await monday();
+  const [spare] = await spares(week, 2);
+  // Two managers ask at once, and it only counts once.
+  expect(await Promise.all([1, 2].map(() => at(alex, () => actions.wantCover([spare]))))).toEqual([ok, ok]);
+  const { id, ...open } = await incident();
+  const nine = instantAt(addDays(week, 2), 540, zone);
+  expect(open).toMatchObject({
+    out: [],
+    answers: [],
+    wanted: [{ shiftId: spare, skillId: mine.till, range: { start: nine, end: nine + 8 * 3_600_000 } }],
+  });
+  expect(await say("yes", mine.cal, spare)).toEqual(ok);
+  const repair = {
+    id: crypto.randomUUID(),
+    incidentId: id,
+    changes: [{ shiftId: spare, staffId: mine.cal }],
+    uncovered: [],
+    versions: [{ week, version: await version(week) }],
+    provenBest: true,
+  };
+  expect(await actions.applyRepair({ ...repair, changes: [{ shiftId: spare, staffId: mine.ben }] })).toMatchObject(no);
+  expect(await actions.applyRepair(repair)).toEqual(ok);
+  expect((await whoIsOn(week))[spare]).toBe(mine.cal);
+  expect(await getOpenRepair()).toBeNull();
+  const [past] = await getPastRepairs();
+  expect(past).toMatchObject({ id, out: [], coveredAt: expect.any(Number) });
+  expect(past.steps.map(({ kind, shiftIds }) => [kind, shiftIds])).toEqual([
+    ["wanted", [spare]],
+    ["yes", [spare]],
+    ["repair_applied", []],
+    ["cover_applied", [spare]],
+  ]);
+});
+
+test("an empty shift joins a repair that's under way, and has to be dealt with too", async () => {
+  const cafe = await monday();
+  const repair = await agreedSwap(cafe);
+  const [spare] = await spares(cafe.week, 2);
+  expect(await actions.wantCover([spare])).toEqual(ok);
+  expect(await incident()).toMatchObject({ id: repair.incidentId, out: [{ staffId: mine.ana }], wanted: [{ shiftId: spare }] });
+  const now = { ...repair, versions: [{ week: cafe.week, version: await version(cafe.week) }] };
+  expect(await actions.applyRepair(now)).toMatchObject({ message: expect.stringContaining("changed since") });
+  expect(await actions.applyRepair({ ...now, uncovered: [spare] })).toEqual(ok);
+  expect(await whoIsOn(cafe.week)).toEqual({ [cafe.open]: mine.ben, [cafe.till]: mine.cal, [spare]: null });
+  const [past] = await getPastRepairs();
+  expect(past.coveredAt).toBeNull();
+  expect(past.steps.at(-1)).toMatchObject({ kind: "left_empty", shiftIds: [spare] });
+});
+
+test("stops looking for someone for an empty shift", async () => {
+  const { week, open } = await monday();
+  const [one, two] = await spares(week, 2, 3);
+  expect(await actions.wantCover([two, one])).toEqual(ok);
+  expect(await wanted()).toEqual([one, two]);
+  await say("yes", mine.cal, one);
+  await say("yes", mine.ben, two);
+  expect(await actions.stopLooking([one])).toEqual(ok);
+  expect(await wanted()).toEqual([two]);
+  expect(await saidSoFar()).toEqual([[mine.ben, two, "yes"]]);
+  expect(await actions.stopLooking([one])).toMatchObject(no);
+  expect(await actions.stopLooking([one, two])).toMatchObject(no);
+  // Whoever is out coming back doesn't end it while a shift is still wanted.
+  await out(mine.ana, open);
+  await actions.cancelOut((await incident()).out.map(({ id }) => id));
+  expect(await wanted()).toEqual([two]);
+  expect(await actions.stopLooking([two])).toEqual(ok);
+  expect(await getOpenRepair()).toBeNull();
+  expect((await getPastRepairs())[0]).toMatchObject({ coveredAt: null, closedAt: expect.any(Number) });
+  // And it isn't over while someone is out.
+  await actions.wantCover([one]);
+  await out(mine.ana, open);
+  expect(await actions.stopLooking([one])).toEqual(ok);
+  expect(await incident()).toMatchObject({ wanted: [], out: [{ staffId: mine.ana }] });
+});
+
+test("filling or removing an empty shift by hand means nobody is needed for it", async () => {
+  const { week } = await monday();
+  const [one, two, three] = await spares(week, 2, 3, 4);
+  await actions.wantCover([one, two]);
+  await put(week, one, mine.cal);
+  expect(await wanted()).toEqual([two]);
+  expect(await changeShifts({ week, changes: [{ before: (await placeOf(week, two))!, after: null }] })).toEqual(ok);
+  expect(await getOpenRepair()).toBeNull();
+  expect((await getPastRepairs())[0].coveredAt).toBeNull();
+  await actions.wantCover([three]);
+  // Moving it doesn't fill it.
+  const place = (await placeOf(week, three))!;
+  await changeShifts({ week, changes: [{ before: place, after: { ...place, day: 5 } }] });
+  expect(await wanted()).toEqual([three]);
+  await put(week, three, mine.cal);
+  expect(await getOpenRepair()).toBeNull();
+  expect((await getPastRepairs())[0].coveredAt).toEqual(expect.any(Number));
+});
+
+test("only finds someone for a shift that's empty and hasn't started", async () => {
+  const { week, open } = await monday();
+  const [spare, late] = await spares(week, 2, 3);
+  const taken = { message: expect.stringContaining("Someone is on that shift") };
+  expect(await actions.wantCover([open])).toMatchObject(taken);
+  expect(await actions.wantCover([spare, open])).toMatchObject(taken);
+  const move = (id: string, from: string, to: string) =>
+    inTransaction((db) =>
+      db.query("update shifts set during = tstzrange(now() + $2::interval, now() + $3::interval) where id = $1", [id, from, to]),
+    );
+  await actions.wantCover([late]);
+  await move(spare, "-1 hour", "1 hour");
+  expect(await actions.wantCover([spare])).toMatchObject({ message: expect.stringContaining("started") });
+  expect(await wanted()).toEqual([late]);
+  // Nobody was found before it was over.
+  await move(late, "-3 hours", "-1 hour");
+  const { id: incidentId } = await incident();
+  const done = { id: crypto.randomUUID(), incidentId, changes: [], uncovered: [], versions: [], provenBest: true };
+  expect(await actions.applyRepair(done)).toEqual(ok);
+  const [past] = await getPastRepairs();
+  expect(past.coveredAt).toBeNull();
+  expect(past.steps.at(-1)).toMatchObject({ kind: "left_empty", shiftIds: [late] });
+});
+
 // ---------- The rest of the app ----------
 
 test("someone who is out counts as away everywhere, until they're back", async () => {
@@ -571,6 +700,10 @@ test("won't read or touch another team's repair", async () => {
     return places.map(({ id }) => id);
   })();
   await out(theirs.ana, open);
+  const [spare, unwanted] = [crypto.randomUUID(), crypto.randomUUID()];
+  const empty = { skillId: theirs.till, staffId: null, day: 3, from: 540, to: 1020 };
+  await changeShifts({ week, changes: [spare, unwanted].map((id) => ({ before: null, after: { id, ...empty } })) });
+  expect(await actions.wantCover([spare])).toEqual(ok);
   const { id: incidentId, out: [absence] } = await incident();
   await say("yes", theirs.ben, open);
   await say("yes", theirs.cal, till);
@@ -591,6 +724,8 @@ test("won't read or touch another team's repair", async () => {
     out(theirs.ben, till),
     out(mine.ben, till),
     actions.cancelOut([absence.id]),
+    actions.wantCover([unwanted]),
+    actions.stopLooking([spare]),
     actions.saveAnswer({ incidentId, staffId: theirs.ben, shiftIds: [till], reply: "no" }),
     actions.takeBack({ incidentId, staffId: theirs.ben, reply: "yes" }),
     actions.startAgain(incidentId),
@@ -621,7 +756,8 @@ test("the data API only shows managers their own team's repairs, and saves nothi
   };
   const cafe = await monday();
   await actions.applyRepair(await agreedSwap(cafe));
-  const tables = ["incidents", "absences", "responses", "events", "recent_covers"];
+  await actions.wantCover(await spares(cafe.week, 2));
+  const tables = ["incidents", "absences", "wanted_shifts", "responses", "events", "recent_covers"];
   for (const table of tables) {
     const { body } = await rest(`${table}?select=team_id`);
     expect([table, new Set(body.map(({ team_id }: { team_id: string }) => team_id))]).toEqual([table, new Set([madeTeams[0]])]);
@@ -653,8 +789,7 @@ test("refuses anything that isn't what it asked for", async () => {
       ...["staffId", "shiftId", "length"].map((field) =>
         actions.markOut({ staffId: mine.ana, shiftId: cafe.open, length: "day", [field]: bad }),
       ),
-      actions.cancelOut(bad),
-      actions.cancelOut([bad]),
+      ...[actions.cancelOut, actions.wantCover, actions.stopLooking].flatMap((action) => [action(bad), action([bad])]),
       actions.saveAnswer(bad),
       ...["incidentId", "staffId", "shiftIds", "reply"].map((field) => actions.saveAnswer({ ...answer, [field]: bad })),
       actions.saveAnswer({ ...answer, shiftIds: [cafe.open, bad] }),
@@ -685,6 +820,8 @@ test("sends everyone without a login to log in", async () => {
   for (const call of [
     () => out(uuid, uuid),
     () => actions.cancelOut([uuid]),
+    () => actions.wantCover([uuid]),
+    () => actions.stopLooking([uuid]),
     () => actions.saveAnswer({ incidentId: uuid, staffId: uuid, shiftIds: [uuid], reply: "yes" }),
     () => actions.takeBack({ incidentId: uuid, staffId: uuid, reply: "yes" }),
     () => actions.startAgain(uuid),

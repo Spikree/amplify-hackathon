@@ -32,6 +32,23 @@ describe("against brute force", () => {
     expect(chains).toBeGreaterThan(30); // the random rotas really do exercise swaps
   });
 
+  it("agrees about empty shifts that need someone too", () => {
+    let filled = 0;
+    for (const seed of seeds.slice(0, 250)) {
+      const rota = randomRota(seed);
+      const [{ shiftId }, ...assignments] = rota.assignments;
+      // Sometimes that's all there is to do, and sometimes someone is out as well.
+      const wanting = { ...rota, assignments, wantedShiftIds: [shiftId], absences: seed % 2 ? rota.absences : [] };
+      const { best, provenBest } = solve(wanting, noClock);
+      const key = best.changes.map(({ shiftId, to }) => `${shiftId}>${to}`).join();
+      expect({ seed, provenBest, score: best.score, key }).toEqual({ seed, provenBest: true, ...bruteForce(wanting) });
+      const [change] = best.changes.filter((change) => change.shiftId === shiftId);
+      if (change) expect([seed, change.from]).toEqual([seed, null]);
+      if (change) filled++;
+    }
+    expect(filled).toBeGreaterThan(50);
+  });
+
   it("agrees when some changes are locked in", () => {
     for (const seed of seeds.slice(0, 200)) {
       const rota = randomRota(seed);
