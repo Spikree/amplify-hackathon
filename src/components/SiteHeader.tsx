@@ -68,13 +68,19 @@ export function SiteHeader({
               <Link
                 href="/login"
                 prefetch={prefetch}
-                className="py-2 underline-offset-4 hover:underline"
+                className="py-2 underline-offset-4 hover:underline max-sm:hidden"
               >
                 Log in
               </Link>
-              <Button asChild>
+              <Button asChild className="max-sm:hidden">
                 <Link href="/signup" prefetch={prefetch}>
                   Sign up
+                </Link>
+              </Button>
+              {/* Phones get one button. Signing up is on the page itself and in the footer. */}
+              <Button asChild className="sm:hidden">
+                <Link href="/login" prefetch={prefetch}>
+                  Log in
                 </Link>
               </Button>
             </nav>

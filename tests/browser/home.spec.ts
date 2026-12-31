@@ -27,16 +27,19 @@ test("a statement darkens word by word as it scrolls up", async ({ page }) => {
   await expect(last).toHaveCSS("color", ink);
 });
 
-test("the rota repairs itself once on the way past", async ({ page }) => {
+test("the rota waits for the button, then repairs itself", async ({ page }) => {
   await page.goto("/");
   const story = rota(page).getByRole("status");
   await expect(story).toHaveText("Sam can’t come in. Who can open up?");
 
   await scrollTo(rota(page), 0.1);
+  await page.waitForTimeout(1_500);
+  await expect(story).toHaveText("Sam can’t come in. Who can open up?");
+
+  await rota(page).getByRole("button", { name: "Sam’s out" }).click();
   await expect(story).toHaveText("Jo opens up. That’s two people to call.", { timeout: 10_000 });
 
   await rota(page).getByRole("button", { name: "Put Sam back" }).click();
-  await page.waitForTimeout(1_500);
   await expect(story).toHaveText("Sam can’t come in. Who can open up?");
 });
 

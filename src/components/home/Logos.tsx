@@ -55,11 +55,11 @@ const logos = [
 ];
 
 export const Logos = () => (
-  <section aria-labelledby="logos-title" className="wrap py-14 text-center lg:py-20">
+  <section aria-labelledby="logos-title" className="wrap py-20 text-center">
     <p id="logos-title" className="text-muted-foreground">
       For teams that run on shifts, like the ones at
     </p>
-    <ul className="mx-auto grid max-w-sm grid-cols-4 place-items-center gap-x-6 gap-y-9 pt-8 lg:flex lg:max-w-none lg:justify-between">
+    <ul className="mx-auto grid max-w-sm grid-cols-4 place-items-center gap-x-6 gap-y-12 pt-12 lg:pt-8 lg:flex lg:max-w-none lg:justify-between">
       {logos.map(({ name, box, height, path }) => (
         <li key={name}>
           <svg

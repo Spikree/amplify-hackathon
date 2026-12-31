@@ -88,7 +88,7 @@ export function Workplaces() {
   const cover = people.find(({ skills }) => skills.includes(needs));
 
   return (
-    <section className="bg-muted py-20 lg:py-36">
+    <section className="bg-muted py-28 lg:py-36">
       <div className="wrap">
         <h2 className="mx-auto max-w-[36rem] text-center text-title text-balance">
           Works wherever people work shifts.
@@ -96,7 +96,7 @@ export function Workplaces() {
         <p className="mx-auto max-w-[32rem] pt-4 text-center text-lg text-balance text-muted-foreground">
           You name the skills each shift needs. It only suggests people who have them.
         </p>
-        <fieldset className="mx-auto mt-10 flex w-fit flex-wrap justify-center gap-1 rounded-3xl bg-secondary p-1 lg:rounded-full">
+        <fieldset className="mx-auto mt-10 flex max-sm:mt-14 w-fit flex-wrap justify-center gap-1 rounded-4xl bg-secondary p-3 lg:rounded-full lg:p-1.5">
           <legend className="sr-only">Choose a workplace</legend>
           {workplaces.map((workplace) => (
             <label
@@ -115,7 +115,7 @@ export function Workplaces() {
           ))}
         </fieldset>
 
-        <Play className="mx-auto mt-6 max-w-[48rem] rounded-3xl bg-background p-5 shadow-window sm:p-8">
+        <Play className="mx-auto mt-6 max-sm:mt-8 max-w-[48rem] rounded-3xl bg-background p-5 shadow-window sm:p-8">
           <ul key={name}>
             <Row name={out} skills={[needs]} needs={needs} faded>
               <p className="hatch flex h-13 items-center justify-center rounded-xl">

@@ -10,7 +10,7 @@ export function Statement({ title, text }: { title: string; text: string }) {
       <h2>
         <Words words={titleWords} before={0} total={total} />
       </h2>
-      <p className="pt-6">
+      <p className="pt-6 max-sm:pt-9">
         <Words words={textWords} before={titleWords.length} total={total} />
       </p>
     </div>

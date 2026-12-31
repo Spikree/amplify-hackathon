@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import joPhoto from "@/images/home/jo-hero.jpg";
 import samPhoto from "@/images/home/sam-hero.jpg";
@@ -16,31 +16,6 @@ const wantsLessMotion = () => window.matchMedia("(prefers-reduced-motion: reduce
 /** One Friday at a cafe. Take Sam off the rota, and it repairs itself. */
 export function HeroRota() {
   const [stage, setStage] = useState<Stage>("normal");
-  const panel = useRef<HTMLElement>(null);
-  /** True once someone has reached for the button, so it never changes under their finger. */
-  const inHand = useRef(false);
-
-  // Plays once by itself on the way past, so nobody has to find the button to see what it does.
-  useEffect(() => {
-    if (wantsLessMotion()) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const watcher = new IntersectionObserver(
-      ([{ isIntersecting }]) => {
-        if (!isIntersecting) return;
-        watcher.disconnect();
-        timer = setTimeout(
-          () => setStage((now) => (now === "normal" && !inHand.current ? "out" : now)),
-          700,
-        );
-      },
-      { rootMargin: "0px 0px -60% 0px" },
-    );
-    watcher.observe(panel.current!);
-    return () => {
-      watcher.disconnect();
-      clearTimeout(timer);
-    };
-  }, []);
 
   useEffect(() => {
     const next = nextStage[stage];
@@ -57,13 +32,8 @@ export function HeroRota() {
     setStage(wantsLessMotion() ? "covered" : "out");
   }
 
-  const takeHold = () => {
-    inHand.current = true;
-  };
-
   return (
     <section
-      ref={panel}
       aria-labelledby="friday-title"
       className="wrap rounded-3xl bg-muted p-2 [--wrap:70.5rem] max-sm:w-[calc(100%-1rem)] sm:rounded-4xl sm:p-6 lg:p-10"
     >
@@ -75,8 +45,6 @@ export function HeroRota() {
             </h2>
             <Button
               variant={stage === "normal" ? "default" : "secondary"}
-              onPointerEnter={takeHold}
-              onFocus={takeHold}
               onClick={toggleSam}
             >
               {stage === "normal" ? "Sam’s out" : "Put Sam back"}
