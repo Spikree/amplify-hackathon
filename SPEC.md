@@ -131,8 +131,9 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 ## 4. Stage 2: real use
 
 - A manager signs up, confirms their email, creates a team, and adds staff, skills and shifts.
-- Managers see only their own team, and only managers see phone numbers.
-- Managers confirm that staff agreed to be contacted about cover.
+- A team can have several equal managers. They invite each other with a link that works once, for 7 days. A team always keeps at least one. Each person can run one team for now.
+- Managers see only their own team, and only managers see phone numbers and emails.
+- Managers can note that someone agreed to be contacted about cover. Phone numbers and emails can be saved either way.
 - **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
 - A repair made from an old version of the rota is refused, and the solver runs again.
 - The log is permanent and cannot be edited in the app.

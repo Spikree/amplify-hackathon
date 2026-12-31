@@ -8,10 +8,10 @@ import {
   signUp,
 } from "@/lib/auth";
 import { getManager, requireManager } from "@/server/auth";
-import { emailsTo, newEmail } from "../local-backend";
+import { emailsTo, newEmail, testOrigin } from "../local-backend";
 
 const request = vi.hoisted(() => ({
-  origin: "http://localhost:3123" as string | null,
+  origin: null as string | null,
   cookies: new Map<string, { value: string; options?: Record<string, unknown> }>(),
 }));
 vi.mock("next/headers", () => ({
@@ -32,7 +32,7 @@ const reply = (status: number, body: object = {}, headers: Record<string, string
   new Response(JSON.stringify(body), { status, headers });
 
 beforeEach(() => {
-  request.origin = "http://localhost:3123";
+  request.origin = testOrigin;
   request.cookies.clear();
 });
 afterEach(() => {

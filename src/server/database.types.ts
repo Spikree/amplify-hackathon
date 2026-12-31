@@ -426,6 +426,7 @@ export type Database = {
           active: boolean
           contact_agreed_at: string | null
           display_name: string
+          email: string | null
           id: string
           link_token_hash: string | null
           max_week_minutes: number
@@ -436,6 +437,7 @@ export type Database = {
           active?: boolean
           contact_agreed_at?: string | null
           display_name: string
+          email?: string | null
           id?: string
           link_token_hash?: string | null
           max_week_minutes: number
@@ -446,6 +448,7 @@ export type Database = {
           active?: boolean
           contact_agreed_at?: string | null
           display_name?: string
+          email?: string | null
           id?: string
           link_token_hash?: string | null
           max_week_minutes?: number
@@ -527,6 +530,41 @@ export type Database = {
           },
         ]
       }
+      team_invites: {
+        Row: {
+          created_at: string
+          created_by: string
+          expires_at: string
+          id: string
+          team_id: string
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          expires_at?: string
+          id?: string
+          team_id: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          id?: string
+          team_id?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_invites_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       team_managers: {
         Row: {
           team_id: string
@@ -582,7 +620,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      my_team_managers: {
+        Args: never
+        Returns: {
+          email: string
+          name: string
+          user_id: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { cache } from "react";
+import { backend, sendToBackend } from "./backend";
 
 /**
  * Login runs on our server, so the session lives in a cookie that page scripts can't read.
@@ -17,25 +18,6 @@ export type Answer = { ok: true } | { ok: false; code: string };
 const COOKIE_NAME = "amplifygen3.session_token";
 /** The backend ends a session after 7 days without use, so this only has to outlast that. */
 const COOKIE_DAYS = 30;
-/** How long to wait for a sleeping database, which wakes within a few seconds. */
-const WAKE_MS = 20_000;
-/** How long to wait for any one answer. */
-const REQUEST_MS = 10_000;
-
-/** The backend's address and public key. Used by: post, cookieOptions, getManager. */
-function backend() {
-  const url = process.env.AMPLIFY_BACKEND_URL;
-  const key = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("No backend. Start the app with `aws amplifygen3 local run`.");
-  return { url, key };
-}
-
-/** Pauses for a moment. Used by: post. */
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-/** How long a busy backend asks us to wait, up to 5 seconds. Used by: post. */
-const pauseFor = (response: Response) =>
-  Math.min(Number(response.headers.get("retry-after")) || 1, 5) * 1000;
 
 /**
  * The only requests other files may send. None of them touch the session.
@@ -48,31 +30,16 @@ type SafePath =
   | "reset-password";
 
 /** Sends a request, and tries again while the database wakes up. Used by: tryPost, endSession. */
-async function post(path: SafePath | "sign-in/email" | "sign-out", body: object, cookie?: string) {
-  const { url, key } = backend();
-  const send = () =>
-    fetch(`${url}/auth/${path}`, {
-      method: "POST",
-      headers: {
-        apikey: key,
-        "content-type": "application/json",
-        origin: new URL(url).origin,
-        ...(cookie && { cookie }),
-      },
-      body: JSON.stringify(body),
-      cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_MS),
-    });
-
-  const giveUp = Date.now() + WAKE_MS;
-  let response = await send();
-  // 503 means the database is still waking up, and nothing was done.
-  while (response.status === 503 && Date.now() + pauseFor(response) <= giveUp) {
-    await wait(pauseFor(response));
-    response = await send();
-  }
-  return response;
-}
+const post = (path: SafePath | "sign-in/email" | "sign-out", body: object, cookie?: string) =>
+  sendToBackend(`/auth/${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: new URL(backend().url).origin,
+      ...(cookie && { cookie }),
+    },
+    body: JSON.stringify(body),
+  });
 
 /**
  * Like `post`, but gives nothing back if the backend is down or too slow.
@@ -99,9 +66,13 @@ async function readAnswer(response: Response): Promise<Answer> {
 /** The answer when the backend can't be reached. Used by: askBackend, startSession. */
 const unreachable: Answer = { ok: false, code: "UNREACHABLE" };
 
-/** This visitor's session cookie, if they have one. Used by: endSession, getManager. */
+/** This visitor's session cookie, if they have one. Used by: endSession, getManager, getToken. */
 const sessionCookie = async () =>
   (await cookies()).getAll().find(({ name, value }) => name.endsWith(COOKIE_NAME) && value);
+
+/** The session cookie as the backend expects it. Used by: endSession, getToken. */
+const asHeader = ({ name, value }: { name: string; value: string }) =>
+  `${name}=${encodeURIComponent(value)}`;
 
 /** The safety settings for the session cookie. Used by: startSession, endSession. */
 const cookieOptions = (name: string) => ({
@@ -150,7 +121,7 @@ export async function endSession() {
   const cookie = await sessionCookie();
   if (!cookie) return;
   try {
-    await post("sign-out", {}, `${cookie.name}=${encodeURIComponent(cookie.value)}`);
+    await post("sign-out", {}, asHeader(cookie));
   } finally {
     // Even if the backend can't be reached, this device is logged out.
     (await cookies()).set(cookie.name, "", { ...cookieOptions(cookie.name), maxAge: 0 });
@@ -181,3 +152,17 @@ export const getManager = cache(async (): Promise<Manager | null> => {
 export async function requireManager(): Promise<Manager> {
   return (await getManager()) ?? redirect("/login");
 }
+
+/**
+ * A pass that lasts 15 minutes, for reading data as this manager. The database's own rules
+ * then limit it to their team. Null if nobody is logged in.
+ */
+export const getToken = cache(async (): Promise<string | null> => {
+  await io();
+  const cookie = await sessionCookie();
+  if (!cookie) return null;
+  const response = await sendToBackend("/auth/token", { headers: { cookie: asHeader(cookie) } });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error("Can't check the login.");
+  return ((await response.json()) as { token: string }).token;
+});

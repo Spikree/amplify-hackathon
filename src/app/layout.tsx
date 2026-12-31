@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cabin, Caprasimo } from "next/font/google";
+import { Cabin, Caprasimo, Geist } from "next/font/google";
 import "./globals.css";
 
 const display = Caprasimo({
@@ -11,6 +11,13 @@ const display = Caprasimo({
 const body = Cabin({
   variable: "--font-cabin",
   subsets: ["latin"],
+});
+
+// Only the dashboard uses this, so other pages don't load it early.
+const dashboard = Geist({
+  variable: "--font-geist",
+  subsets: ["latin"],
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -28,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en-GB"
       data-scroll-behavior="smooth"
-      className={`${display.variable} ${body.variable}`}
+      className={`${display.variable} ${body.variable} ${dashboard.variable}`}
     >
       <body>{children}</body>
     </html>

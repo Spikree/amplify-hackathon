@@ -1,9 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { backendEnv, backendUrl, linkSentTo, newEmail } from "../local-backend";
+import {
+  backendUrl,
+  confirmedAccount,
+  linkSentTo,
+  newEmail,
+  testPassword as password,
+} from "../local-backend";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
 
-const password = "correct horse";
 const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 const heading = (page: Page, name: string) => page.getByRole("heading", { name });
 
@@ -16,22 +21,6 @@ async function logIn(page: Page, email: string, word = password) {
   await page.goto("/login");
   await fillIn(page, { Email: email, Password: word });
   await press(page, "Log in");
-}
-
-/** Signs someone up without the screens, for tests about something else. */
-async function confirmedAccount() {
-  const email = newEmail();
-  await fetch(`${backendUrl}/auth/sign-up/email`, {
-    method: "POST",
-    headers: {
-      apikey: backendEnv.AMPLIFY_BACKEND_PUBLISHABLE_KEY,
-      "content-type": "application/json",
-      origin: backendUrl!,
-    },
-    body: JSON.stringify({ name: "Alex", email, password }),
-  });
-  await fetch(await linkSentTo(email));
-  return email;
 }
 
 test("signs up, confirms the email, logs in and logs out", async ({ page, context }) => {
@@ -48,14 +37,14 @@ test("signs up, confirms the email, logs in and logs out", async ({ page, contex
   await expect(page.getByText("Email confirmed.")).toBeVisible();
   await fillIn(page, { Email: email, Password: password });
   await press(page, "Log in");
-  await expect(heading(page, "You’re in, Alex Reed")).toBeVisible();
+  await expect(heading(page, "Welcome, Alex Reed")).toBeVisible();
 
   const [session] = await context.cookies();
   expect(session).toMatchObject({ httpOnly: true, sameSite: "Lax" });
   await page.reload();
-  await expect(heading(page, "You’re in, Alex Reed")).toBeVisible();
+  await expect(heading(page, "Welcome, Alex Reed")).toBeVisible();
   await page.goto("/login");
-  await expect(page).toHaveURL("/app");
+  await expect(page).toHaveURL("/app/new");
 
   await press(page, "Log out");
   await expect(page).toHaveURL("/login");
@@ -92,7 +81,7 @@ test("sets a new password from an emailed link, once", async ({ page }) => {
   await logIn(page, email);
   await expect(page.getByText("That email and password don’t match.")).toBeVisible();
   await logIn(page, email, "a better password");
-  await expect(heading(page, "You’re in, Alex")).toBeVisible();
+  await expect(heading(page, "Welcome, Alex")).toBeVisible();
 
   // The used link stops at Amplify's own error page, and the old form no longer works either.
   await page.goto(link);

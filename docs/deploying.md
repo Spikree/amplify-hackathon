@@ -24,7 +24,7 @@ npm run test:backend     # database and login, needs the local backend
 npm run build && npx playwright test
 ```
 
-The browser tests run the site on port 3123, and the backend only trusts one address at a time. Start it for them with `PORT=3123 aws amplifygen3 local run`. Without a backend, the login tests are skipped.
+The tests run their own copy of the site next to yours, so you can leave the app open. Without a backend, the browser tests for logins and teams are skipped.
 
 ## To preview
 
@@ -50,7 +50,7 @@ aws amplifygen3 deploy
 
 - **The first deploy after adding `backend` to `amplify.jsonc` creates a real database and login service in AWS.** It can sit at `Queued` for up to an hour while that happens.
 - It applies `migrations/` before it builds the site. If the build then fails, the database has still changed.
-- Warnings called `no_api_grant` are expected. They say the public data API can't read our tables, which is what we want.
+- Warnings called `no_api_grant` are expected. They list tables the data API can't read, which is what we want until a page needs one.
 
 **3. Check it worked**
 

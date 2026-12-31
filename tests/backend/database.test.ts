@@ -145,11 +145,11 @@ describe("the database", () => {
       ).rejects.toMatchObject({ code: "23514" });
   });
 
-  it("gives the public Data API nothing", async () => {
+  it("gives the public Data API nothing without a login", async () => {
     const { rows } = await inTransaction((db) =>
       db.query("select tablename, rowsecurity from pg_tables where schemaname = 'public'"),
     );
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(17);
     for (const { tablename, rowsecurity } of rows) {
       expect(rowsecurity, tablename).toBe(true);
       const answer = await fetch(`${backendUrl}/rest/${tablename}`, { headers: { apikey: "hpk_v1.local" } });

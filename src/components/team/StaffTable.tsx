@@ -1,0 +1,244 @@
+"use client";
+
+import { MoreHorizontal, Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { removePerson } from "@/lib/team";
+import type { Person, Team } from "@/server/team";
+import { Face } from "./Face";
+import { PageHeader } from "./PageHeader";
+import { ConfirmDialog } from "./parts";
+import { PersonSheet } from "./PersonSheet";
+import { nameRows, Names, ShowMore } from "./ShowMore";
+import { asHours } from "./words";
+
+export function StaffTable({ team }: { team: Team }) {
+  const [search, setSearch] = useState("");
+  const [skill, setSkill] = useState("");
+  const [open, setOpen] = useState<{ edit?: Person } | null>(null);
+  const [removing, setRemoving] = useState<Person | null>(null);
+
+  const names = new Map(team.skills.map(({ id, name }) => [id, name]));
+  const wanted = search.trim().toLowerCase();
+  const shown = team.staff.filter(
+    (person) =>
+      (!skill || person.staff_skills.some(({ skill_id }) => skill_id === skill)) &&
+      [person.display_name, person.phone, person.email].some((text) =>
+        text?.toLowerCase().includes(wanted),
+      ),
+  );
+  const addButton = (
+    <Button onClick={() => setOpen({})}>
+      <Plus /> Add person
+    </Button>
+  );
+
+  return (
+    <>
+      <PageHeader title="Staff" description="The people on your rota. They don’t need an account.">
+        {team.staff.length > 0 && addButton}
+      </PageHeader>
+      {team.staff.length === 0 ? (
+        <Empty className="rounded-xl bg-card shadow-card py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Users />
+            </EmptyMedia>
+            <EmptyTitle>No staff yet</EmptyTitle>
+            <EmptyDescription>
+              Add the people you put on shifts, with the skills each of them has.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>{addButton}</EmptyContent>
+        </Empty>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-3 pb-4">
+            <div className="relative min-w-48 flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search staff"
+                placeholder="Search staff"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <NativeSelect
+              aria-label="Filter by skill"
+              className="max-w-60 truncate"
+              value={skill}
+              onChange={(event) => setSkill(event.target.value)}
+            >
+              <NativeSelectOption value="">All skills</NativeSelectOption>
+              {team.skills.map(({ id, name }) => (
+                <NativeSelectOption key={id} value={id}>
+                  {name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="overflow-hidden rounded-xl bg-card shadow-card">
+            {/* Fixed columns, so one long name can’t push the others off the side. */}
+            <Table className="table-fixed">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead className="hidden lg:table-cell">Skills</TableHead>
+                  <TableHead className="hidden w-64 xl:table-cell">Contact</TableHead>
+                  <TableHead className="hidden w-28 text-right sm:table-cell">Weekly limit</TableHead>
+                  <TableHead className="w-14">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((person) => {
+                  const skills = person.staff_skills
+                    .flatMap(({ skill_id }) => names.get(skill_id) ?? [])
+                    .sort();
+                  const popup = {
+                    title: `${person.display_name}: skills`,
+                    count: `${skills.length} skills`,
+                  };
+                  return (
+                    <TableRow key={person.id}>
+                      <TableCell className="py-3 pl-4 whitespace-normal">
+                        <div className="flex items-center gap-3">
+                          <Face name={person.display_name} />
+                          <div className="min-w-0">
+                            <p className="break-words font-semibold">{person.display_name}</p>
+                            <p className="break-words text-muted-foreground lg:hidden">
+                              {skills.length ? <Names names={skills} {...popup} /> : "No skills yet"}
+                            </p>
+                            <p className="break-words text-muted-foreground xl:hidden">
+                              {person.phone ?? person.email}
+                            </p>
+                            {person.contact_agreed_at && (
+                              <div className="pt-1 xl:hidden">
+                                <CanAsk />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden whitespace-normal lg:table-cell">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <ShowMore
+                            most={8}
+                            list={nameRows(skills)}
+                            className="pl-1 text-xs"
+                            {...popup}
+                          >
+                            {skills.map((name) => (
+                              <Badge key={name} variant="secondary" className="max-w-full shrink">
+                                <span className="truncate">{name}</span>
+                              </Badge>
+                            ))}
+                          </ShowMore>
+                          {!skills.length && (
+                            <span className="text-muted-foreground">No skills yet</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden xl:table-cell">
+                        <p>{person.phone}</p>
+                        <p className="truncate text-muted-foreground">{person.email}</p>
+                        {person.contact_agreed_at && (
+                          <div className="pt-1">
+                            <CanAsk />
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                        {asHours(person.max_week_minutes)} hrs
+                      </TableCell>
+                      <TableCell>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Actions for ${person.display_name}`}
+                            >
+                              <MoreHorizontal />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onSelect={() => setOpen({ edit: person })}>
+                              <Pencil /> Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => setRemoving(person)}
+                            >
+                              <Trash2 /> Remove
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!shown.length && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                      Nobody matches. Try another name or skill.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      )}
+      {open && <PersonSheet person={open.edit} team={team} onClose={() => setOpen(null)} />}
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.display_name}?`}
+          description="This clears their name and contact details for good."
+          confirm="Remove"
+          change={() => removePerson(removing.id)}
+          onClose={(done) => {
+            if (done) toast.success(`${removing.display_name} removed`);
+            setRemoving(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** They've agreed to be contacted about covering shifts. */
+const CanAsk = () => (
+  <Badge variant="outline" className="border-board-green text-board-green">
+    <PhoneCall /> OK to ask
+  </Badge>
+);

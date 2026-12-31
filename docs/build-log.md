@@ -228,3 +228,46 @@ Two things to plan for:
 **What went wrong and how we fixed it:** removing the `io()` call looked safe, because the code already reads cookies. A side-by-side test showed Next.js then logs errors when it prepares pages early, so we kept it.
 
 **Cost:** $0.
+
+## 2026-12-31: Stage 2, step 3: team setup
+
+**What we did:** used the `aws-amplify` skill to add the database access rules and an invites table. Managers can now create a team, add skills and staff, set work limits, and invite or remove other managers. We added `zod` to check input. Staff can have a phone number and an email, both optional. Nothing was deployed.
+
+**Decision:** pages read team data with the manager's own login, so the database itself keeps teams apart. Saving still uses the server's login, with the team checked in code.
+
+**How we checked it:** 9 new tests on the local backend cover not logged in, wrong team and bad input for each action, used and expired invites, and two managers removing each other at once. Browser tests set up a team and join it from an invite, on desktop and phone sizes.
+
+**What went wrong and how we fixed it:**
+
+- We first planned to have the server switch to a limited database role. Amplify's database login can't switch roles or create one, so reading goes through the data API instead.
+- The test for two managers removing each other was really running as one person. It now runs as two.
+
+**Cost:** $0.
+
+## 2026-12-31: Dashboard redesign
+
+**What we did:** the first team page was one long stack of forms and looked unfinished. We rebuilt it with shadcn/ui: a sidebar, an overview, a searchable staff table, side panels for editing, and separate pages for skills, managers and settings. The overview points out skills that only one person has. The `aws-amplify` skill was not used, because this is design work. Nothing was deployed.
+
+The first version still looked plain, so we did a second pass after looking at real scheduling and shop apps on Mobbin. It has a lighter sidebar, softer cards, a "Who can do what" grid that marks skills with no backup, and a "Needs attention" list.
+
+**What went wrong and how we fixed it:**
+
+- Most login tests failed while the app was open, because the local backend trusts one address at a time. Tests now run next to the open app, at the address the backend trusts.
+- Two of the library's files broke our lint rules, so we rewrote those parts.
+- On a phone, pop-up messages covered the menu button for a few seconds. A slow test led us to it. They now appear at the bottom.
+
+**Cost:** $0.
+
+## 2026-12-31: Dashboard stress test
+
+**What we did:** loaded a team with 40 skills and 150 people, where one person had every skill, one skill belonged to everyone, and some names were as long as the app allows. The `aws-amplify` skill was not used. Nothing was deployed.
+
+**What went wrong and how we fixed it:**
+
+- The whole Overview page scrolled sideways. Now only the skills grid scrolls, and its skill names, people and totals stay in view.
+- One long name pushed columns off the staff table, so the columns now have fixed widths.
+- Long lists of skills, people and warnings are cut short, with a button that opens the full list in a pop-up.
+- In the edit panel, phone and email sat below every skill, and long skill names ran off the side. Skills now come last and wrap.
+- A browser test now repeats all this at six screen widths, from small phones to desktop.
+
+**Cost:** $0.

@@ -23,6 +23,7 @@ flowchart LR
 | Site | Next.js and TypeScript on Amplify Gen 3 | One codebase, already deploying |
 | Solver | Pure TypeScript in a Web Worker | Instant, and uses no free-plan compute |
 | Server | Next.js server routes | The browser cannot be trusted, so re-check everything |
+| Dashboard | shadcn/ui, copied into `src/components/ui` | Tested, accessible parts that we can restyle |
 | Data | Amplify Postgres | Relational data, real transactions |
 | Login | Amplify Auth, managers only, through our server | Page scripts never see the session. Staff use private links |
 | AI | Bedrock, photo import only | Repairs never depend on AI |
@@ -261,6 +262,7 @@ create table staff (
   team_id uuid not null references teams(id) on delete cascade,
   display_name text not null,
   phone text,
+  email text,
   contact_agreed_at timestamptz,
   max_week_minutes int not null check (max_week_minutes >= 0),
   link_token_hash bytea unique,
@@ -421,24 +423,43 @@ create index on shifts (rota_week_id);
 create index on staff_windows using gist (staff_id, during);
 create index on events (team_id, at);
 
--- Every table has row level security on, with no grants and no policies.
--- So Amplify's public data API can read nothing, and only our server reaches the data.
+-- One team per person for now.
+alter table team_managers add constraint one_team_per_manager unique (user_id);
+
+-- Deleted when used or cancelled, so each link works once.
+create table team_invites (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references teams(id) on delete cascade,
+  token_hash bytea not null unique,
+  created_by text not null references auth."user"(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '7 days'
+);
+
+-- Every table has row level security on. Logged-in managers may read their own team's rows
+-- in the tables the app needs, and may never write through the data API.
+create function app.my_team_ids() returns setof uuid
+language sql stable security definer set search_path = ''
+as $$ select team_id from public.team_managers where user_id = (select auth.uid()) $$;
+create policy own_team on staff for select to authenticated
+  using (team_id in (select app.my_team_ids())); -- and the same on the other tables
 ```
 
 Notes:
 - **`no_double_booking`** makes Postgres refuse overlapping shifts even if the code has a bug. It is checked at commit, so people can trade shifts in one transaction. The other rules are checked in code.
 - **All data goes through our server.** The browser never talks to the database or the data API.
-- **Our server's database login skips row level security.** So every query must include the team, and the team must come from the login or staff link, never from the request. Each route needs a test for the wrong team.
+- **Reading** (`getTeam()` in `src/server/team.ts`) uses the data API with the manager's own login, so the database only returns their team, even if our code has a mistake.
+- **Saving** (`changeTeam()`) uses the server's own database login, which skips those rules and can't switch to a limited role. The team comes from the login, never from the request, and every query must include it. Each action needs a test for the wrong team.
+- **A new table** needs a policy and a `select` grant before the app can read it.
 - **Creating a team** adds the team and its first manager together, in one transaction.
 - **The log** also refuses `truncate`. It isn't linked to `teams`, so deleting a team leaves its log entries, which hold only IDs.
-- **Removing staff:** clear the name, phone and link, and set `active` to false. Their events then hold only an ID.
+- **Removing staff:** clear the name, phone, email and link, and set `active` to false. Their events then hold only an ID.
 - **Fairness count:** `cover_applied` events in the last 28 days.
 
 ## 6. Server routes
 
 | Route | Does |
 |---|---|
-| `POST /api/teams` | Create a team and its first manager |
 | `POST /api/incidents` | Mark someone as out |
 | `POST /api/repairs` | Validate and save a proposed repair |
 | `POST /api/incidents/:id/responses` | Record yes, no or no answer |
@@ -446,7 +467,7 @@ Notes:
 | `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
 | `POST /api/import/photo` | Read a rota photo (stage 3) |
 
-Signing up, logging in and out, and password resets are Server Actions in `src/lib/auth.ts`.
+Server Actions handle accounts (`src/lib/auth.ts`) and team setup, staff and invites (`src/lib/team.ts`).
 
 Every route validates its input with a schema, finds the team from the login or link rather than the request body, and returns errors as `{ code, message }`.
 
@@ -483,7 +504,7 @@ Checked in December 2026. Confirm them again before launch.
 
 Details and sources are in `docs/build-log.md`.
 
-1. **Who is logged in:** our server asks Amplify Auth, using the session cookie. Row level security isn't used for this, because only our server reads the data.
+1. **Who is logged in:** our server asks Amplify Auth, using the session cookie. For reading, it swaps the cookie for a 15-minute pass, and row level security uses that to find the team.
 2. **`btree_gist`:** allowed, and tested on the local database.
 3. **Transactions:** `pg`, connected with `@aws-amplifygen3/db-js`, through `inTransaction()` in `src/server/db.ts`. The login is `amplify_admin`, which skips row level security.
 4. **Bedrock:** see the build log. Still to confirm with this account before stage 3.
@@ -499,7 +520,7 @@ Details and sources are in `docs/build-log.md`.
 | Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
-| Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API reads nothing |
+| Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Apply | Old version, repeated request, failure halfway |
 | Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run |
