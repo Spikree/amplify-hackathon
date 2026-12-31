@@ -3,6 +3,7 @@ import { backendEnv, testHost, testOrigin, testPort } from "./tests/local-backen
 
 // Uses the Chrome already on this computer. Run `npm run build` first.
 // The login and team tests also need the local backend: `aws amplifygen3 local run`.
+// "Browser has been closed" on a Mac: see Tests in docs/deploying.md.
 export default defineConfig({
   testDir: "tests/browser",
   fullyParallel: true,

@@ -88,6 +88,8 @@ Each repair lists who to call, soonest shift first, with a `tel:` link and three
 | **No answer** | Try the next option, but keep them as a backup |
 
 - After a "no", keep the changes people already agreed to if a repair still exists. If not, ask the manager before dropping one.
+- A "no" doesn't undo that person's earlier yes to another shift.
+- A yes given before the shift starts still counts after it has started.
 - **The rota changes only when everyone in the repair has said yes.**
 - A "no" never affects future ranking.
 
@@ -143,6 +145,13 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
 - **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.
 - **Time away:** the manager records someone's first and last day away. Covered never asks why. The rota warns if they are down to work, and repairs never pick them.
+- **Finding cover on the saved rota** works like the demo. "Someone's out" is on the Overview, the rota and each shift. The manager picks the person, then one shift, that day or the rest of the week.
+- **Every step is saved as it happens,** so the page can be closed, or another manager can carry on. A team has one repair at a time, and anyone else who is out joins it.
+- **People who haven't said it's OK to ask** are only suggested when nobody else can cover, and the call list says so.
+- **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
+- **If someone can come in after all,** they leave the repair, and it's called off if nobody else is out.
+- **Once the rota has changed,** it can only be changed back by hand, because people have been told.
+- **History:** the Overview shows the last 20 times cover was needed, what happened, and how long it took. It never says why someone was off.
 - **Removing someone** empties their upcoming shifts. The time zone can't change once there are shifts or time away.
 - **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
 - A repair made from an old version of the rota is refused, and the solver runs again.

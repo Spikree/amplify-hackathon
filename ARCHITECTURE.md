@@ -11,7 +11,7 @@ flowchart LR
   subgraph Browser
     UI[Next.js UI] <--> W[Web Worker: solver]
   end
-  UI --> API[Next.js server routes]
+  UI --> API[Next.js server]
   API --> V[Same solver module: validate]
   API --> DB[(Amplify Postgres)]
   API --> B[Amazon Bedrock: photo import]
@@ -22,7 +22,7 @@ flowchart LR
 |---|---|---|
 | Site | Next.js and TypeScript on Amplify Gen 3 | One codebase, already deploying |
 | Solver | Pure TypeScript in a Web Worker | Instant, and uses no free-plan compute |
-| Server | Next.js server routes | The browser cannot be trusted, so re-check everything |
+| Server | Next.js Server Actions and routes | The browser cannot be trusted, so re-check everything |
 | Buttons, forms and pop-ups | shadcn/ui, copied into `src/components/ui` | Tested, accessible parts that we can restyle, shared by the whole site |
 | Data | Amplify Postgres | Relational data, real transactions |
 | Login | Amplify Auth, managers only, through our server | Page scripts never see the session. Staff use private links |
@@ -35,15 +35,17 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 ```text
 src/
   solver/        pure logic: no React, database, clock or network
-    types.ts  rules.ts  solve.ts  reasons.ts  plan.ts  bruteForce.ts  stress.ts
+    types.ts  rules.ts  shareOut.ts  solve.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
   rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
     time.ts  week.ts  edit.ts
+  repair/        pure logic for finding cover: who to call, what to say, and what to ask the solver
+    calls.ts  words.ts  saved.ts  team.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and import services
-  lib/           Server Actions: auth, team, rota
+  lib/           Server Actions: auth, team, rota, repairs
   app/           demo, app, me/[token], api
-  components/
+  components/    rota/ is the week, repair/ is finding cover on it
 migrations/      the database, one file per change
 tests/
 docs/build-log.md
@@ -82,7 +84,7 @@ export type SolveInput = {
   shifts: Shift[];
   assignments: Assignment[];
   absences: { staffId: Id; range: Range }[];
-  /** People who said no, or are being skipped, in this incident. */
+  /** People who said no in this incident. They keep any shift they said yes to before that. */
   excludedStaffIds: Id[];
   /** People who only get a shift when nobody else can take it. */
   lastResortIds: Id[];
@@ -218,26 +220,29 @@ sequenceDiagram
   participant D as Postgres
   M->>A: Sam's out
   A->>D: Save incident and absence
-  M->>S: Solve
+  A-->>S: The rota, who is out, what people said
   S-->>M: Best repair, reasons, who to call
-  M->>A: Save proposal, then yes / no / no answer
-  A->>D: Record each response
-  M->>A: Apply repair
-  A->>D: Begin, lock week, check version
-  A->>A: Re-check every rule
-  A->>D: Update rota, bump version, log, commit
+  loop Each call
+    M->>A: Yes, no or no answer
+    A->>D: Save it
+    S-->>M: Another repair, if it's needed
+  end
+  M->>A: Change the rota
+  A->>D: Begin, lock the team and weeks, check versions
+  A->>A: Re-check every yes and every rule
+  A->>D: Update rota, bump versions, log, commit
 ```
 
-**Applying a repair, in one transaction:**
-1. Lock the `teams` row, then the `rota_weeks` row.
-2. If the repair is already applied, return success and change nothing.
-3. If `version` differs from the repair's `base_version`, roll back and return 409.
-4. Check that everyone has said yes, then re-check every rule on fresh data.
-5. Update the assignments, add 1 to `version`, write events, mark the repair applied.
+**A repair is only saved once it's used.** Until then the browser works it out from the saved rota, who is out and what people have said, so another manager can carry on from the same place. The page reads all of that again when someone comes back to it, such as after a phone call.
 
-If shifts in two weeks are affected, lock both week rows in date order and check both versions.
+**Applying a repair** (`applyRepair()`), in one transaction:
+1. Lock the `teams` row, then the `rota_weeks` rows in date order.
+2. If this repair is already applied, return success and change nothing. The browser makes its ID, so sending it twice is safe.
+3. If the incident is finished, or a week's `version` isn't the one the repair was worked out from, refuse. The page then works out a new one.
+4. Check the repair on fresh data with `solver/check.ts`: every shift that needs cover is dealt with, everyone has said yes to exactly this, and no rule is broken. It shares the rules with the search but **not** the code.
+5. Update the assignments, add 1 to each `version`, save the repair, write events and close the incident.
 
-Repair states: `proposed`, `applied`, `replaced`, `cancelled`.
+Repair states: `proposed`, `applied`, `replaced`, `cancelled`. Only `applied` is used so far.
 
 ## 5. Database
 
@@ -357,8 +362,12 @@ create table incidents (
   team_id uuid not null references teams(id) on delete cascade,
   opened_at timestamptz not null default now(),
   covered_at timestamptz,
+  -- The rota has been changed, or it was called off.
+  closed_at timestamptz,
   unique (team_id, id)
 );
+-- One repair fits everybody who is out.
+create unique index one_open_incident on incidents (team_id) where closed_at is null;
 
 -- No reason column, on purpose.
 create table absences (
@@ -408,7 +417,8 @@ create table repair_changes (
   foreign key (team_id, to_staff_id) references staff(team_id, id)
 );
 
--- A "yes" is for one exact shift. A "no" leaves the person out of this incident.
+-- A "yes" is for one exact shift. A "no" leaves the person out of this incident, apart from any
+-- other shift they had already said yes to.
 create table responses (
   team_id uuid not null,
   incident_id uuid not null,
@@ -421,6 +431,7 @@ create table responses (
   foreign key (team_id, staff_id) references staff(team_id, id),
   foreign key (team_id, shift_id) references shifts(team_id, id) on delete cascade
 );
+create unique index one_yes_per_shift on responses (incident_id, shift_id) where response = 'yes';
 
 -- IDs only: no names, phone numbers or absence reasons.
 create table events (
@@ -443,6 +454,12 @@ end $$;
 create trigger events_append_only
   before update or delete on events
   for each row execute function app.block_event_changes();
+
+-- How many shifts each person has covered lately. It runs as whoever is asking.
+create view recent_covers with (security_invoker = true) as
+  select team_id, staff_id, count(*)::int as covers from events
+  where kind = 'cover_applied' and at > now() - interval '28 days'
+  group by team_id, staff_id;
 
 create index on assignments (staff_id);
 create index on shifts (rota_week_id);
@@ -474,34 +491,40 @@ create policy own_team on staff for select to authenticated
 Notes:
 - **`no_double_booking`** makes Postgres refuse overlapping shifts even if the code has a bug. It is checked at commit, so people can trade shifts in one transaction. The other rules are checked in code.
 - **All data goes through our server.** The browser never talks to the database or the data API.
-- **Reading** (`getTeam()` in `src/server/team.ts`, `getRota()` in `src/server/rota.ts`) uses the data API with the manager's own login, so the database only returns their team, even if our code has a mistake.
+- **Reading** (`getTeam()` in `src/server/team.ts`, `getRota()` in `src/server/rota.ts`, `getOpenRepair()` in `src/server/repairs.ts`) uses the data API with the manager's own login, so the database only returns their team, even if our code has a mistake.
 - **Saving** (`changeTeam()`) uses the server's own database login, which skips those rules and can't switch to a limited role. The team comes from the login, never from the request, and every query must include it. Each action needs a test for the wrong team.
 - **A new table** needs a policy and a `select` grant before the app can read it.
-- **One change at a time:** changing shifts, opening hours or the time zone, adding time away and removing someone all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
-- **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them.
+- **One change at a time:** changing shifts, opening hours or the time zone, adding time away, removing someone and every step of finding cover all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
+- **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them. Changing one by hand drops any yes to it, because they agreed to how it was before.
+- **One repair at a time:** a team has one open incident, and anyone else who is out joins it. Someone who is out counts as away everywhere else too, such as when copying a week.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
 - **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.
 - **Times:** the page sends clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
 - **Size limit:** the data API returns at most 1,000 rows for each list, so a week can hold 1,000 shifts.
 - **Creating a team** adds the team and its first manager together, in one transaction.
 - **The log** also refuses `truncate`. It isn't linked to `teams`, so deleting a team leaves its log entries, which hold only IDs.
-- **Removing staff:** empty their upcoming shifts, clear the name, phone, email and link, and set `active` to false. Their events then hold only an ID.
-- **Fairness count:** `cover_applied` events in the last 28 days.
+- **Removing staff:** empty their upcoming shifts, take them out of any open repair, clear the name, phone, email and link, and set `active` to false. Their events then hold only an ID.
+- **Fairness count:** `cover_applied` events in the last 28 days, through the `recent_covers` view.
 
-## 6. Server routes
+## 6. Server Actions and routes
+
+Everything a manager does is a Server Action:
+
+| File | Does |
+|---|---|
+| `src/lib/auth.ts` | Sign up, log in, log out and reset a password |
+| `src/lib/team.ts` | Teams, skills, staff, managers and invites |
+| `src/lib/rota.ts` | Shifts, copying a week, opening hours and time away |
+| `src/lib/repairs.ts` | Mark someone as out or back in, save or undo an answer, start again, change the rota |
+
+Two routes are still to come:
 
 | Route | Does |
 |---|---|
-| `POST /api/incidents` | Mark someone as out |
-| `POST /api/repairs` | Validate and save a proposed repair |
-| `POST /api/incidents/:id/responses` | Record yes, no or no answer |
-| `POST /api/repairs/:id/apply` | Apply, using the steps in section 4 |
 | `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
 | `POST /api/import/photo` | Read a rota photo (stage 3) |
 
-Server Actions handle accounts (`src/lib/auth.ts`), team setup, staff and invites (`src/lib/team.ts`), and the rota, opening hours and time away (`src/lib/rota.ts`).
-
-Every route validates its input with a schema, finds the team from the login or link rather than the request body, and returns errors as `{ code, message }`.
+Every action and route validates its input with a schema, and finds the team from the login or link rather than the request. When one refuses, it returns a message to show, and routes add a code.
 
 ## 7. Security and privacy
 
@@ -556,8 +579,8 @@ Details and sources are in `docs/build-log.md`.
 | Changing the rota | What each drag, press and copy does, undoing it, a change from an out-of-date page |
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
-| Apply | Old version, repeated request, failure halfway |
-| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
+| Finding cover | Who is out and for how long, each answer, a second person out, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
+| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 
 ## 12. Rules for the coding agent
 

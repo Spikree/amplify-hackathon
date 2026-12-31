@@ -370,3 +370,33 @@ The `aws-amplify` skill was not used, because the database and login didn't chan
 - With many shifts at once, the word "Nobody" was off the side of the screen. It now stays in view.
 
 **Cost:** $0.
+
+## 2026-12-31: Stage 2, step 5: finding cover on the saved rota
+
+**What we did:** "Someone's out" now works on a team's own rota, not only in the demo. On a new branch, `repairs`:
+
+- Pick who is out, for one shift, the day or the rest of the week. It never asks why.
+- The page shows what would fix it, who to call and why them, or why nobody can. Each answer is saved straight away, so another manager can carry on.
+- Once everyone has said yes, one button changes the rota. The Overview keeps a history of what happened and how long it took.
+- The demo and the saved rota share the same panel, wording and rules.
+
+We used the `aws-amplify` skill for the database: each team has one repair at a time, each shift has one yes, managers can read only their own team's repairs, and a view counts who has covered lately. Nothing was deployed and no packages were added.
+
+**Decisions:**
+
+- The server checks everything again before it changes the rota: the login, the team, every yes and every rule. That check is separate from the code that finds a repair, so a mistake in one can't hide in the other. It saves the whole repair or none of it.
+- If the rota changed in the meantime, the repair is refused and the page works out a new one.
+- People who haven't said it's OK to ask are only suggested when nobody else can cover, with a note saying so.
+- There is no undo once the rota has changed, because people have been told. It can still be changed by hand.
+- Finding cover uses Server Actions, like the rest of the app, instead of the API routes we first planned.
+
+**How we checked it:** all 127 logic, 75 backend and 55 browser tests pass. New ones cover each answer, two managers finishing at the same moment, a failure halfway, a rota that changed, another team's repair, bad input and no login. We also tried it with the team of 150 people, on desktop and phone sizes.
+
+**What went wrong and how we fixed it:**
+
+- With someone off all week, the solver spent its time looking for swaps and left shifts empty that people could simply take. It now tries that first. In the team of 150, one person's week off went from 7 empty shifts to none, in well under a second.
+- In the demo, picking the last of the other ways to fix it and then pressing "Said yes" left the panel blank. A test now covers it.
+- A whole week of cover read like a long list of nearly the same sentence. The same cover on several days is now one sentence.
+- Three browser tests failed, but only when all of them ran together, with "browser has been closed". The Mac's own log had the answer: macOS closes a hidden Chrome after 30 seconds if Chrome isn't allowed to run in the background, and the tests had just become longer than that. The app was fine. We now run them in three shorter parts, as described in `docs/deploying.md`.
+
+**Cost:** $0.
