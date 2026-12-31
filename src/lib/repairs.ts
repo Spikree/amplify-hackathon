@@ -1,0 +1,449 @@
+"use server";
+
+import { z } from "zod";
+import { solverInput, type Answer, type Reply } from "@/repair/saved";
+import { parseRange } from "@/rota/time";
+import type { RotaPerson, RotaShift } from "@/rota/week";
+import type { Db } from "@/server/db";
+import { closeIfNobodyIsOut, forgetCoverFor, record } from "@/server/repairs";
+import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
+import { changeTeam, lockTeam } from "@/server/team";
+import { findFault, type Fault } from "@/solver/check";
+import type { Id } from "@/solver/types";
+
+/** Everything a manager can do while someone is out. */
+
+// ---------- Helpers: only used in this file ----------
+
+/** The most shifts, or people, in one repair. */
+const MOST = 500;
+const ids = z
+  .array(id, gone)
+  .max(MOST, gone)
+  .transform((all) => [...new Set(all)]);
+const someIds = ids.refine((all) => all.length > 0, gone);
+const reply = z.enum(["yes", "no", "no_answer"], gone);
+
+/** Used by: markOut. */
+const outDetails = z.object(
+  {
+    staffId: id,
+    shiftId: id,
+    length: z.enum(["shift", "day", "week"], "Choose how long they’re out."),
+  },
+  "Choose who is out.",
+);
+
+/** Used by: saveAnswer. */
+const answerDetails = z.object({ incidentId: id, staffId: id, shiftIds: someIds, reply }, gone);
+
+/** Used by: takeBack. */
+const wrongAnswer = z.object({ incidentId: id, staffId: id, reply }, gone);
+
+/** Used by: applyRepair. */
+const repairDetails = z.object(
+  {
+    id,
+    incidentId: id,
+    changes: z.array(z.object({ shiftId: id, staffId: id }, gone), gone).max(MOST, gone),
+    uncovered: ids,
+    versions: z
+      .array(z.object({ week: z.string(gone).max(10, gone), version: z.int(gone) }, gone), gone)
+      .max(MOST, gone),
+    provenBest: z.boolean(gone),
+  },
+  gone,
+);
+
+const changed = "The rota or team has changed since this was worked out, so nothing was saved.";
+const faults: Record<Fault, string> = {
+  OUT_OF_DATE: changed,
+  BREAKS_A_RULE: changed,
+  NOT_AGREED: "Not everyone has said yes to this yet, so nothing was saved.",
+};
+
+/** Stops the change if this was finished, perhaps by another manager. Used by: everything except markOut and cancelOut. */
+async function mustBeOpen(db: Db, teamId: string, incidentId: string) {
+  const { rowCount } = await db.query(
+    "select 1 from incidents where team_id = $1 and id = $2 and closed_at is null",
+    [teamId, incidentId],
+  );
+  if (!rowCount) throw new Refusal("This has already been sorted out. Here’s the rota as it is now.");
+}
+
+/** What the solver would be told if it were asked again right now. Used by: applyRepair. */
+async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id[], shiftIds: Id[]) {
+  const about = [teamId, incidentId];
+  const { rows: teams } = await db.query(
+    'select timezone as zone, min_rest_minutes as "minRestMinutes" from teams where id = $1',
+    [teamId],
+  );
+  const { rows: absences } = await db.query(
+    `select id, staff_id as "staffId", during::text from absences
+     where team_id = $1 and incident_id = $2 and cancelled_at is null`,
+    about,
+  );
+  const { rows: answers } = await db.query(
+    `select staff_id as "staffId", shift_id as "shiftId", response as reply from responses
+     where team_id = $1 and incident_id = $2`,
+    about,
+  );
+  const people = [...absences.map(({ staffId }) => staffId), ...staffIds];
+  const { rows: staff } = await db.query(
+    `select p.id, p.display_name as name, p.max_week_minutes as "maxWeekMinutes",
+       array(select skill_id::text from staff_skills where staff_id = p.id) as "skillIds",
+       array(
+         select during::text from staff_windows where staff_id = p.id and kind = 'unavailable'
+         union all
+         select during::text from absences where staff_id = p.id and cancelled_at is null
+       ) as away
+     from staff p where p.team_id = $1 and p.id = any($2) and p.active`,
+    [teamId, people],
+  );
+  // Every shift these people have, because rest and hours depend on those too.
+  const { rows: shifts } = await db.query(
+    `select s.id, w.week_start::text as week, s.skill_id as "skillId", a.staff_id as "staffId",
+       s.during::text
+     from shifts s
+     join rota_weeks w on w.id = s.rota_week_id
+     left join assignments a on a.shift_id = s.id
+     where s.team_id = $1 and (s.id = any($2) or a.staff_id = any($3))`,
+    [teamId, shiftIds, people],
+  );
+  return solverInput({
+    team: {
+      ...teams[0],
+      skills: [],
+      hours: [],
+      staff: staff.map(
+        (person): RotaPerson => ({ ...person, away: person.away.map(parseRange), canAsk: true }),
+      ),
+    },
+    shifts: shifts.map(({ during, ...shift }): RotaShift => ({ ...shift, ...parseRange(during) })),
+    repair: {
+      out: absences.map(({ during, ...absence }) => ({ ...absence, range: parseRange(during) })),
+      answers: answers as Answer[],
+      covers: {},
+    },
+    now: Date.now(),
+  });
+}
+
+// ---------- Who is out ----------
+
+export type OutInput = {
+  staffId: string;
+  /** One of their shifts that hasn't started. */
+  shiftId: string;
+  /** Only that shift, all of that day, or that day and the rest of the week. */
+  length: "shift" | "day" | "week";
+};
+
+/** Never asks why. Anyone else who is already out is part of the same repair. */
+export async function markOut(input: OutInput): Promise<SaveResult> {
+  return save(() => {
+    const { staffId, shiftId, length } = check(outDetails, input);
+    return changeTeam(async (db, teamId) => {
+      const { timezone } = await lockTeam(db, teamId);
+      // A night shift belongs to the day it starts. So last night's isn't included, and tonight's
+      // is, right to the end.
+      const { rows } = await db.query(
+        `with picked as (
+           select a.during, (lower(a.during) at time zone $4)::date::timestamp as day
+           from assignments a
+           join staff p on p.id = a.staff_id and p.active
+           where a.team_id = $1 and a.staff_id = $2 and a.shift_id = $3
+         ), days as (
+           select during, day at time zone $4 as first, (
+             case $5 when 'week' then date_trunc('week', day) + interval '7 days'
+               else day + interval '1 day' end
+           ) at time zone $4 as last
+           from picked
+         )
+         select lower(during) <= now() as started, (
+           case $5 when 'shift' then during else tstzrange(
+             greatest(first, (
+               select max(upper(a.during)) from assignments a
+               where a.team_id = $1 and a.staff_id = $2
+                 and (lower(a.during) < first or lower(a.during) <= now())
+             )),
+             greatest(last, (
+               select max(upper(a.during)) from assignments a
+               where a.team_id = $1 and a.staff_id = $2
+                 and lower(a.during) >= first and lower(a.during) < last
+             ))
+           ) end
+         )::text as during
+         from days`,
+        [teamId, staffId, shiftId, timezone, length],
+      );
+      if (!rows[0]) throw new Refusal("They aren’t on that shift any more, so nothing was saved.");
+      if (rows[0].started)
+        throw new Refusal("That shift has already started. You can still change it by hand.");
+
+      const { rows: open } = await db.query(
+        `with old as (
+           select id from incidents where team_id = $1 and closed_at is null
+         ), new as (
+           insert into incidents (team_id) select $1::uuid where not exists (select 1 from old)
+           returning id
+         )
+         select id from old union all select id from new`,
+        [teamId],
+      );
+      const incidentId: string = open[0].id;
+      const { rowCount } = await db.query(
+        `insert into absences (team_id, incident_id, staff_id, during)
+         select $1::uuid, $2::uuid, $3::uuid, $4::tstzrange
+         where not exists (
+           select 1 from absences where team_id = $1 and incident_id = $2 and staff_id = $3
+             and cancelled_at is null and during @> $4::tstzrange
+         )`,
+        [teamId, incidentId, staffId, rows[0].during],
+      );
+      if (!rowCount) return; // They were already marked as out for all of it.
+      // They can't cover for anyone else now.
+      await db.query(
+        `delete from responses
+         where team_id = $1 and incident_id = $2 and staff_id = $3 and response = 'yes'`,
+        [teamId, incidentId, staffId],
+      );
+      await record(db, teamId, incidentId, [{ kind: "out", staffId, shiftId }]);
+    });
+  });
+}
+
+/** They can come in after all. It works for anyone who is out, even once the rota has changed. */
+export async function cancelOut(absenceIds: string[]): Promise<SaveResult> {
+  return save(() => {
+    const absences = check(someIds, absenceIds);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      const { rows } = await db.query(
+        `update absences set cancelled_at = now()
+         where team_id = $1 and id = any($2) and cancelled_at is null
+         returning incident_id as "incidentId", staff_id as "staffId"`,
+        [teamId, absences],
+      );
+      if (rows.length !== absences.length) throw new Refusal(gone);
+      const back = new Map(rows.map((row) => [`${row.incidentId} ${row.staffId}`, row]));
+      for (const { incidentId, staffId } of back.values()) {
+        await forgetCoverFor(db, teamId, incidentId, staffId);
+        await record(db, teamId, incidentId, [{ kind: "back", staffId }]);
+      }
+      await closeIfNobodyIsOut(db, teamId);
+    });
+  });
+}
+
+// ---------- What people say ----------
+
+export type AnswerInput = {
+  incidentId: string;
+  staffId: string;
+  /** The shifts they were asked about. */
+  shiftIds: string[];
+  reply: Reply;
+};
+
+/** Saves what someone said about some shifts. What they said about any others still stands. */
+export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
+  return save(() => {
+    const { incidentId, staffId, shiftIds, reply } = check(answerDetails, input);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      await mustBeOpen(db, teamId, incidentId);
+      const { rows: people } = await db.query(
+        `select display_name as name, exists (
+           select 1 from absences
+           where incident_id = $3 and staff_id = staff.id and cancelled_at is null
+         ) as out
+         from staff where team_id = $1 and id = $2 and active`,
+        [teamId, staffId, incidentId],
+      );
+      if (!people[0]) throw new Refusal(gone);
+      if (people[0].out) throw new Refusal(`${people[0].name} is out too, so they can’t cover.`);
+      const { rows: shifts } = await db.query(
+        "select lower(during) <= now() as started from shifts where team_id = $1 and id = any($2)",
+        [teamId, shiftIds],
+      );
+      if (shifts.length !== shiftIds.length) throw new Refusal(gone);
+      if (reply === "yes") {
+        if (shifts.some(({ started }) => started))
+          throw new Refusal("That shift has already started. You can still change it by hand.");
+        const { rows: taken } = await db.query(
+          `select p.display_name as name from responses r
+           join staff p on p.id = r.staff_id
+           where r.team_id = $1 and r.incident_id = $2 and r.response = 'yes'
+             and r.shift_id = any($3) and r.staff_id <> $4 limit 1`,
+          [teamId, incidentId, shiftIds, staffId],
+        );
+        if (taken[0]) throw new Refusal(`${taken[0].name} has already said yes to that shift.`);
+      }
+      await db.query(
+        `insert into responses (team_id, incident_id, staff_id, shift_id, response)
+         select $1, $2, $3, unnest($4::uuid[]), $5
+         on conflict (incident_id, staff_id, shift_id)
+         do update set response = excluded.response, responded_at = now()`,
+        [teamId, incidentId, staffId, shiftIds, reply],
+      );
+      await record(
+        db,
+        teamId,
+        incidentId,
+        shiftIds.map((shiftId) => ({ kind: reply, staffId, shiftId })),
+      );
+    });
+  });
+}
+
+/** Forgets one kind of answer from someone, for when the wrong button was pressed. */
+export async function takeBack(input: Omit<AnswerInput, "shiftIds">): Promise<SaveResult> {
+  return save(() => {
+    const { incidentId, staffId, reply } = check(wrongAnswer, input);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      await mustBeOpen(db, teamId, incidentId);
+      const { rowCount } = await db.query(
+        `delete from responses
+         where team_id = $1 and incident_id = $2 and staff_id = $3 and response = $4`,
+        [teamId, incidentId, staffId, reply],
+      );
+      if (!rowCount) throw new Refusal(gone);
+      await record(db, teamId, incidentId, [{ kind: "answer_cleared", staffId }]);
+    });
+  });
+}
+
+/** Lets go of every yes, when no repair can keep them all. */
+export async function startAgain(incidentId: string): Promise<SaveResult> {
+  return save(() => {
+    const incident = check(id, incidentId);
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      await mustBeOpen(db, teamId, incident);
+      await db.query(
+        "delete from responses where team_id = $1 and incident_id = $2 and response = 'yes'",
+        [teamId, incident],
+      );
+      await record(db, teamId, incident, [{ kind: "started_again" }]);
+    });
+  });
+}
+
+// ---------- Changing the rota ----------
+
+export type RepairInput = {
+  /** Made by the browser, so sending the same repair twice only changes the rota once. */
+  id: string;
+  incidentId: string;
+  changes: { shiftId: string; staffId: string }[];
+  /** Shifts that will be left empty. The manager has to have seen these. */
+  uncovered: string[];
+  /** Which version of each week this was worked out from. */
+  versions: { week: string; version: number }[];
+  /** Whether the solver was sure nothing better is possible. */
+  provenBest: boolean;
+};
+
+/** Makes every change in a repair, or none of them. Everything is checked again first. */
+export async function applyRepair(input: RepairInput): Promise<SaveResult> {
+  return save(() => {
+    const repair = check(repairDetails, input);
+    const { incidentId, changes, uncovered } = repair;
+    const moved = [...changes.map(({ shiftId }) => shiftId), ...uncovered];
+    return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
+      const done = await db.query("select 1 from repairs where team_id = $1 and id = $2", [
+        teamId,
+        repair.id,
+      ]);
+      if (done.rowCount) return;
+      await mustBeOpen(db, teamId, incidentId);
+
+      const { rows: weeks } = await db.query(
+        `select id, week_start::text as week, version from rota_weeks
+         where team_id = $1 and id in (
+           select rota_week_id from shifts where team_id = $1 and id = any($2)
+         ) order by week_start for update`,
+        [teamId, moved],
+      );
+      const isSame = (week: string, version: number) =>
+        repair.versions.some((used) => used.week === week && used.version === version);
+      if (!weeks.every(({ week, version }) => isSame(week, version))) throw new Refusal(changed);
+
+      const now = await askAgain(
+        db,
+        teamId,
+        incidentId,
+        changes.map(({ staffId }) => staffId),
+        moved,
+      );
+      const owner = new Map(now.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
+      const steps = changes.map(({ shiftId, staffId }) => ({
+        shiftId,
+        from: owner.get(shiftId) ?? null,
+        to: staffId,
+      }));
+      const fault = findFault(now, steps, uncovered);
+      if (fault) throw new Refusal(faults[fault]);
+
+      // Any other shift they were out for is over, and nobody worked it.
+      const { rows: missed } = await db.query(
+        `delete from assignments a using absences o
+         where a.team_id = $1 and o.team_id = $1 and o.incident_id = $2 and o.cancelled_at is null
+           and a.staff_id = o.staff_id and a.during && o.during and a.shift_id <> all($3)
+         returning a.shift_id as "shiftId"`,
+        [teamId, incidentId, moved],
+      );
+      const empty = [...uncovered, ...missed.map(({ shiftId }) => shiftId as string)];
+      await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [
+        teamId,
+        moved,
+      ]);
+      await db.query(
+        `insert into assignments (shift_id, team_id, staff_id, during)
+         select s.id, s.team_id, step."to", s.during
+         from jsonb_to_recordset($2) as step ("shiftId" uuid, "to" uuid)
+         join shifts s on s.team_id = $1 and s.id = step."shiftId"`,
+        [teamId, JSON.stringify(steps)],
+      );
+      await db.query(
+        `update rota_weeks set version = version + 1
+         where team_id = $1 and id in (
+           select rota_week_id from shifts where team_id = $1 and id = any($2)
+         )`,
+        [teamId, [...moved, ...empty]],
+      );
+
+      await db.query(
+        `insert into repairs (id, team_id, incident_id, status, proven_best, applied_at)
+         values ($1, $2, $3, 'applied', $4, now())`,
+        [repair.id, teamId, incidentId, repair.provenBest],
+      );
+      await db.query(
+        `insert into repair_weeks (team_id, repair_id, rota_week_id, base_version)
+         select $1, $2, * from unnest($3::uuid[], $4::int[])`,
+        [teamId, repair.id, weeks.map(({ id }) => id), weeks.map(({ version }) => version)],
+      );
+      await db.query(
+        `insert into repair_changes (team_id, repair_id, shift_id, from_staff_id, to_staff_id)
+         select $1, $2, "shiftId", "from", "to"
+         from jsonb_to_recordset($3) as step ("shiftId" uuid, "from" uuid, "to" uuid)`,
+        [teamId, repair.id, JSON.stringify(steps)],
+      );
+      mustFind(
+        await db.query(
+          `update incidents set closed_at = now(), covered_at = case when $3 then now() end
+           where team_id = $1 and id = $2`,
+          [teamId, incidentId, empty.length === 0],
+        ),
+      );
+      await record(db, teamId, incidentId, [
+        { kind: "repair_applied" },
+        ...changes.map(({ shiftId, staffId }) => ({ kind: "cover_applied" as const, staffId, shiftId })),
+        ...empty.map((shiftId) => ({ kind: "left_empty" as const, shiftId })),
+      ]);
+    });
+  });
+}

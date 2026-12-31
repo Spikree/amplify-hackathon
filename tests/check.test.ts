@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { findFault } from "@/solver/check";
+import { solve } from "@/solver/solve";
+import type { Change, Id, SolveInput } from "@/solver/types";
+import { at, input, noClock, person, randomRota, range, shift } from "./helpers";
+
+/** Jo can open for Sam if Ben takes Jo's shift. Nobody but Sam can do the late one. */
+const rota = input({
+  staff: [
+    person("sam", { skillIds: ["keys", "bar"] }),
+    person("jo", { skillIds: ["keys", "till"] }),
+    person("ben"),
+    person("cal"),
+  ],
+  shifts: [
+    shift("open", 7, 15, { skillId: "keys" }),
+    shift("day", 9, 17),
+    shift("late", 40, 46, { skillId: "bar" }),
+    shift("cal's", 33, 41),
+  ],
+  assignments: [
+    { shiftId: "open", staffId: "sam" },
+    { shiftId: "day", staffId: "jo" },
+    { shiftId: "late", staffId: "sam" },
+    { shiftId: "cal's", staffId: "cal" },
+  ],
+  absences: [{ staffId: "sam", range: range(0, 48) }],
+});
+const swap: Change[] = [
+  { shiftId: "day", from: "jo", to: "ben" },
+  { shiftId: "open", from: "sam", to: "jo" },
+];
+const check = (over: Partial<SolveInput> = {}, changes = swap, uncovered: Id[] = ["late"]) =>
+  findFault({ ...rota, lockedChanges: changes, ...over }, changes, uncovered);
+
+describe("checking a repair before it's saved", () => {
+  it("accepts what the solver offers, once everyone has said yes", () => {
+    const { best } = solve(rota, noClock);
+    expect([best.changes, best.uncoveredShiftIds]).toEqual([swap, ["late"]]);
+    expect(check()).toBeUndefined();
+    for (let seed = 1; seed <= 300; seed++) {
+      const random = randomRota(seed);
+      const { best, alternatives } = solve(random, noClock);
+      for (const { changes, uncoveredShiftIds } of [best, ...alternatives])
+        expect([seed, findFault({ ...random, lockedChanges: changes }, changes, uncoveredShiftIds)]).toEqual([seed, undefined]);
+    }
+  });
+
+  it("refuses it if the rota is different now", () => {
+    const without = (id: Id) => rota.assignments.filter(({ shiftId }) => shiftId !== id);
+    const old = "OUT_OF_DATE";
+    // Cal is out too, someone else is on the shift, nobody is, or it's gone.
+    expect(check({ absences: [...rota.absences, { staffId: "cal", range: range(24, 48) }] })).toBe(old);
+    expect(check({ assignments: [...without("day"), { shiftId: "day", staffId: "cal" }] })).toBe(old);
+    expect(check({ assignments: without("open") })).toBe(old);
+    expect(check({ shifts: rota.shifts.filter(({ id }) => id !== "day") })).toBe(old);
+    // Sam can come in after all.
+    expect(check({ absences: [] })).toBe(old);
+  });
+
+  it("refuses it if it was never a real repair", () => {
+    const old = "OUT_OF_DATE";
+    expect(check({}, swap, [])).toBe(old); // The late shift was forgotten.
+    expect(check({}, swap, ["late", "late"])).toBe(old);
+    expect(check({}, swap, ["late", "day"])).toBe(old);
+    expect(check({}, [...swap, swap[0]])).toBe(old);
+    // Cal would lose a shift for nothing.
+    expect(check({}, [...swap, { shiftId: "cal's", from: "cal", to: "ben" }])).toBe(old);
+    expect(check({}, swap, ["late", "cal's"])).toBe(old);
+    expect(check({}, swap, ["late", "nothing"])).toBe(old);
+  });
+
+  it("refuses it until everyone has said yes to exactly this", () => {
+    expect(check({ lockedChanges: [] })).toBe("NOT_AGREED");
+    expect(check({ lockedChanges: [swap[0]] })).toBe("NOT_AGREED");
+    expect(check({ lockedChanges: [swap[0], { ...swap[1], to: "ben" }] })).toBe("NOT_AGREED");
+  });
+
+  it("refuses it if it would break a rule now", () => {
+    const people = (id: Id, over: object) => ({
+      staff: rota.staff.map((other) => (other.id === id ? { ...other, ...over } : other)),
+    });
+    const broken = "BREAKS_A_RULE";
+    expect(check(people("ben", { unavailable: [range(9, 10)] }))).toBe(broken);
+    expect(check(people("jo", { skillIds: ["till"] }))).toBe(broken);
+    expect(check(people("jo", { maxWeekMinutes: 7 * 60 }))).toBe(broken);
+    expect(check({ staff: rota.staff.filter(({ id }) => id !== "ben") })).toBe(broken);
+    const another = { shifts: [...rota.shifts, shift("more", 20, 22)] };
+    expect(check({ ...another, assignments: [...rota.assignments, { shiftId: "more", staffId: "ben" }] })).toBe(broken);
+    // Nobody can cover their own shift while they're out.
+    const own = [{ shiftId: "open", from: "sam", to: "sam" }];
+    expect(check({}, own)).toBe(broken);
+    // Someone else who's out can't help, even at another time.
+    const out = { absences: [...rota.absences, { staffId: "cal", range: range(33, 41) }] };
+    expect(check(out, [swap[1], { ...swap[0], to: "cal" }], ["late", "cal's"])).toBe(broken);
+  });
+
+  it("allows shifts that started after everyone agreed", () => {
+    expect(check({ now: at(12) })).toBeUndefined();
+    expect(check({ now: at(20) }, swap)).toBeUndefined();
+  });
+});

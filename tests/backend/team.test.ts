@@ -82,7 +82,7 @@ test("the database only shows managers their own team, whatever they ask for", a
   ] as const)
     expect((await rest(path, { method, body: JSON.stringify(body) })).status).toBe(403);
   // Tables the app doesn't read this way yet stay shut.
-  expect((await rest("events?select=id")).status).toBe(403);
+  expect((await rest("repairs?select=id")).status).toBe(403);
 });
 
 test("adds, renames and removes skills", async () => {

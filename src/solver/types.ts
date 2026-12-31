@@ -26,7 +26,7 @@ export type SolveInput = {
   shifts: Shift[];
   assignments: Assignment[];
   absences: { staffId: Id; range: Range }[];
-  /** People who said no, or are being skipped, in this incident. */
+  /** People who said no in this incident. They keep any shift they said yes to before that. */
   excludedStaffIds: Id[];
   /** People who only get a shift when nobody else can take it. */
   lastResortIds: Id[];

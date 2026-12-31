@@ -5,6 +5,7 @@ import { readAsManager, type Team } from "./team";
 
 type SavedWeek = {
   week_start: string;
+  version: number;
   shifts: {
     id: string;
     skill_id: string;
@@ -17,6 +18,8 @@ export type Rota = {
   week: string;
   /** This week's shifts, and the weeks on either side, which matter for rest and night shifts. */
   shifts: RotaShift[];
+  /** Goes up each time a week changes, so a repair made from an old rota can be refused. */
+  versions: Record<string, number>;
 };
 
 /** The parts of a team that a rota is checked against. No phone numbers or emails. */
@@ -30,7 +33,8 @@ export const rotaTeam = (team: Team): RotaTeam => ({
     name: person.display_name,
     skillIds: person.staff_skills.map(({ skill_id }) => skill_id),
     maxWeekMinutes: person.max_week_minutes,
-    away: person.staff_windows.map(({ during }) => parseRange(during)),
+    away: [...person.staff_windows, ...person.absences].map(({ during }) => parseRange(during)),
+    canAsk: person.contact_agreed_at !== null,
   })),
 });
 
@@ -42,12 +46,14 @@ export function chooseWeek(asked: unknown, zone: string) {
   return { now, thisWeek, week: real ? mondayOf(asked) : thisWeek };
 }
 
-/** `week` is a Monday, like "2027-01-04". */
-export async function getRota(week: string): Promise<Rota> {
-  const weeks = [addDays(week, -7), week, addDays(week, 7)];
+/** `week` is a Monday, like "2027-01-04". `others` are more weeks to get, if a repair needs them. */
+export async function getRota(week: string, others: string[] = []): Promise<Rota> {
+  const weeks = new Set(
+    [week, ...others].flatMap((monday) => [addDays(monday, -7), monday, addDays(monday, 7)]),
+  );
   const query = new URLSearchParams({
-    select: "week_start,shifts(id,skill_id,during,assignments(staff_id))",
-    week_start: `in.(${weeks})`,
+    select: "week_start,version,shifts(id,skill_id,during,assignments(staff_id))",
+    week_start: `in.(${[...weeks]})`,
     "shifts.order": "during,id",
   });
   const saved = await readAsManager<SavedWeek[]>(`rota_weeks?${query}`);
@@ -62,5 +68,6 @@ export async function getRota(week: string): Promise<Rota> {
         ...parseRange(during),
       })),
     ),
+    versions: Object.fromEntries(saved.map(({ week_start, version }) => [week_start, version])),
   };
 }

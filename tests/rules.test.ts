@@ -52,8 +52,19 @@ describe("rules for taking on a shift", () => {
     expect(rules(person("a"), nine, [], { now: at(9.1) })).toEqual(["ALREADY_STARTED"]);
   });
 
+  it("still counts a change that was agreed before the shift started", () => {
+    const late = { now: at(9.1), lockedChanges: [{ shiftId: "s", from: null, to: "a" }] };
+    expect(rules(person("a"), nine, [], late)).toEqual([]);
+    expect(rules(person("b"), nine, [], late)).toEqual(["ALREADY_STARTED"]);
+    expect(rules(person("a"), shift("other", 9, 17), [], late)).toEqual(["ALREADY_STARTED"]);
+  });
+
   it("leaves out people who said no", () => {
-    expect(rules(person("a"), nine, [], { excludedStaffIds: ["a"] })).toEqual(["EXCLUDED"]);
+    const saidNo = { excludedStaffIds: ["a"] };
+    expect(rules(person("a"), nine, [], saidNo)).toEqual(["EXCLUDED"]);
+    // A no to something else doesn't undo an earlier yes.
+    const saidYes = { lockedChanges: [{ shiftId: "s", from: null, to: "a" }] };
+    expect(rules(person("a"), nine, [], { ...saidNo, ...saidYes })).toEqual([]);
   });
 
   it("measures rest in real hours when the clocks change", () => {
@@ -75,6 +86,11 @@ describe("absences", () => {
     const opened = openings(input({ ...base, now: at(4), absences: [{ staffId: "a", range: range(0, 24) }] }));
     expect(opened.shiftIds).toEqual(["mon"]);
     expect(opened.staffIds).toEqual(["a"]);
+  });
+  it("still opens a finished shift if someone agreed to work it", () => {
+    const absences = [{ staffId: "a", range: range(0, 24) }];
+    const lockedChanges = [{ shiftId: "past", from: "a", to: "b" }];
+    expect(openings(input({ ...base, now: at(4), absences, lockedChanges })).shiftIds).toEqual(["past", "mon"]);
   });
   it("opens an overnight shift that runs into the absence", () => {
     expect(openings(input({ ...base, absences: [{ staffId: "a", range: range(48, 72) }] })).shiftIds).toEqual(["night"]);

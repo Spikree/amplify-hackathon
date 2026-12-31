@@ -10,6 +10,12 @@ export const hasStarted = (shift: Range, now: number) => shift.start <= now;
 export const isVolunteer = (staff: Staff, shift: Range) =>
   staff.volunteerWindows.some((window) => contains(window, shift));
 
+const agreedTo = ({ lockedChanges }: SolveInput, shiftId: Id) =>
+  lockedChanges.filter((change) => change.shiftId === shiftId);
+/** Whether it's too late to move a shift. A change agreed before it started can still be made. */
+export const isFixed = (shift: Shift, input: SolveInput) =>
+  hasStarted(shift, input.now) && agreedTo(input, shift.id).length === 0;
+
 /** Minutes between two shifts that don't overlap. */
 export const gapBetween = (a: Range, b: Range) =>
   Math.max(a.start - b.end, b.start - a.end) / MINUTE;
@@ -23,8 +29,11 @@ export function pairRule(a: Range, b: Range, minRestMinutes: number): RuleCode |
 /** Reasons someone can't take a shift that no swap could fix. */
 export function fixedRules(staff: Staff, shift: Shift, input: SolveInput): RuleCode[] {
   const found: RuleCode[] = [];
-  if (hasStarted(shift, input.now)) found.push("ALREADY_STARTED");
-  if (input.excludedStaffIds.includes(staff.id)) found.push("EXCLUDED");
+  // A yes still counts once the shift has started, or if they said no to a different one.
+  if (!agreedTo(input, shift.id).some(({ to }) => to === staff.id)) {
+    if (hasStarted(shift, input.now)) found.push("ALREADY_STARTED");
+    if (input.excludedStaffIds.includes(staff.id)) found.push("EXCLUDED");
+  }
   if (input.absences.some((a) => a.staffId === staff.id && overlaps(a.range, shift)))
     found.push("ABSENT");
   if (!staff.skillIds.includes(shift.skillId)) found.push("MISSING_SKILL");
@@ -51,14 +60,18 @@ export function gainRules(
 export const weekMinutes = (shifts: Shift[], weekKey: string) =>
   shifts.reduce((sum, shift) => sum + (shift.weekKey === weekKey ? minutes(shift) : 0), 0);
 
-/** Shifts left empty by the absences, and whose they were. Finished shifts are history. */
-export function openings({ shifts, assignments, absences, now }: SolveInput) {
+/**
+ * Shifts left empty by the absences, and whose they were. Finished shifts are history, unless
+ * someone agreed to work them.
+ */
+export function openings(input: SolveInput) {
+  const { shifts, assignments, absences, now } = input;
   const byId = new Map(shifts.map((shift) => [shift.id, shift]));
   const opened = assignments.filter(({ shiftId, staffId }) => {
     const shift = byId.get(shiftId);
     return (
       shift &&
-      shift.end > now &&
+      (shift.end > now || agreedTo(input, shiftId).length > 0) &&
       absences.some((a) => a.staffId === staffId && overlaps(a.range, shift))
     );
   });

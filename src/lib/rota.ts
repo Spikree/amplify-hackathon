@@ -168,6 +168,13 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
         before.map(({ id }) => id),
       ]);
       await db.query("delete from shifts where team_id = $1 and id = any($2)", [teamId, removed]);
+      // Anyone who said yes to one of these while finding cover said yes to how it was before.
+      await db.query(
+        `delete from responses r using incidents i
+         where i.team_id = $1 and i.closed_at is null and r.incident_id = i.id
+           and r.response = 'yes' and r.shift_id = any($2)`,
+        [teamId, before.map(({ id }) => id)],
+      );
       await using(
         kept,
         `update shifts s set skill_id = place.skill_id, during = place.during from place
@@ -226,6 +233,10 @@ export async function copyLastWeek(
            ) and not exists (
              select 1 from staff_windows v
              where v.staff_id = c.staff_id and v.kind = 'unavailable' and v.during && c.during
+           ) and not exists (
+             select 1 from absences o
+             where o.team_id = $1 and o.staff_id = c.staff_id and o.cancelled_at is null
+               and o.during && c.during
            ) returning 1
          )
          select (select count(*)::int from made) as shifts, (select count(*)::int from filled) as filled`,

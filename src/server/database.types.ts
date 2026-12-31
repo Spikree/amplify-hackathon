@@ -124,18 +124,21 @@ export type Database = {
       }
       incidents: {
         Row: {
+          closed_at: string | null
           covered_at: string | null
           id: string
           opened_at: string
           team_id: string
         }
         Insert: {
+          closed_at?: string | null
           covered_at?: string | null
           id?: string
           opened_at?: string
           team_id: string
         }
         Update: {
+          closed_at?: string | null
           covered_at?: string | null
           id?: string
           opened_at?: string
@@ -646,7 +649,14 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      recent_covers: {
+        Row: {
+          covers: number | null
+          staff_id: string | null
+          team_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       my_team_managers: {

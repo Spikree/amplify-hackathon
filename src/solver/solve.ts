@@ -2,7 +2,7 @@ import { explain } from "./reasons";
 import {
   fixedRules,
   gainRules,
-  hasStarted,
+  isFixed,
   isVolunteer,
   minutes,
   openings,
@@ -61,7 +61,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
 
   // Everything that never changes during the search is worked out once.
   const length = shifts.map(minutes);
-  const started = shifts.map((shift) => hasStarted(shift, input.now));
+  const started = shifts.map((shift) => isFixed(shift, input));
   const weeks = [...new Set(shifts.map(({ weekKey }) => weekKey))];
   const weekOf = shifts.map(({ weekKey }) => weeks.indexOf(weekKey));
   const clashes = shifts.map(() => new Uint8Array(shifts.length));

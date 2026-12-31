@@ -20,8 +20,8 @@ const team = (over: Partial<RotaTeam> = {}): RotaTeam => ({
   minRestMinutes: 660,
   skills: [{ id: "till", name: "Till" }, { id: "keys", name: "Keys" }],
   staff: [
-    { id: "jo", name: "Jo", skillIds: ["till"], maxWeekMinutes: 40 * 60, away: [] },
-    { id: "sam", name: "Sam", skillIds: ["till", "keys"], maxWeekMinutes: 40 * 60, away: [] },
+    { id: "jo", name: "Jo", skillIds: ["till"], maxWeekMinutes: 40 * 60, away: [], canAsk: true },
+    { id: "sam", name: "Sam", skillIds: ["till", "keys"], maxWeekMinutes: 40 * 60, away: [], canAsk: true },
   ],
   hours: [],
   ...over,

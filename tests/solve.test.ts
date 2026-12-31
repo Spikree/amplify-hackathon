@@ -321,6 +321,16 @@ describe("a whole week off", () => {
   });
 });
 
+it("still makes a swap that was agreed before the shifts started", () => {
+  const { best } = solve(chain, noClock);
+  expect(best.changes).toHaveLength(2);
+  const starts = chain.shifts.map(({ start }) => start);
+  const late = { ...chain, now: Math.max(...starts) + 1 };
+  expect(solve(late, noClock).best.changes).toEqual([]);
+  const agreed = solve({ ...late, lockedChanges: best.changes }, noClock);
+  expect([agreed.best.changes, agreed.lockedConflict]).toEqual([best.changes, false]);
+});
+
 describe("last resorts", () => {
   const cover = input({
     staff: ["sam", "a", "b"].map((id) => person(id)),
@@ -364,6 +374,26 @@ describe("plan", () => {
     expect(next.result.best.changes[0].to).toBe("b");
     const back = plan({ ...cover, excludedStaffIds: ["b"], lastResortIds: ["a"] }, noClock);
     expect(back.result.best.changes[0].to).toBe("a");
+  });
+
+  it("keeps an earlier yes when the same person says no to more", () => {
+    // Everyone could do one more shift, except a, who has room for them all.
+    const three = {
+      ...cover,
+      staff: [person("sam"), person("a"), ...["b", "c"].map((id) => person(id, { maxWeekMinutes: 480 }))],
+      shifts: [shift("s", 9, 17), shift("t", 33, 41), shift("u", 57, 65)],
+      assignments: ["s", "t", "u"].map((shiftId) => ({ shiftId, staffId: "sam" })),
+      absences: [{ staffId: "sam", range: range(0, 72) }],
+    };
+    const agreed = { shiftId: "t", from: "sam", to: "a" };
+    expect(solve({ ...three, lockedChanges: [agreed] }, noClock).best.score.peopleChanged).toBe(1);
+    const { result, withoutPromises } = plan({ ...three, lockedChanges: [agreed], excludedStaffIds: ["a"] }, noClock);
+    expect(result.best.changes).toEqual([
+      { shiftId: "s", from: "sam", to: "b" },
+      agreed,
+      { shiftId: "u", from: "sam", to: "c" },
+    ]);
+    expect(withoutPromises).toBeUndefined();
   });
 
   it("asks before dropping something already agreed", () => {

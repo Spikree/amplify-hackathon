@@ -31,6 +31,7 @@ const person = (id: string, skillIds: string[], over: Partial<RotaPerson> = {}):
   skillIds,
   maxWeekMinutes: 40 * H,
   away: [],
+  canAsk: true,
   ...over,
 });
 const team = (over: Partial<RotaTeam> = {}): RotaTeam => ({

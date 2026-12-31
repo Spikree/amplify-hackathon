@@ -22,6 +22,8 @@ export type Person = Row<
   staff_skills: Row<"staff_skills", "skill_id">[];
   /** Time away that isn't over yet. */
   staff_windows: { id: string; during: string }[];
+  /** The same, for when they were marked as out. */
+  absences: { id: string; during: string }[];
 };
 export type Skill = Row<"skills", "id" | "name">;
 export type Invite = Row<"team_invites", "id" | "created_by" | "expires_at">;
@@ -38,7 +40,7 @@ export type TeamManager = { user_id: string; name: string; email: string };
 /**
  * Reads from the data API as this manager, so the database only gives back their own team. Any
  * list it gives back stops at 1,000 rows.
- * Used by: getTeam, getTeamManagers, and getRota in rota.ts.
+ * Used by: getTeam, getTeamManagers, rota.ts and repairs.ts.
  */
 export async function readAsManager<T>(path: string): Promise<T> {
   const token = await getToken();
@@ -55,17 +57,20 @@ const teamQuery = new URLSearchParams({
   select: [
     "id,name,timezone,min_rest_minutes,max_week_minutes",
     "skills(id,name)",
-    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during))",
+    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during),absences(id,during))",
     "opening_hours(weekday,opens,closes)",
     "team_invites(id,created_by,expires_at)",
   ].join(),
   "staff.active": "is.true",
   "staff.staff_windows.kind": "eq.unavailable",
   "staff.staff_windows.during": "ov.[now,)",
+  "staff.absences.cancelled_at": "is.null",
+  "staff.absences.during": "ov.[now,)",
   "team_invites.expires_at": "gt.now",
   "skills.order": "name",
   "staff.order": "display_name,id",
   "staff.staff_windows.order": "during",
+  "staff.absences.order": "during",
   "opening_hours.order": "weekday",
   "team_invites.order": "expires_at",
 }).toString();

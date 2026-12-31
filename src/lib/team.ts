@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireManager } from "@/server/auth";
 import { inTransaction } from "@/server/db";
+import { leaveRepairs } from "@/server/repairs";
 import { check, gone, hours, id, mustFind, Refusal, save, text, type SaveResult } from "@/server/save";
 import { changeTeam, hashInvite, INVITE_COOKIE, lockTeam, newInviteToken } from "@/server/team";
 
@@ -84,10 +85,11 @@ export async function saveTeam(input: TeamInput): Promise<SaveResult> {
     return changeTeam(async (db, teamId) => {
       const { timezone: before } = await lockTeam(db, teamId);
       if (timezone !== before) {
-        // Shifts and time away are saved as exact moments, so every one of them would move.
+        // Shifts, time away and absences are saved as exact moments, so they would all move.
         const { rows } = await db.query(
           `select exists (select 1 from shifts where team_id = $1)
-             or exists (select 1 from staff_windows where team_id = $1) as used`,
+             or exists (select 1 from staff_windows where team_id = $1)
+             or exists (select 1 from absences where team_id = $1) as used`,
           [teamId],
         );
         if (rows[0].used)
@@ -214,6 +216,7 @@ export async function removePerson(staffId: string): Promise<SaveResult> {
           teamId,
           person,
         ]);
+      await leaveRepairs(db, teamId, person);
       await db.query(
         `with freed as (
            delete from assignments

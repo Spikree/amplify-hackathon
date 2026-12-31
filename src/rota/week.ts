@@ -25,7 +25,10 @@ export type RotaPerson = {
   name: string;
   skillIds: Id[];
   maxWeekMinutes: number;
+  /** Time away, and any time they've been marked as out. */
   away: Range[];
+  /** They've said it's OK to ask them about covering shifts. */
+  canAsk: boolean;
 };
 
 export type RotaTeam = {
