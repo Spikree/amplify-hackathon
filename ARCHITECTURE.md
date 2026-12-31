@@ -466,7 +466,8 @@ Notes:
 - **A new table** needs a policy and a `select` grant before the app can read it.
 - **One change at a time:** changing shifts, opening hours or the time zone, adding time away and removing someone all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
 - **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them.
-- **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is.
+- **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
+- **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.
 - **Times:** the page sends clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
 - **Size limit:** the data API returns at most 1,000 rows for each list, so a week can hold 1,000 shifts.
 - **Creating a team** adds the team and its first manager together, in one transaction.
@@ -543,7 +544,7 @@ Details and sources are in `docs/build-log.md`.
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Apply | Old version, repeated request, failure halfway |
-| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard |
+| Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 
 ## 12. Rules for the coding agent
 

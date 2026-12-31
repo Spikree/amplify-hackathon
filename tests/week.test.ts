@@ -106,6 +106,16 @@ describe("the chart", () => {
     expect(again.map(({ key, line }) => [key, line])).toEqual(blocks.map(({ key, line }) => [key, line]));
   });
 
+  it("shares out the space between shifts that overlap, and starts again after them", () => {
+    const at = (from: number, to: number, skillId = "till") => ({ skillId, from, to });
+    const share = (...items: ReturnType<typeof at>[]) =>
+      intoLines(items, ({ skillId, from, to }) => `${skillId} ${from} ${to}`).map(({ line, lines }) => [line, lines]);
+    // The third is after the first, but the second still runs into it.
+    expect(share(at(7, 15), at(9, 17), at(15, 20))).toEqual([[0, 2], [1, 2], [0, 2]]);
+    expect(share(at(7, 15), at(9, 17), at(17, 20))).toEqual([[0, 2], [1, 2], [0, 1]]);
+    expect(share(at(9, 17), at(9, 17, "keys"), at(10, 12, "bar"), at(18, 20))).toEqual([[0, 3], [1, 3], [2, 3], [0, 1]]);
+  });
+
   it("fits the opening hours and every shift", () => {
     expect(chartHours([], [])).toEqual({ from: 8, to: 18 });
     expect(chartHours([], every("07:30", "21:00"))).toEqual({ from: 7, to: 21 });

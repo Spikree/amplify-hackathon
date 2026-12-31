@@ -8,6 +8,7 @@ import {
   useEffectEvent,
   useMemo,
   useOptimistic,
+  useRef,
   useState,
   useTransition,
   type MouseEvent,
@@ -35,6 +36,7 @@ import {
   planFor,
   planNew,
   shiftWith,
+  shiftWords,
   slotAt,
   undoOf,
   type Change,
@@ -55,7 +57,7 @@ import {
 } from "@/rota/week";
 import type { Id } from "@/solver/types";
 import { Attention, NothingYet } from "./Attention";
-import { Carry, isWide, pickUp, startDrag, timeAt, type Drag, type Point } from "./Carry";
+import { Carry, isFinger, listenForHolds, pickUp, startDrag, timeAt, type Drag, type Point } from "./Carry";
 import { ShiftSheet, type NewShift } from "./ShiftSheet";
 import { SkillMenu } from "./SkillMenu";
 import { TeamPanel } from "./TeamPanel";
@@ -152,6 +154,10 @@ export function RotaWeek({
 
   const [drag, setDrag] = useState<Drag | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
+  /** A place on the shift that was tapped. Its ends can be dragged with a finger. */
+  const [selected, setSelected] = useState<Id>();
+  /** Whether the last press was with a finger, which can't point as well as a mouse. */
+  const finger = useRef(false);
   const [asking, setAsking] = useState<(Doing & { shown: Plan }) | null>(null);
   /** The side panel: the shift being changed, or roughly what a new one is. */
   const [form, setForm] = useState<{ places?: Place[]; start?: NewShift } | null>(null);
@@ -159,6 +165,7 @@ export function RotaWeek({
   const held = drag?.held ?? picked?.held;
   const person = held?.kind === "person" ? held : undefined;
   const isExtra = (placeId: Id) => extras.has(placeId);
+  const chosen = selected ? shiftWith(now, selected) : [];
 
   /** Does what was planned. A new shift might need a skill first. */
   function carryOut(doing: Doing) {
@@ -171,22 +178,38 @@ export function RotaWeek({
       setExtras(new Set([...extras, ...made]));
     }
     change(plan.changes, plan.done);
+    // A new shift might not be the right length yet.
+    if (finger.current && !picked && typeof plan.where === "object")
+      setSelected(plan.changes.at(-1)?.after?.id);
   }
   function openForm(start: { places?: Place[]; start?: NewShift }) {
     setPicked(null);
+    setSelected(undefined);
     setForm(start);
   }
   function pick(staffId: Id) {
     const letGo = picked?.held.staffId === staffId;
+    setSelected(undefined);
     setPicked(letGo ? null : { held: { kind: "person", staffId } });
     setSaid(letGo ? "" : "Now choose their shifts, or press Escape to stop.");
   }
   function press(event: PointerEvent<HTMLElement>) {
+    finger.current = isFinger(event);
     const held = pickUp(now, event, picked?.held.staffId);
-    if (held) startDrag(event, held, setDrag);
+    if (!held) return;
+    startDrag(event, held, (drag) => {
+      setDrag(drag);
+      setSelected(drag.touch && "places" in held ? held.places[0].id : undefined);
+    });
   }
   function pressShift(placeId: Id, event: MouseEvent<HTMLElement>) {
-    if (!picked) return openForm({ places: shiftWith(now, placeId) });
+    if (!picked) {
+      const places = shiftWith(now, placeId);
+      // The first tap is for dragging its ends, and the next one opens it.
+      if (!finger.current || !event.detail || places.some(({ id }) => id === selected)) return openForm({ places });
+      setSelected(placeId);
+      return setSaid(`${shiftWords(team, places[0])}. Press it again to change it.`);
+    }
     const { held } = picked;
     carryOut({
       plan: () => planFor(now, held, { on: "shift", placeId }, { tapping: true, isExtra }),
@@ -195,13 +218,14 @@ export function RotaWeek({
     });
   }
   function pressTime(event: MouseEvent<HTMLElement>, day: number, gap?: { from: number; to: number }) {
-    const { currentTarget } = event;
+    const { currentTarget, clientX: x, clientY: y } = event;
     const lane = currentTarget.closest<HTMLElement>("[data-lane]")!;
-    // A press from the keyboard isn't at any point, and nor is a row in a list.
-    const exact = isWide() && event.detail > 0;
-    if (!exact && !currentTarget.dataset.at) return;
+    // Beside a shift that was tapped, this only lets go of it.
+    if (chosen.length) return setSelected(undefined);
+    // A press from the keyboard isn't at any point. Only a gap can be pressed like that.
+    const exact = event.detail > 0;
     if (!exact && !picked) return openForm({ start: { days: [day], ...gap } });
-    const at = exact ? timeAt(lane, event.clientX) : Number(currentTarget.dataset.at);
+    const at = exact || !gap ? timeAt(lane, { x, y }) : gap.from;
     carryOut({
       plan: (skillId) =>
         picked
@@ -215,6 +239,7 @@ export function RotaWeek({
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const typing = (event.target as Element).closest?.("input, select, textarea, [role=dialog]");
+    if (event.key === "Escape" && !typing) setSelected(undefined);
     if (event.key.toLowerCase() !== "z" || event.shiftKey || !(event.metaKey || event.ctrlKey) || typing) return;
     event.preventDefault();
     undo();
@@ -295,9 +320,10 @@ export function RotaWeek({
       )}
       {!over && team.skills.length > 0 && (
         <div
+          ref={listenForHolds}
           onPointerDown={press}
           className={`flex flex-col gap-4 xl:grid xl:grid-cols-[15.5rem_minmax(0,1fr)] xl:items-start ${
-            drag ? (drag.held.kind === "end" ? "cursor-ew-resize" : "cursor-grabbing") : ""
+            drag ? (drag.held.kind === "end" ? "cursor-ns-resize lg:cursor-ew-resize" : "cursor-grabbing") : ""
           }`}
         >
           <TeamPanel
@@ -305,8 +331,10 @@ export function RotaWeek({
             week={week}
             minutes={minutesByPerson(now)}
             picked={picked?.held.staffId}
+            shift={chosen[0] && `${skillName(team, chosen[0].skillId)}, ${hoursWords(chosen[0].from, chosen[0].to)}`}
             saving={saving}
             onPick={pick}
+            onEdit={() => openForm({ places: chosen })}
             onUndo={done.length ? undo : undefined}
           />
           <div className="grid min-w-0 gap-4">
@@ -330,11 +358,15 @@ export function RotaWeek({
               problems={problems}
               today={today}
               day={day}
-              onDay={setDay}
+              onDay={(day) => {
+                setDay(day);
+                setSelected(undefined);
+              }}
               editing={{
                 person: person?.staffId,
                 fits: person && fitsFor(now, person.staffId, person.from?.id),
                 moving: drag?.held.kind === "shift" ? drag.held.places[0].id : undefined,
+                selected,
                 landed,
                 onShift: pressShift,
                 onTime: pressTime,
@@ -359,6 +391,7 @@ export function RotaWeek({
           key={drag ? "drag" : `${person?.staffId} ${done.length}`}
           held={held}
           drag={drag ?? undefined}
+          resting={"places" in held ? hoursWords(held.places[0].from, held.places[0].to) : undefined}
           planAt={planWith(held, drag ? undefined : picked?.skillId)}
           onDrop={({ spot, box }, copy, at) => {
             const staffId =
@@ -432,10 +465,5 @@ function Holding({ team, held, minutes = 0 }: { team: RotaTeam; held: Held; minu
     );
   }
   if (held.kind === "draw") return null;
-  const [{ skillId, from, to }] = held.places;
-  return (
-    <p className="text-base font-semibold">
-      {skillName(team, skillId)}, {hoursWords(from, to)}
-    </p>
-  );
+  return <p className="text-base font-semibold">{skillName(team, held.places[0].skillId)}</p>;
 }

@@ -1,4 +1,4 @@
-import { Copy, Plus, TriangleAlert } from "lucide-react";
+import { Copy, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, MouseEvent } from "react";
 import { Tray } from "@/components/Tray";
@@ -27,8 +27,12 @@ import { colourOf } from "./colours";
 
 /** The most names on one shift before the rest become a number. */
 const MOST_NAMES = 12;
-/** The chart has a column for every 15 minutes. */
+/** On a wide screen, the chart has a column for every 15 minutes. */
 const COLUMN = 15;
+/** On a narrow one, the least room for each of several shifts side by side, in rem. */
+const NARROWEST = 3.5;
+/** And the room left beside them all, to add another shift at the same time. */
+const SPARE = 1.25;
 
 type Item = Slot & { shift?: PlacedShift };
 type Times = { from: number; to: number };
@@ -40,6 +44,8 @@ export type Editing = {
   fits?: Map<Id, Fit>;
   /** A place on the shift that's being moved. */
   moving?: Id;
+  /** A place on the shift that was tapped, so a finger can drag its ends. */
+  selected?: Id;
   /** Places that have just changed. */
   landed: Set<Id>;
   onShift: (placeId: Id, event: MouseEvent<HTMLElement>) => void;
@@ -48,17 +54,24 @@ export type Editing = {
   onCopy: (day: number, days: number[]) => void;
 };
 
+/** How many hours the shortest shift is. */
+const shortest = (shifts: Slot[]) => Math.min(...shifts.map(({ from, to }) => (to - from) / 60));
 /**
- * How wide an hour has to be, in rem, for the shortest shift to fit a name. Past what the screen
- * has room for, the chart scrolls sideways.
+ * How much room an hour needs, in rem, for the shortest shift to fit a name. Past what a wide
+ * screen has room for, the chart scrolls sideways.
  */
-const hourWidth = (shifts: Slot[]) =>
-  Math.min(8.75, Math.max(2, 8.75 / Math.min(...shifts.map(({ from, to }) => (to - from) / 60))));
+const hourWidth = (shifts: Slot[]) => Math.min(8.75, Math.max(2, 8.75 / shortest(shifts)));
+const hourHeight = (shifts: Slot[]) => Math.min(4.5, Math.max(3, 3 / shortest(shifts)));
+
+/** Where a block goes: on a line across a wide screen, or in a column down a narrow one. */
+const blockPlace =
+  "flex lg:relative lg:mx-px max-lg:@container max-lg:absolute max-lg:top-(--top) max-lg:left-[calc((100%-var(--spare))*var(--left))] max-lg:h-(--height) max-lg:w-[calc((100%-var(--spare))*var(--width))] max-lg:p-px";
 
 /**
- * The week, with days down the side and time across the top. Phones show one day at a time, as
- * a list, because the bars would be too narrow to read. Dragging is in Carry.tsx, which finds
- * things here by their data attributes.
+ * The week, with days down the side and time across the top. Narrow screens show one day at a
+ * time, with time running down it like a calendar. It's the same page either way, so everything
+ * is placed twice: `lg:` is for wide screens, and `max-lg:` for narrow ones. Dragging is in
+ * Carry.tsx, which finds things here by their data attributes.
  */
 export function WeekChart({
   team,
@@ -81,10 +94,13 @@ export function WeekChart({
 }) {
   // An hour to spare on each side, so shifts can be dragged there.
   const { from, to } = chartHours(shifts, team.hours, editing ? 1 : 0);
-  const across = (minutes: number) => `${((minutes / 60 - from) / (to - from)) * 100}%`;
+  const along = (minutes: number) => `${((minutes / 60 - from) / (to - from)) * 100}%`;
   const column = (minutes: number) => Math.round((minutes - from * 60) / COLUMN) + 1;
   const step = to - from > 24 ? 4 : to - from > 16 ? 3 : 2;
-  const marks = Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+  const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  /** The hours with a label and a line. A narrow screen has room for them all. */
+  const marks = hours.filter((_, i) => i % step === 0);
+  const tall = hourHeight(shifts);
   const warned = new Set(
     problems.flatMap(({ kind, shiftId }) => (shiftId && kind !== "empty" ? shiftId : [])),
   );
@@ -92,7 +108,12 @@ export function WeekChart({
 
   return (
     <Tray>
-      <div className="flex gap-1 p-3 pb-0 lg:hidden" role="group" aria-label="Day to show">
+      {/* Always in reach, because a day is longer than the screen. */}
+      <div
+        className="sticky top-0 z-30 flex gap-1 border-b bg-background p-3 md:top-17 lg:hidden"
+        role="group"
+        aria-label="Day to show"
+      >
         {dayNames.map((name, day) => {
           const trouble = problems.some(({ days }) => days.includes(day));
           return (
@@ -130,17 +151,19 @@ export function WeekChart({
         tabIndex={0}
         role="region"
         aria-label="The week"
-        className={`relative overflow-x-auto -outline-offset-3 ${editing ? "lg:select-none" : ""}`}
+        className={`relative isolate overflow-x-auto -outline-offset-3 ${
+          editing ? "select-none [-webkit-touch-callout:none]" : ""
+        }`}
       >
         <div
-          className="p-4 max-lg:min-w-0! lg:p-5"
+          className="max-lg:w-max max-lg:min-w-full! max-lg:p-2 lg:p-5"
           style={{ minWidth: `${(to - from) * hourWidth(shifts) + 9.5}rem` }}
         >
           <div aria-hidden="true" className="relative ml-28 h-7 text-sm text-muted-foreground max-lg:hidden">
             {marks.map((hour) => (
               <span
                 key={hour}
-                style={{ left: across(hour * 60) }}
+                style={{ left: along(hour * 60) }}
                 className={`absolute whitespace-nowrap ${
                   hour === from ? "" : hour === to ? "-translate-x-full" : "-translate-x-1/2"
                 }`}
@@ -158,16 +181,15 @@ export function WeekChart({
                 ...own.map((shift) => ({ ...shift, shift })),
                 ...gaps.map((gap) => ({ day, ...gap })),
               ];
-              const blocks = intoLines(
-                items,
-                ({ shift, from, to }) => `${shift ? shift.skillId : "gap"} ${from} ${to}`,
+              const keyOf = ({ shift, from, to }: Item) => `${shift ? shift.skillId : "gap"} ${from} ${to}`;
+              const blocks = intoLines(items, keyOf);
+              // On a narrow screen, a time when nobody is working is behind the shifts, not beside them.
+              const columns = new Map(
+                intoLines(items.filter(({ shift }) => shift), keyOf).map((block) => [block.key, block]),
               );
               return (
-                <li
-                  key={dayName}
-                  className={`max-lg:py-2 lg:flex lg:border-t ${day === shownDay ? "" : "max-lg:hidden"}`}
-                >
-                  <div className="shrink-0 pb-3 lg:sticky lg:left-0 lg:z-20 lg:w-28 lg:bg-background lg:pt-2.5 lg:pr-1">
+                <li key={dayName} className={`lg:flex lg:border-t ${day === shownDay ? "" : "max-lg:hidden"}`}>
+                  <div className="sticky left-0 z-40 shrink-0 bg-background max-lg:flex max-lg:w-fit max-lg:items-center max-lg:gap-3 max-lg:px-1 max-lg:pb-1 lg:w-28 lg:pt-2.5 lg:pr-1 lg:pb-3">
                     <div className="flex min-h-8 items-center gap-1">
                       <h2 className="flex items-center gap-1 font-semibold">
                         <span className="lg:hidden">{dayName}</span>
@@ -202,93 +224,125 @@ export function WeekChart({
                       </p>
                     )}
                   </div>
-                  <ul
-                    data-lane={day}
-                    data-from={from * 60}
-                    data-to={to * 60}
-                    onClick={(event) => event.target === event.currentTarget && editing?.onTime(event, day)}
-                    className={`relative flex min-w-0 flex-1 flex-col gap-1.5 lg:grid lg:min-h-16 lg:content-start lg:gap-y-1 lg:pt-2 ${
-                      editing ? "lg:cursor-cell lg:pb-5" : "lg:pb-2"
-                    }`}
-                    style={{ gridTemplateColumns: `repeat(${((to - from) * 60) / COLUMN}, minmax(0, 1fr))` }}
-                  >
-                    {/* Grey is when you're closed. */}
-                    {team.hours.length > 0 &&
-                      (open ? [[from * 60, open.from], [open.to, to * 60]] : [[from * 60, to * 60]]).map(
-                        ([start, end]) =>
-                          end > start && (
-                            <li
-                              key={start}
-                              aria-hidden="true"
-                              style={{ left: across(start), right: `calc(100% - ${across(end)})` }}
-                              className="pointer-events-none absolute inset-y-0 bg-muted max-lg:hidden"
-                            />
-                          ),
-                      )}
-                    {marks.map((hour) => (
-                      <li
-                        key={hour}
+                  <div className="flex min-w-0 flex-1 max-lg:py-2">
+                    {day === shownDay && (
+                      <div
                         aria-hidden="true"
-                        style={{ left: across(hour * 60) }}
-                        className="pointer-events-none absolute inset-y-0 w-px bg-border max-lg:hidden"
-                      />
-                    ))}
-                    {!blocks.length && (
-                      <li className="pointer-events-none relative self-center pt-2 pl-3 text-muted-foreground max-lg:p-0 lg:col-span-full">
-                        No shifts
-                      </li>
+                        className="sticky left-0 z-40 w-10 shrink-0 bg-background text-xs text-muted-foreground lg:hidden"
+                      >
+                        {hours.map((hour) => (
+                          <span
+                            key={hour}
+                            style={{ top: along(hour * 60) }}
+                            className="absolute right-1.5 -translate-y-1/2 whitespace-nowrap"
+                          >
+                            {hour % 24 ? clock(hour * 60) : "12am"}
+                          </span>
+                        ))}
+                      </div>
                     )}
-                    {blocks.map((block) => {
-                      const place: CSSProperties = {
-                        gridRow: block.line + 1,
-                        gridColumn: `${column(block.from)} / ${Math.max(column(block.to), column(block.from) + 1)}`,
-                      };
-                      const [{ shift }] = block.items;
-                      const when = hoursWords(block.from, block.to);
-                      if (!shift)
+                    <ul
+                      data-lane={day}
+                      data-from={from * 60}
+                      data-to={to * 60}
+                      onClick={(event) => event.target === event.currentTarget && editing?.onTime(event, day)}
+                      className={`relative flex-1 max-lg:h-(--long) max-lg:min-w-(--wide) lg:grid lg:min-h-16 lg:min-w-0 lg:content-start lg:gap-y-1 lg:pt-2 ${
+                        editing ? "cursor-cell lg:pb-5" : "lg:pb-2"
+                      }`}
+                      style={
+                        {
+                          gridTemplateColumns: `repeat(${((to - from) * 60) / COLUMN}, minmax(0, 1fr))`,
+                          "--long": `${(to - from) * tall}rem`,
+                          "--wide": `${Math.max(1, ...[...columns.values()].map(({ lines }) => lines)) * NARROWEST + SPARE}rem`,
+                        } as CSSProperties
+                      }
+                    >
+                      {/* Grey is when you're closed. */}
+                      {team.hours.length > 0 &&
+                        (open ? [[from * 60, open.from], [open.to, to * 60]] : [[from * 60, to * 60]]).map(
+                          ([start, end]) =>
+                            end > start && (
+                              <li
+                                key={start}
+                                aria-hidden="true"
+                                style={{ "--start": along(start), "--rest": `calc(100% - ${along(end)})` } as CSSProperties}
+                                className="pointer-events-none absolute bg-muted max-lg:inset-x-0 max-lg:top-(--start) max-lg:bottom-(--rest) lg:inset-y-0 lg:right-(--rest) lg:left-(--start)"
+                              />
+                            ),
+                        )}
+                      {(day === shownDay ? hours : marks).map((hour) => (
+                        <li
+                          key={hour}
+                          aria-hidden="true"
+                          style={{ "--at": along(hour * 60) } as CSSProperties}
+                          className={`pointer-events-none absolute bg-border max-lg:inset-x-0 max-lg:top-(--at) max-lg:h-px lg:inset-y-0 lg:left-(--at) lg:w-px ${
+                            marks.includes(hour) ? "" : "lg:hidden"
+                          }`}
+                        />
+                      ))}
+                      {!blocks.length && (
+                        <li className="pointer-events-none text-muted-foreground max-lg:absolute max-lg:inset-x-0 max-lg:top-1/3 max-lg:text-center lg:relative lg:col-span-full lg:self-center lg:pt-2 lg:pl-3">
+                          No shifts
+                        </li>
+                      )}
+                      {blocks.map((block) => {
+                        const { line, lines } = columns.get(block.key) ?? { line: 0, lines: 1 };
+                        const place = {
+                          gridRow: block.line + 1,
+                          gridColumn: `${column(block.from)} / ${Math.max(column(block.to), column(block.from) + 1)}`,
+                          "--top": along(block.from),
+                          "--height": `${((block.to - block.from) / 60 / (to - from)) * 100}%`,
+                          "--left": line / lines,
+                          "--width": 1 / lines,
+                          "--spare": editing && columns.has(block.key) ? `${SPARE}rem` : "0rem",
+                        } as CSSProperties;
+                        const [{ shift }] = block.items;
+                        const when = hoursWords(block.from, block.to);
+                        if (!shift)
+                          return (
+                            <li key={block.key} style={place} className={blockPlace}>
+                              <button
+                                type="button"
+                                onClick={(event) => editing?.onTime(event, day, { from: block.from, to: block.to })}
+                                className="hatch @container relative flex min-w-0 flex-1 cursor-cell justify-center overflow-clip p-1 lg:min-h-10 lg:items-center lg:rounded-xl"
+                              >
+                                {/* The lines alone say it, where the word doesn't fit. */}
+                                <span className="self-start rounded-full bg-background px-1.5 py-0.5 text-sm font-semibold @max-[4rem]:sr-only max-lg:sticky max-lg:right-1 max-lg:left-11 lg:self-center">
+                                  Nobody
+                                  <span className="sr-only">
+                                    {" "}
+                                    from {when} on {dayName}. Add a shift
+                                  </span>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        const selected = block.items.some((item) => item.shift!.id === editing?.selected);
                         return (
-                          <li key={block.key} style={place} className="relative mx-px flex">
-                            <button
-                              type="button"
-                              data-at={block.from}
-                              onClick={(event) => editing?.onTime(event, day, { from: block.from, to: block.to })}
-                              className="hatch @container relative flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-xl p-1 lg:cursor-cell"
-                            >
-                              {/* The lines alone say it, where the word doesn't fit. */}
-                              <span className="rounded-full bg-background px-1.5 py-0.5 text-sm font-semibold @max-[4rem]:sr-only">
-                                Nobody
-                                <span className="lg:sr-only"> from {when}</span>
-                                <span className="sr-only"> on {dayName}. Add a shift</span>
-                              </span>
-                            </button>
+                          <li
+                            key={block.key}
+                            data-block
+                            style={place}
+                            className={`${blockPlace} lg:self-start ${
+                              selected || shift.id === editing?.moving ? "z-10" : "max-lg:z-1"
+                            }`}
+                          >
+                            <Shift
+                              team={team}
+                              places={block.items.map((item) => item.shift!)}
+                              warned={warned}
+                              when={when}
+                              day={dayName}
+                              room={roomFor(((block.to - block.from) / 60) * tall, lines)}
+                              selected={selected}
+                              editing={editing}
+                            />
+                            {selected && <Handles />}
                           </li>
                         );
-                      return (
-                        <li key={block.key} style={place} className="relative mx-px flex self-start max-lg:self-stretch">
-                          <Shift
-                            team={team}
-                            places={block.items.map((item) => item.shift!)}
-                            warned={warned}
-                            when={when}
-                            day={dayName}
-                            editing={editing}
-                          />
-                        </li>
-                      );
-                    })}
-                    {editing && (
-                      <li className="flex lg:hidden">
-                        <button
-                          type="button"
-                          data-at={gaps[0]?.from ?? open?.from ?? 540}
-                          onClick={(event) => editing.onTime(event, day)}
-                          className="relative flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-input font-semibold"
-                        >
-                          <Plus className="size-4" /> Add a shift
-                        </button>
-                      </li>
-                    )}
-                  </ul>
+                      })}
+                    </ul>
+                  </div>
                 </li>
               );
             })}
@@ -296,11 +350,14 @@ export function WeekChart({
         </div>
       </div>
       {editing && (
-        <p className={`border-t px-5 py-3 text-sm text-muted-foreground ${team.hours.length ? "max-lg:hidden" : ""}`}>
-          <span className="max-lg:hidden">
+        <p className="border-t px-5 py-3 text-sm text-muted-foreground">
+          <span className="pointer-coarse:hidden">
             Click or drag across an empty time to add a shift. Drag a shift to move it, or its ends to change
-            the times.{" "}
+            the times.
           </span>
+          <span className="not-pointer-coarse:hidden">
+            Tap an empty time to add a shift. Tap a shift to change its times, or hold it and drag to move it.
+          </span>{" "}
           {!team.hours.length && (
             <>
               <Link href="/app/settings" className="font-semibold text-foreground underline underline-offset-4">
@@ -358,12 +415,41 @@ function CopyDay({
   );
 }
 
+/**
+ * About how many names fit on a narrow screen, where a block is only as tall as its shift is long.
+ * `height` is in rem, and `lines` is how many blocks share the width.
+ */
+const roomFor = (height: number, lines: number) =>
+  Math.max(1, Math.floor((height - 2.25) / 1.625)) * Math.max(1, Math.floor(4 / lines));
+
+/**
+ * Something for a finger to hold at each end of a shift. They reach outwards, to leave room
+ * between them. Down a narrow screen they're in opposite corners, clear of the words.
+ */
+const Handles = () =>
+  (["from", "to"] as const).map((end) => (
+    <span
+      key={end}
+      data-end={end}
+      aria-hidden="true"
+      className={`absolute z-10 flex size-11 touch-none max-lg:justify-center lg:top-1/2 lg:-translate-y-1/2 lg:items-center ${
+        end === "from"
+          ? "max-lg:-top-8 max-lg:right-0 max-lg:pt-6 lg:-left-8 lg:pl-6"
+          : "max-lg:-bottom-8 max-lg:left-0 max-lg:pt-1 lg:-right-8 lg:pl-1"
+      }`}
+    >
+      <span className="size-4 shrink-0 rounded-full border-3 border-foreground bg-background" />
+    </span>
+  ));
+
 function Shift({
   team,
   places,
   warned,
   when,
   day,
+  room,
+  selected,
   editing,
 }: {
   team: RotaTeam;
@@ -372,6 +458,9 @@ function Shift({
   warned: Set<string>;
   when: string;
   day: string;
+  /** About how many names fit on a narrow screen. */
+  room: number;
+  selected: boolean;
   editing?: Editing;
 }) {
   const [{ id, skillId }] = places;
@@ -387,18 +476,22 @@ function Shift({
   const empty = places.length - people.length;
   const extra = people.length - MOST_NAMES;
   const shown = extra > 1 ? people.slice(0, MOST_NAMES) : people;
+  // The number takes the place of a name.
+  const spaces = Math.min(room - (empty ? 1 : 0), shown.length);
+  const fitting = people.length > spaces ? Math.max(1, spaces - 1) : spaces;
   const fits = places.map(({ id }) => editing?.fits?.get(id));
   const fit = fits.includes("on") ? "on" : fits[0];
   // Grey, for whoever is held and already working then. The skill's name is still there.
   const colour = fit === "busy" ? "bg-muted text-muted-foreground" : colourOf(team, skillId);
   const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
-  const tag = "flex min-h-7.5 max-w-full items-center gap-1 rounded-lg px-2.5 text-[0.9375rem] leading-tight font-semibold";
+  const tag =
+    "flex min-h-6 max-w-full items-center gap-1 rounded-md px-1.5 text-sm leading-tight font-semibold lg:min-h-7.5 lg:rounded-lg lg:px-2.5 lg:text-[0.9375rem]";
   const contents = (
     <>
-      <span className="w-full min-w-0 px-1.5 pt-0.5 text-sm leading-tight wrap-anywhere">
+      <span className="w-full min-w-0 px-0.5 text-[0.8125rem] leading-tight wrap-anywhere @max-[4rem]:text-xs lg:px-1.5 lg:pt-0.5 lg:text-sm">
         <strong className="font-semibold">{skillName(team, skillId)}</strong>
         <span className="sr-only"> on {day},</span>{" "}
-        <span className="whitespace-nowrap">{when}</span>
+        <span className="lg:whitespace-nowrap">{when}</span>
       </span>
       {empty > 0 && (
         <span
@@ -407,11 +500,11 @@ function Shift({
           {empty === 1 ? "Nobody yet" : `${empty} places empty`}
         </span>
       )}
-      {shown.map(({ id, staffId, name }) => (
+      {shown.map(({ id, staffId, name }, i) => (
         <span
           key={id}
           data-place={id}
-          className={`${tag} ${landed(id)} ${
+          className={`${tag} ${i < fitting ? "" : "max-lg:hidden"} ${landed(id)} ${
             editing?.person === staffId
               ? "bg-primary text-primary-foreground"
               : `bg-background ${fit === "busy" ? "" : "text-foreground"}`
@@ -427,36 +520,44 @@ function Shift({
           <span className="truncate">{name}</span>
         </span>
       ))}
-      {extra > 1 && <span className="px-1.5 text-sm font-semibold">and {extra} more</span>}
+      {extra > 1 && <span className="px-1.5 text-sm font-semibold max-lg:hidden">and {extra} more</span>}
+      {people.length > fitting && (
+        <span className="px-1.5 text-sm font-semibold lg:hidden">
+          <span aria-hidden="true">+{people.length - fitting}</span>
+          <span className="sr-only">and {people.length - fitting} more</span>
+        </span>
+      )}
     </>
   );
-  const look = `flex min-w-0 flex-1 flex-wrap content-start items-center gap-1 rounded-xl p-1 text-left ${colour}`;
+  const look = `flex min-w-0 flex-1 flex-wrap content-start items-center gap-0.5 rounded-lg p-0.5 text-left max-lg:overflow-hidden lg:gap-1 lg:rounded-xl lg:p-1 ${colour}`;
   if (!editing) return <div className={look}>{contents}</div>;
   return (
     <button
       type="button"
       data-shift={id}
+      aria-current={selected || undefined}
       onClick={(event) => editing.onShift(id, event)}
-      className={`group relative cursor-pointer ${look} ${
-        editing.person ? "" : "lg:cursor-grab"
-      } ${editing.moving === id ? "opacity-40" : ""}`}
+      className={`group relative ${look} ${editing.person ? "cursor-pointer" : "cursor-grab"} ${
+        editing.moving === id ? "lg:opacity-40" : ""
+      } ${selected ? "shadow-window ring-2 ring-foreground" : ""}`}
     >
       {contents}
       {fit === "busy" && <span className="sr-only">, already working then</span>}
       {fit === "warned" && (
-        <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-shift-yellow text-xs font-bold text-foreground ring-2 ring-background">
+        <span className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-shift-yellow text-xs font-bold text-foreground ring-2 ring-background lg:-top-1.5 lg:-right-1.5">
           <span aria-hidden="true">!</span>
           <span className="sr-only">, would break a rule</span>
         </span>
       )}
+      {/* The ends, for a mouse. */}
       {!editing.person &&
-        ["left-0", "right-0"].map((side) => (
+        ["max-lg:top-0 lg:left-0", "max-lg:bottom-0 lg:right-0"].map((side) => (
           <span
             key={side}
             aria-hidden="true"
-            className={`absolute inset-y-0 flex w-1.75 cursor-ew-resize items-center justify-center max-lg:hidden ${side}`}
+            className={`absolute flex items-center justify-center max-lg:inset-x-0 max-lg:h-1.75 max-lg:cursor-ns-resize lg:inset-y-0 lg:w-1.75 lg:cursor-ew-resize ${side}`}
           >
-            <span className="h-4 w-0.75 rounded-full bg-current opacity-0 transition-opacity group-hover:opacity-60" />
+            <span className="h-0.75 w-4 rounded-full bg-current opacity-0 transition-opacity group-hover:opacity-60 lg:h-4 lg:w-0.75" />
           </span>
         ))}
     </button>

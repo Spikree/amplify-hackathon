@@ -18,11 +18,22 @@ async function on(what: Locator, across = 0.5, down = 0.5): Promise<Point> {
   const box = (await what.boundingBox())!;
   return [box.x + box.width * across, box.y + box.height * down];
 }
-/** The point for an hour on a day, near the bottom where nothing is in the way. */
+/**
+ * The point for an hour on a day, beside its shifts. Time runs across a wide screen, and down a
+ * narrow one, which is scrolled so that nothing covers it.
+ */
 async function time(page: Page, day: number, hour: number): Promise<Point> {
   const box = lane(page, day);
+  await expect(box).toBeVisible();
   const [from, to] = await box.evaluate((e) => [Number(e.dataset.from), Number(e.dataset.to)]);
-  return on(box, (hour * 60 - from) / (to - from), 0.92);
+  const share = (hour * 60 - from) / (to - from);
+  if (page.viewportSize()!.width >= 1024) return on(box, share, 0.92);
+  await box.evaluate((e, share) => {
+    const { top, height } = e.getBoundingClientRect();
+    scrollBy({ top: top + height * share - innerHeight * 0.45, behavior: "instant" });
+  }, share);
+  const { x, y, width, height } = (await box.boundingBox())!;
+  return [x + width - 8, y + height * share];
 }
 async function drag(page: Page, from: Point, to: Point, { holding }: { holding?: string } = {}) {
   await page.mouse.move(...from);
@@ -34,9 +45,46 @@ async function drag(page: Page, from: Point, to: Point, { holding }: { holding?:
   if (holding) await page.keyboard.up(holding);
 }
 
-/** Waits for the page to scroll by itself, and then stop. */
-async function scrolled(page: Page) {
-  const start = await page.evaluate(() => scrollY);
+/** A finger on the screen. Playwright can only tap with one. */
+async function aFinger(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  let at: Point = [0, 0];
+  const send = (type: "touchStart" | "touchMove" | "touchEnd") =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at[0], y: at[1] }] });
+  const finger = {
+    down: (point: Point) => ((at = point), send("touchStart")),
+    /** Slides there, a little at a time like a real one. */
+    async to([x, y]: Point) {
+      const [fromX, fromY] = at;
+      for (let step = 1; step <= 8; step++) {
+        at = [fromX + ((x - fromX) * step) / 8, fromY + ((y - fromY) * step) / 8];
+        await send("touchMove");
+      }
+    },
+    by: (x: number, y: number) => finger.to([at[0] + x, at[1] + y]),
+    up: () => send("touchEnd"),
+    async swipe(from: Point, to: Point) {
+      await finger.down(from);
+      await finger.to(to);
+      await finger.up();
+    },
+  };
+  return finger;
+}
+
+/** How tall an hour is on a narrow screen, unless there are very short shifts. */
+const HOUR = 48;
+/** Takes hold of one end of the shift that was tapped, where nothing covers it, and drags it. */
+async function pull(page: Page, finger: Awaited<ReturnType<typeof aFinger>>, end: "from" | "to", hours: number) {
+  const handle = page.locator(`[data-end="${end}"]`);
+  await handle.evaluate((e) => scrollBy({ top: e.getBoundingClientRect().top - innerHeight * 0.45, behavior: "instant" }));
+  await finger.down(await on(handle));
+  await finger.by(0, hours * HOUR);
+}
+
+/** Waits for the page to scroll away from where it was, and then stop. */
+async function scrolled(page: Page, start?: number) {
+  start ??= await page.evaluate(() => scrollY);
   let last = start;
   const stopped = async () => {
     const [before, now] = [last, await page.evaluate(() => scrollY)];
@@ -122,6 +170,40 @@ test("makes a rota with the mouse", async ({ page, isMobile }) => {
   await expect(shift(page, "Till on Thursday, 9am to 7:30pm Ana")).toBeVisible();
 });
 
+test("a mouse can use a narrow window too", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Only for a mouse.");
+  await start(page);
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  const [x, nine] = await time(page, 0, 9);
+  /** A point on the shift, that many hours after 9am. */
+  const at = (hours: number): Point => [x - 200, nine + hours * HOUR];
+
+  // Time runs down it, so that's the way to draw, stretch and move.
+  await drag(page, [x, nine], [x, nine + 4 * HOUR]);
+  await page.getByRole("menuitem", { name: "Till" }).click();
+  await expect(shift(page, "Till on Monday, 9am to 1pm Nobody yet")).toBeVisible();
+  const [across, down] = at(4);
+  await drag(page, [across, down - 3], at(6));
+  await expect(shift(page, "Till on Monday, 9am to 3pm Nobody yet")).toBeVisible();
+  await drag(page, at(2), at(3));
+  const first = shift(page, "Till on Monday, 10am to 4pm Nobody yet");
+  await expect(first).toBeVisible();
+
+  // Copying it leaves the first one where it is.
+  const before = await first.boundingBox();
+  await page.mouse.move(...at(2));
+  await page.mouse.down();
+  await page.keyboard.down("Alt");
+  await page.mouse.move(...at(4), { steps: 5 });
+  await expect(page.locator("p", { hasText: "12pm to 6pm" })).toBeVisible();
+  expect(await first.boundingBox()).toEqual(before);
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(shift(page, "Till on Monday, 12pm to 6pm Nobody yet")).toBeVisible();
+  await expect(first).toBeVisible();
+});
+
 test("puts someone on several shifts by picking their name", async ({ page, isMobile }) => {
   await start(page);
   await page.goto(`/app/rota?week=${nextWeek}`);
@@ -130,7 +212,7 @@ test("puts someone on several shifts by picking their name", async ({ page, isMo
   };
   const press = async (what: Locator) => (isMobile ? what.tap() : what.click());
   const empty = async (day: number) =>
-    isMobile ? page.getByRole("button", { name: "Add a shift" }).tap() : page.mouse.click(...(await time(page, day, 9)));
+    isMobile ? page.touchscreen.tap(...(await time(page, day, 9))) : page.mouse.click(...(await time(page, day, 9)));
 
   await press(person(page, "Ana"));
   await expect(person(page, "Ana")).toHaveAttribute("aria-pressed", "true");
@@ -154,8 +236,9 @@ test("puts someone on several shifts by picking their name", async ({ page, isMo
   await expect(shift(page, "Till on Tuesday, 9am to 5pm Ana Ben")).toBeVisible();
   await press(page.getByRole("button", { name: "Done" }));
   await expect(person(page, "Ben")).toHaveAttribute("aria-pressed", "false");
-  // With nobody picked, a shift opens again.
+  // With nobody picked, a shift opens again. A finger's first tap is for changing its times.
   await press(shift(page, /^Till on Tuesday/));
+  if (isMobile) await press(shift(page, /^Till on Tuesday/));
   await expect(page.getByRole("dialog", { name: "Change shift" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -168,24 +251,16 @@ test("a finger can drag a name onto a shift, and still scroll the page", async (
   test.skip(!isMobile, "Only for touch screens.");
   await start(page);
   await page.goto(`/app/rota?week=${nextWeek}`);
-  const touch = await page.context().newCDPSession(page);
-  const swipe = async ([x, y]: Point, [toX, toY]: Point) => {
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: Point) =>
-      touch.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
-    await send("touchStart", [x, y]);
-    for (let step = 1; step <= 8; step++) await send("touchMove", [x + ((toX - x) * step) / 8, y + ((toY - y) * step) / 8]);
-    await send("touchEnd");
-  };
-  const add = page.getByRole("button", { name: "Add a shift" });
-  await swipe(await on(person(page, "Ben")), await on(add));
+  const { swipe } = await aFinger(page);
+  await swipe(await on(person(page, "Ben")), await time(page, 0, 9));
   await expect(shift(page, "Till on Monday, 9am to 5pm Ben")).toBeVisible();
-  await swipe(await on(person(page, "Ana")), await on(shift(page, /^Till on Monday/)));
+  const [x, y] = await time(page, 0, 11);
+  await swipe(await on(person(page, "Ana")), [x - 120, y]);
   await expect(shift(page, "Till on Monday, 9am to 5pm Ana Ben")).toBeVisible();
 
   // A swipe that starts on a shift moves the page, not the shift.
-  const from = await on(shift(page, /^Till on Monday/));
   const before = await page.evaluate(() => scrollY);
-  await swipe(from, [from[0], from[1] - 150]);
+  await swipe([x - 120, y], [x - 120, y - 150]);
   await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(before);
   await expect(shift(page, "Till on Monday, 9am to 5pm Ana Ben")).toHaveCount(1);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -197,24 +272,21 @@ test("reaches days that aren't in view while something is held", async ({ page, 
   await page.goto(`/app/rota?week=${nextWeek}`);
   if (isMobile) {
     // Holding a name over another day shows that day.
-    const touch = await page.context().newCDPSession(page);
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: Point) =>
-      touch.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+    const finger = await aFinger(page);
     const wednesday = page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Wed" });
     // So close to the team that holding something there would scroll the page, on anything else.
     const strip = (await page.getByRole("region", { name: "Team" }).boundingBox())!;
     await wednesday.evaluate((button, y) => scrollBy(0, button.getBoundingClientRect().bottom - y), strip.y - 10);
-    const [x, y] = await on(person(page, "Ben"));
-    await send("touchStart", [x, y]);
-    for (const up of [15, 30, 45]) await send("touchMove", [x, y - up]);
-    await send("touchMove", await on(wednesday));
+    await finger.down(await on(person(page, "Ben")));
+    await finger.by(0, -45);
+    await finger.to(await on(wednesday));
     await expect(page.getByRole("heading", { name: "Wednesday" })).toBeVisible();
-    // Holding it just above the team scrolls down to the rest of the day.
-    await send("touchMove", [x, strip.y - 10]);
+    // Holding it just above the team scrolls down to the evening.
+    await finger.to([200, strip.y - 10]);
     await scrolled(page);
-    await send("touchMove", await on(page.getByRole("button", { name: "Add a shift" })));
-    await send("touchEnd");
-    await expect(shift(page, "Till on Wednesday, 9am to 5pm Ben")).toBeVisible();
+    await finger.to(await time(page, 2, 21));
+    await finger.up();
+    await expect(shift(page, "Till on Wednesday, 9pm to 5am Ben")).toBeVisible();
     return;
   }
   // Holding it at the bottom of the screen scrolls down to Sunday.
@@ -228,6 +300,133 @@ test("reaches days that aren't in view while something is held", async ({ page, 
   await page.mouse.move(x, box.y + 20);
   await page.mouse.up();
   await expect(shift(page, "Till on Sunday, 9am to 5pm Ben")).toBeVisible();
+});
+
+test("a finger can change a shift's times, move it and open it", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only for touch screens.");
+  await start(page);
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  const finger = await aFinger(page);
+  const till = page.locator("[data-shift]");
+  const height = async () => Math.round((await till.boundingBox())!.height);
+  /** Where the shift can be touched, in the middle of the screen. */
+  const middle = async (): Promise<Point> => {
+    const [x, y] = await time(page, 0, 12);
+    return [x - 120, y];
+  };
+
+  // An empty time makes a shift, with its ends ready to drag.
+  await page.touchscreen.tap(...(await time(page, 0, 9)));
+  await page.getByRole("menuitem", { name: "Till" }).tap();
+  await expect(till).toHaveAccessibleName("Till on Monday, 9am to 5pm Nobody yet");
+  await pull(page, finger, "to", 2);
+  // It stretches along with the finger.
+  await expect.poll(height).toBe(10 * HOUR - 2);
+  await finger.up();
+  await expect(till).toHaveAccessibleName("Till on Monday, 9am to 7pm Nobody yet");
+  await pull(page, finger, "from", -0.5);
+  await finger.up();
+  await expect(till).toHaveAccessibleName("Till on Monday, 8:30am to 7pm Nobody yet");
+  await expect.poll(height).toBe(10.5 * HOUR - 2);
+
+  // Swiping over it only scrolls. Holding it first picks it up, and nothing scrolls.
+  let from = await middle();
+  let before = await page.evaluate(() => scrollY);
+  await finger.swipe(from, [from[0], from[1] - 100]);
+  await scrolled(page, before);
+  await expect(till).toHaveAccessibleName("Till on Monday, 8:30am to 7pm Nobody yet");
+  from = await middle();
+  before = await page.evaluate(() => scrollY);
+  const hold = async () => {
+    await finger.down(from);
+    // It says what's being held.
+    await expect(page.locator("p", { hasText: /^Till$/ })).toBeVisible();
+  };
+  await hold();
+  await finger.by(0, HOUR);
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  await finger.up();
+  await expect(till).toHaveAccessibleName("Till on Monday, 9:30am to 8pm Nobody yet");
+
+  // Slipping onto the team doesn't take it off the rota.
+  await hold();
+  await finger.to(await on(person(page, "Ana")));
+  await finger.up();
+  await expect(till).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo" }).tap();
+  await expect(till).toHaveAccessibleName("Till on Monday, 9:30am to 8pm Nobody yet");
+
+  // Another day is just a button away, however far down the page is.
+  from = await middle();
+  const wednesday = (await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Wed" }).boundingBox())!;
+  await hold();
+  await finger.to([wednesday.x + 20, wednesday.y + 20]);
+  await expect(page.getByRole("heading", { name: "Wednesday" })).toBeVisible();
+  await finger.to(from);
+  await saved(page, finger.up);
+  await expect(till).toHaveAccessibleName("Till on Wednesday, 9:30am to 8pm Nobody yet");
+
+  // It's still picked, so another tap opens it. So does the button.
+  const dialog = page.getByRole("dialog", { name: "Change shift" });
+  await page.touchscreen.tap(...from);
+  await expect(dialog.getByLabel("Finishes")).toHaveValue("20:00");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.touchscreen.tap(...from);
+  await expect(till).toHaveAttribute("aria-current", "true");
+  await page.getByRole("button", { name: "Edit" }).tap();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Beside it, a tap only lets go. The next one adds a shift.
+  await page.touchscreen.tap(...from);
+  await expect(till).toHaveAttribute("aria-current", "true");
+  await page.touchscreen.tap(...(await time(page, 2, 12)));
+  await expect(page.locator("[data-end]")).toHaveCount(0);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.touchscreen.tap(...(await time(page, 2, 12)));
+  await expect(page.getByRole("menu")).toBeVisible();
+});
+
+test("a shift goes back if someone would be in two places", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Dropping someone twice is above.");
+  await start(page);
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  const finger = await aFinger(page);
+  await finger.swipe(await on(person(page, "Ben")), await time(page, 0, 7));
+  await finger.swipe(await on(person(page, "Ben")), await time(page, 0, 16));
+  const early = shift(page, "Till on Monday, 7am to 3pm Ben");
+  await expect(early).toBeVisible();
+  await expect(shift(page, /^Till on Monday, 4pm to midnight .*Ben$/)).toBeVisible();
+  // There's an hour to spare after it, and its end can go all the way there.
+  await pull(page, finger, "to", 1);
+  await finger.up();
+  await expect(shift(page, /^Till on Monday, 4pm to 1am .*Ben$/)).toBeVisible();
+
+  const height = async () => Math.round((await early.boundingBox())!.height);
+  const [x, y] = await time(page, 0, 14);
+  await page.touchscreen.tap(x - 120, y);
+  await expect(early).toHaveAttribute("aria-current", "true");
+  await pull(page, finger, "to", 2);
+  await expect.poll(height).toBe(10 * HOUR - 2);
+  await finger.up();
+  await expect(page.getByText("Ben is already working at that time on Monday.").last()).toBeVisible();
+  expect(await height()).toBe(8 * HOUR - 2);
+});
+
+test("a tablet on its side has handles too", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only for touch screens.");
+  await start(page);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  const finger = await aFinger(page);
+  await finger.swipe(await on(person(page, "Ben")), await time(page, 0, 9));
+  await expect(shift(page, "Till on Monday, 9am to 5pm Ben")).toBeVisible();
+  const [[start9], [end7]] = [await time(page, 0, 17), await time(page, 0, 19)];
+  await finger.down(await on(page.locator('[data-end="to"]')));
+  await finger.by(end7 - start9, 0);
+  await finger.up();
+  await expect(shift(page, "Till on Monday, 9am to 7pm Ben")).toBeVisible();
 });
 
 test("won't save over another manager's change", async ({ page, isMobile }) => {

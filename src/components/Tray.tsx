@@ -20,7 +20,8 @@ export function Tray({
           {note && <p className="pt-0.5 text-muted-foreground">{note}</p>}
         </div>
       )}
-      <div className="overflow-hidden rounded-2xl bg-background">{children}</div>
+      {/* Clipped, not hidden, so something inside can still stick to the top of the screen. */}
+      <div className="overflow-clip rounded-2xl bg-background">{children}</div>
     </section>
   );
 }

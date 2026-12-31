@@ -340,3 +340,33 @@ The `aws-amplify` skill was not used, because the database and login didn't chan
 - The page used a browser feature that iPhones before iOS 17.4 don't have, so it would have crashed there. We replaced it.
 
 **Cost:** $0.
+
+## 2026-12-31: Day timeline on phones
+
+**What we did:** on a phone, the rota was a list, so changing a shift's times meant opening a form. On a new branch, `phone-day-timeline`, narrow screens now show one day like a calendar, with the hours running down the page:
+
+- A longer shift is a taller block, shifts at the same time sit side by side, and times when nobody is working are striped.
+- Tap a shift to get a handle at each end, then drag one to change the times. The new times and any warning show while dragging.
+- Hold a shift for a moment to pick it up and move it. Holding it over another day's button shows that day.
+- Tap an empty time to add a shift. Its handles are ready straight away.
+- The day buttons stay at the top of the screen, because a day is longer than a phone.
+
+The `aws-amplify` skill was not used, because the database and login didn't change. Nothing was deployed and no packages were added.
+
+**Decisions:**
+
+- A swipe always scrolls, even when it starts on a shift. That's why a shift has to be tapped or held first.
+- The first tap on a shift selects it, and the second opens it. A mouse or the keyboard still opens it straight away.
+- A finger can't remove a shift by dropping it on the team list, because on a phone the list is right below the day.
+- A tablet on its side keeps the week view, with the same handles.
+
+**How we checked it:** all 90 logic, 49 backend and 51 browser tests pass. New ones resize, move and open a shift with a finger, try to put someone in two places, and use a narrow window with a mouse. We also ran the axe-core accessibility checker, and looked at a day with 100 people on it. We used a simulated finger in Chrome, not a real phone yet.
+
+**What went wrong and how we fixed it:**
+
+- An empty time took up half the width beside a shift, so it looked like somebody. Now the stripes are behind the shifts.
+- An end stopped 15 minutes short of the bottom of the day, because the handle is a little past the end of the shift. The page now allows for that.
+- A tap within a twentieth of a second of a drag was ignored. Now a new press always counts.
+- With many shifts at once, the word "Nobody" was off the side of the screen. It now stays in view.
+
+**Cost:** $0.

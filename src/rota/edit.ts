@@ -310,8 +310,8 @@ export type Held =
   | { kind: "person"; staffId: Id; from?: Place }
   /** A whole shift. `grip` is how many minutes into it the pointer is. */
   | { kind: "shift"; places: Place[]; grip: number }
-  /** One end of a shift. */
-  | { kind: "end"; places: Place[]; end: "from" | "to" }
+  /** One end of a shift. A finger is seldom right on it, so `grip` is how many minutes past it. */
+  | { kind: "end"; places: Place[]; end: "from" | "to"; grip?: number }
   /** A new shift being drawn, which might already be for someone. */
   | { kind: "draw"; day: number; at: number; staffId?: Id };
 
@@ -451,9 +451,11 @@ export function planFor(
     day = spot.day;
     from = within(0, round(spot.at - held.grip, STEP), DAY - STEP);
     to = from + first.to - first.from;
-  } else if (held.end === "from")
-    from = within(Math.max(0, to - DAY + STEP), round(spot.at, STEP), Math.min(to, DAY) - STEP);
-  else to = within(from + STEP, round(spot.at, STEP), from + DAY - STEP);
+  } else {
+    const end = round(spot.at - (held.grip ?? 0), STEP);
+    if (held.end === "from") from = within(Math.max(0, to - DAY + STEP), end, Math.min(to, DAY) - STEP);
+    else to = within(from + STEP, end, from + DAY - STEP);
+  }
   const slot = { day, from, to };
   const after = { ...first, ...slot };
   if (sameTimes(first, after)) return null;

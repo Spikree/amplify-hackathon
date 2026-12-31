@@ -135,6 +135,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - Managers see only their own team, and only managers see phone numbers and emails.
 - Managers can note that someone agreed to be contacted about cover. Phone numbers and emails can be saved either way.
 - **Weekly rota:** the manager drags names from a team list onto the week, or picks a name and then the shifts. Shifts can be drawn on an empty time, moved, stretched and copied. A shift can be added to several days at once, a day can be copied to others, and last week can be copied. Past weeks can be read but not changed.
+- **On narrow screens** the rota shows one day, with time running down the page like a calendar. Tapping a shift gives each end a handle to drag, and tapping it again opens it. Holding a shift picks it up, to move to another time or day. A swipe always scrolls.
 - **Nothing needs dragging.** Everything on the rota can also be done with clicks, taps or the keyboard.
 - **Changes to the rota save by themselves and can be undone.** Copying last week is the exception: it only works on an empty week, and can't be undone.
 - **Opening hours** are set for each day: open, open 24 hours or closed. Closing can be after midnight.

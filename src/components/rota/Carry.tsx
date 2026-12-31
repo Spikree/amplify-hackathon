@@ -1,7 +1,15 @@
 "use client";
 
 import { CircleX, TriangleAlert } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { shiftWith, type Held, type Plan, type Spot, type Week } from "@/rota/edit";
 import { DAY } from "@/rota/time";
@@ -10,8 +18,9 @@ import type { Id } from "@/solver/types";
 
 /**
  * Dragging, and carrying a name that was picked with a click. The team list and the chart only
- * say what each part of them is, with data attributes: person, team, lane, shift, place, at, tab
- * and chart. Everything that follows the pointer is here, so they never redraw while it moves.
+ * say what each part of them is, with data attributes: person, team, lane, block, shift, place,
+ * end, tab and chart. Everything that follows the pointer is here, so they never redraw while it
+ * moves.
  */
 
 // ---------- Helpers ----------
@@ -20,7 +29,10 @@ export type Point = { x: number; y: number };
 
 /** The pointer has to move this far before a click becomes a drag. */
 const SLACK = 5;
-/** How close to the side of a shift its end can be picked up. */
+/** A finger picks up a shift by holding it for this many milliseconds, within this many pixels. */
+const HOLD = 300;
+const STILL = 10;
+/** How close to the end of a shift a mouse can pick that end up. */
 const END = 7;
 /** How close to the edge of the screen things start to scroll. */
 const EDGE = 64;
@@ -28,8 +40,11 @@ const TOP_BAR = 68;
 /** The day names stay in view at the side of the chart. */
 const DAY_NAMES = 112;
 
-/** Wide screens show time across the page. Narrow ones show a list, where rows have no width. */
-export const isWide = () => matchMedia("(width >= 64rem)").matches;
+/** Wide screens show the week, with time across it. Narrow ones show a day, with time down it. */
+const isWide = () => matchMedia("(width >= 64rem)").matches;
+
+/** Fingers and pens scroll the page, so they can't pick up whatever they touch like a mouse can. */
+export const isFinger = ({ pointerType }: { pointerType: string }) => pointerType !== "mouse";
 
 const find = (name: string, value: string | number) =>
   document.querySelector<HTMLElement>(`[data-${name}="${value}"]`);
@@ -41,62 +56,105 @@ const holds = (box: Element, { x, y }: Point) => {
 };
 
 const timesOf = ({ dataset }: HTMLElement) => ({ from: Number(dataset.from), to: Number(dataset.to) });
+const within = (low: number, value: number, high: number) => Math.max(low, Math.min(value, high));
 
-/** The clock minutes at a point across a day. Close enough to stay still in a shaky hand. */
-export function timeAt(lane: HTMLElement, x: number) {
-  const { left, width } = lane.getBoundingClientRect();
+/** The clock minutes level with a point, on the chart or off it. Steady enough for a shaky hand. */
+function minutesAt(lane: HTMLElement, { x, y }: Point) {
+  const { left, top, width, height } = lane.getBoundingClientRect();
   const { from, to } = timesOf(lane);
-  const share = Math.max(0, Math.min((x - left) / width, 1));
+  const share = isWide() ? (x - left) / width : (y - top) / height;
   return Math.round((from + share * (to - from)) / 5) * 5;
 }
 
 /**
+ * The closest time on a day to a point. With `grip`, the pointer is that far past what it's
+ * holding, which can still go all the way to either end of the day.
+ */
+export function timeAt(lane: HTMLElement, point: Point, grip = 0) {
+  const { from, to } = timesOf(lane);
+  return within(from + grip, minutesAt(lane, point), to + grip);
+}
+
+/** The end of a shift that a mouse is on, if it's on one. */
+function endAt(shift: HTMLElement, { x, y }: Point) {
+  const { left, right, top, bottom } = shift.getBoundingClientRect();
+  const [before, after] = isWide() ? [x - left, right - x] : [y - top, bottom - y];
+  return before < END ? "from" : after < END ? "to" : undefined;
+}
+
+/**
  * What someone picks up by pressing here, or null if it's only a click. While somebody is picked,
- * pressing a shift is always a click. A finger only picks up names, so the page still scrolls.
+ * pressing a shift is always a click. A finger can't draw a new shift, or take a name off one.
  */
 export function pickUp(now: Week, event: PointerEvent<HTMLElement>, picked?: Id): Held | null {
   if (event.button || !event.isPrimary) return null;
-  const { target, clientX: x, clientY: y } = event;
+  const { target } = event;
+  const point = { x: event.clientX, y: event.clientY };
+  const finger = isFinger(event);
   const person = near(target, "person");
   if (person) return { kind: "person", staffId: person.dataset.person! };
   const lane = near(target, "lane");
-  if (!lane || event.pointerType === "touch" || !isWide()) return null;
-  const at = timeAt(lane, x);
-  const block = near(target, "shift");
-  if (!block) return { kind: "draw", day: Number(lane.dataset.lane), at, staffId: picked };
+  if (!lane) return null;
+  const at = minutesAt(lane, point);
+  const shift = near(target, "block")?.querySelector<HTMLElement>("[data-shift]");
+  if (!shift) return finger ? null : { kind: "draw", day: Number(lane.dataset.lane), at, staffId: picked };
   if (picked) return null;
 
-  const places = shiftWith(now, block.dataset.shift!);
-  const { left, right } = block.getBoundingClientRect();
-  if (x - left < END) return { kind: "end", places, end: "from" };
-  if (right - x < END) return { kind: "end", places, end: "to" };
+  const places = shiftWith(now, shift.dataset.shift!);
+  const end = finger ? (near(target, "end")?.dataset.end as "from" | "to" | undefined) : endAt(shift, point);
+  if (end) return { kind: "end", places, end, grip: at - places[0][end] };
   // Not every browser says which part of a button was pressed, so look for the name there.
-  const name = [...block.querySelectorAll<HTMLElement>("[data-place]")].find((tag) => holds(tag, { x, y }));
+  const names = finger ? [] : [...shift.querySelectorAll<HTMLElement>("[data-place]")];
+  const name = names.find((tag) => holds(tag, point));
   const from = places.find(({ id }) => id === name?.dataset.place);
   if (from?.staffId) return { kind: "person", staffId: from.staffId, from };
   return { kind: "shift", places, grip: at - places[0].from };
 }
 
+/**
+ * For the part of the page where shifts can be held. The browser only lets a finger that's down
+ * already stop scrolling the page if something was listening like this when it touched.
+ */
+export function listenForHolds(frame: HTMLElement | null) {
+  const listening = new AbortController();
+  frame?.addEventListener("touchmove", () => {}, { passive: false, signal: listening.signal });
+  return () => listening.abort();
+}
+
 /** Something picked up, with the pointer still held down. */
 export type Drag = { held: Held; pointerId: number; touch: boolean; at: Point };
 
-/** Starts a drag, if the pointer moves before it's let go. */
+/**
+ * Starts a drag, if the pointer moves before it's let go. A finger has to hold a shift still
+ * instead, because moving straight away is how the page is scrolled.
+ */
 export function startDrag(event: PointerEvent<HTMLElement>, held: Held, onStart: (drag: Drag) => void) {
-  const { currentTarget: frame, pointerId, pointerType, clientX, clientY } = event;
+  const { currentTarget: frame, pointerId, clientX, clientY } = event;
+  const touch = isFinger(event);
+  const holding = touch && held.kind === "shift";
   const waiting = new AbortController();
   const { signal } = waiting;
+  const start = (at: Point) => {
+    waiting.abort();
+    // So letting go outside the window still counts.
+    frame.setPointerCapture(pointerId);
+    // Now, or a quick flick could be over before anything is listening for the end of it.
+    flushSync(() => onStart({ held, pointerId, touch, at }));
+  };
+  if (holding) {
+    const timer = setTimeout(() => start({ x: clientX, y: clientY }), HOLD);
+    signal.addEventListener("abort", () => clearTimeout(timer));
+  }
   window.addEventListener(
     "pointermove",
     (move) => {
       const at = { x: move.clientX, y: move.clientY };
       // It was let go somewhere we couldn't see, like a right-click menu.
       if (!move.buttons) return waiting.abort();
-      if (move.pointerId !== pointerId || Math.hypot(at.x - clientX, at.y - clientY) < SLACK) return;
-      waiting.abort();
-      // So letting go outside the window still counts.
-      frame.setPointerCapture(pointerId);
-      // Now, or a quick flick could be over before anything is listening for the end of it.
-      flushSync(() => onStart({ held, pointerId, touch: pointerType === "touch", at }));
+      if (move.pointerId !== pointerId) return;
+      if (Math.hypot(at.x - clientX, at.y - clientY) < (holding ? STILL : SLACK)) return;
+      if (holding) waiting.abort();
+      else start(at);
     },
     { signal },
   );
@@ -107,38 +165,48 @@ export function startDrag(event: PointerEvent<HTMLElement>, held: Held, onStart:
 /** What's under the pointer, and the box to mark. */
 export type Found = { spot: Spot; box: HTMLElement };
 
-function findSpot(held: Held, at: Point): Found | null {
-  if (held.kind === "end" || held.kind === "draw") {
-    // These stay on their own day, however far up or down the pointer goes.
-    const day = held.kind === "end" ? held.places[0].day : held.day;
-    const box = find("lane", day);
-    return box && { spot: { on: "time", day, at: timeAt(box, at.x) }, box };
-  }
+/**
+ * Whether letting go over the team does anything. It takes a shift off the rota, but on a phone
+ * the team is right below the day, where a finger could easily slip.
+ */
+const canLeave = ({ kind }: Held, touch: boolean) => kind === "person" || (kind === "shift" && !touch);
+
+function findSpot(held: Held, at: Point, touch: boolean): Found | null {
+  const grip = held.kind === "end" ? held.grip : 0;
+  const time = (lane: HTMLElement | null) =>
+    lane && {
+      spot: { on: "time" as const, day: Number(lane.dataset.lane), at: timeAt(lane, at, grip) },
+      box: lane,
+    };
+  // These stay on their own day, wherever the pointer goes.
+  if (held.kind === "end") return time(find("lane", held.places[0].day));
+  if (held.kind === "draw") return time(find("lane", held.day));
   const under = document.elementFromPoint(at.x, at.y);
   const team = near(under, "team");
-  if (team) return { spot: { on: "team" }, box: team };
+  if (team && canLeave(held, touch)) return { spot: { on: "team" }, box: team };
   const shift = held.kind === "person" && near(under, "shift");
   if (shift) return { spot: { on: "shift", placeId: shift.dataset.shift! }, box: shift };
   const lane = near(under, "lane");
-  if (!lane) return null;
-  const day = Number(lane.dataset.lane);
-  if (isWide()) return { spot: { on: "time", day, at: timeAt(lane, at.x) }, box: lane };
-  const row = near(under, "at");
-  return row && { spot: { on: "time", day, at: Number(row.dataset.at) }, box: row };
+  // With only one day to see, a finger can be anywhere beside it, except on another day's button.
+  if (lane || held.kind === "person" || !touch || isWide() || near(under, "tab")) return time(lane);
+  const shown = document.querySelector<HTMLElement>('[data-tab][aria-pressed="true"]');
+  return shown && time(find("lane", shown.dataset.tab!));
 }
 
 const theChart = () => document.querySelector<HTMLElement>("[data-chart]")!;
 
 /** How far to scroll the page and the chart, if the pointer is near one of their edges. */
-function pullAt({ x, y }: Point) {
+function pullAt({ x, y }: Point, { held, touch, at: start }: Drag) {
   const team = document.querySelector("[data-team]")!;
-  if (holds(team, { x, y })) return null;
+  if (canLeave(held, touch) && holds(team, { x, y })) return null;
   // On smaller screens, the team is along the bottom.
   const { top } = team.getBoundingClientRect();
   const floor = top > innerHeight / 2 ? Math.min(top, innerHeight) : innerHeight;
   const box = theChart().getBoundingClientRect();
-  const pull = (past: number) => Math.max(0, Math.min(past, EDGE)) / 5;
-  const down = pull(y - floor + EDGE) - pull(TOP_BAR + EDGE - y);
+  const pull = (past: number) => within(0, past, EDGE) / 5;
+  let down = pull(y - floor + EDGE) - pull(TOP_BAR + EDGE - y);
+  // A shift that was already near an edge waits there, until it's dragged that way.
+  if (held.kind !== "person" && down * (y - start.y) <= 0) down = 0;
   const right =
     y > box.top && y < box.bottom
       ? pull(x - box.right + EDGE) - pull(box.left + DAY_NAMES + EDGE - x)
@@ -157,33 +225,61 @@ function moveTag(tag: HTMLElement, { x, y }: Point, touch: boolean) {
 /** Letting go of the button also makes a click, which shouldn't do anything after a drag. */
 function ignoreClick() {
   const ignoring = new AbortController();
-  window.addEventListener("click", (event) => event.stopPropagation(), {
-    capture: true,
-    signal: ignoring.signal,
-  });
+  const listening = { capture: true, signal: ignoring.signal };
+  window.addEventListener("click", (event) => event.stopPropagation(), listening);
+  // Pressing again makes a click that counts, however soon it is.
+  window.addEventListener("pointerdown", () => ignoring.abort(), listening);
   setTimeout(() => ignoring.abort(), 50);
 }
 
 // ---------- What it looks like ----------
 
-/** Marks where something would go. */
-export function Target({ plan: { where, refusal }, box }: { plan: Plan; box: HTMLElement }) {
-  const across = (lane: Slot, slot: Slot) => {
-    // After midnight is still on the lane of the day before.
-    const share = (at: number) =>
-      Math.max(0, Math.min(((slot.day - lane.day) * DAY + at - lane.from) / (lane.to - lane.from), 1)) * 100;
-    return { left: `${share(slot.from)}%`, right: `${100 - share(slot.to)}%` };
-  };
-  const style =
-    typeof where === "object" && box.dataset.lane
-      ? across({ day: Number(box.dataset.lane), ...timesOf(box) }, where)
-      : undefined;
+/** How far along a day's lane a slot starts, and where it ends, out of 100. */
+function shareOf(lane: HTMLElement, slot: Slot) {
+  const { from, to } = timesOf(lane);
+  // After midnight is still on the lane of the day before.
+  const late = (slot.day - Number(lane.dataset.lane)) * DAY;
+  return [slot.from, slot.to].map((at) => within(0, (late + at - from) / (to - from), 1) * 100);
+}
+
+/**
+ * Marks where something would go. On a narrow screen `block` is the shift itself, which moves or
+ * stretches there instead, and only has a mark if it can't stay.
+ */
+export function Target({
+  plan: { where, refusal },
+  box,
+  block,
+}: {
+  plan: Plan;
+  box: HTMLElement;
+  block?: HTMLElement;
+}) {
+  const ends = typeof where === "object" && box.dataset.lane ? shareOf(box, where) : undefined;
+  const [start, end] = ends ?? [];
+  useLayoutEffect(() => {
+    if (!block || start === undefined) return;
+    const put = (top: string, height: string) => {
+      block.style.setProperty("--top", top);
+      block.style.setProperty("--height", height);
+    };
+    const before = ["--top", "--height"].map((name) => block.style.getPropertyValue(name));
+    put(`${start}%`, `${end - start}%`);
+    return () => put(before[0], before[1]);
+  }, [block, start, end]);
+
+  if (block && !refusal) return null;
   const Mark = box.tagName === "UL" ? "li" : "span";
   return createPortal(
     <Mark
       aria-hidden="true"
-      style={style}
-      className={`pointer-events-none absolute inset-0 z-10 rounded-xl border-2 ${
+      style={
+        ends &&
+        (isWide()
+          ? { left: `${start}%`, right: `${100 - end}%` }
+          : { top: `${start}%`, bottom: `${100 - end}%`, left: block?.offsetLeft, width: block?.offsetWidth })
+      }
+      className={`pointer-events-none absolute inset-0 z-30 rounded-xl border-2 ${
         refusal ? "border-destructive bg-destructive/20" : "border-foreground bg-foreground/10"
       }`}
     />,
@@ -198,6 +294,7 @@ export function Target({ plan: { where, refusal }, box }: { plan: Plan; box: HTM
 export function Carry({
   held,
   drag,
+  resting,
   children,
   planAt,
   onDrop,
@@ -206,6 +303,8 @@ export function Carry({
 }: {
   held: Held;
   drag?: Drag;
+  /** What to say where letting go would change nothing. */
+  resting?: string;
   /** What's being held, for the top of the tag. */
   children: ReactNode;
   planAt: (spot: Spot, copy: boolean) => Plan | null;
@@ -216,14 +315,16 @@ export function Carry({
   onStop: () => void;
 }) {
   const tag = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState<{ plan: Plan; box: HTMLElement } | null>(null);
+  const [over, setOver] = useState<{ plan: Plan; box: HTMLElement; block?: HTMLElement } | null>(null);
 
   const look = useEffectEvent((found: Found | null, copy: boolean) => {
     const plan = found && planAt(found.spot, copy);
-    setOver(plan && { plan, box: found.box });
+    // A copy leaves the shift where it is.
+    const block = "places" in held && !copy && !isWide() && find("shift", held.places[0].id)?.parentElement;
+    setOver(plan && { plan, box: found.box, block: block && found.box.contains(block) ? block : undefined });
   });
   const drop = useEffectEvent((at: Point, copy: boolean) => {
-    const found = findSpot(held, at);
+    const found = findSpot(held, at, drag?.touch ?? false);
     onStop();
     if (found) onDrop(found, copy, at);
   });
@@ -247,7 +348,7 @@ export function Carry({
       if (!at || !tag.current) return;
       const day = near(document.elementFromPoint(at.x, at.y), "tab")?.dataset.tab;
       // A day's button has to stay still to be held over.
-      const pull = drag && !day && pullAt(at);
+      const pull = drag && !day && pullAt(at, drag);
       if (pull) {
         // Only passing by doesn't count, or lifting a name off the bottom would move the page.
         nearEdgeSince ||= performance.now();
@@ -257,7 +358,7 @@ export function Carry({
         }
         soon();
       } else nearEdgeSince = 0;
-      const found = findSpot(held, at);
+      const found = findSpot(held, at, drag?.touch ?? false);
       const now = JSON.stringify([found?.spot, copy]);
       if (now !== seen) look(found, copy);
       seen = now;
@@ -311,6 +412,10 @@ export function Carry({
         { signal },
       );
       window.addEventListener("pointercancel", (event) => isOurs(event) && stop(), { signal });
+      if (drag.touch)
+        // The page stays still under the finger, and holding on for longer doesn't open a menu.
+        for (const name of ["touchmove", "contextmenu"])
+          window.addEventListener(name, (event) => event.preventDefault(), { signal, passive: false });
     }
     return () => {
       listening.abort();
@@ -319,7 +424,7 @@ export function Carry({
     };
   }, [drag, held]);
 
-  const { words, refusal, warnings } = over?.plan ?? {};
+  const { words = resting, refusal, warnings } = over?.plan ?? {};
   return (
     <>
       {over && <Target {...over} />}

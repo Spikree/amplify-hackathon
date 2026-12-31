@@ -69,14 +69,15 @@ export const placeShifts = (shifts: RotaShift[], week: string, zone: string): Pl
 /**
  * Groups things that share a key into blocks, then gives each block the first line with room,
  * so blocks on the same line never overlap. The longest of those that start together goes first.
+ * `lines` is how many a block shares its time with, counting its own, to share out the space.
  */
-export function intoLines<T extends { from: number; to: number; until?: number }>(
-  /** `until` is for things that take up more room than their time does. */
-  items: T[],
-  keyOf: (item: T) => string,
-) {
-  const blocks = new Map<string, { key: string; from: number; to: number; line: number; items: T[] }>();
+export function intoLines<T extends { from: number; to: number }>(items: T[], keyOf: (item: T) => string) {
+  const blocks = new Map<
+    string,
+    { key: string; from: number; to: number; line: number; items: T[]; around: { lines: number } }
+  >();
   const ends: number[] = [];
+  let around = { lines: 0 };
   const order = (a: T, b: T) => a.from - b.from || b.to - a.to || keyOf(a).localeCompare(keyOf(b));
   for (const item of items.toSorted(order)) {
     const key = keyOf(item);
@@ -85,12 +86,15 @@ export function intoLines<T extends { from: number; to: number; until?: number }
       same.items.push(item);
       continue;
     }
+    // With nothing left over from before, the lines are free to be shared out again.
+    if (ends.every((end) => end <= item.from)) around = { lines: 0 };
     const free = ends.findIndex((end) => end <= item.from);
     const line = free < 0 ? ends.length : free;
-    ends[line] = item.until ?? item.to;
-    blocks.set(key, { key, from: item.from, to: item.to, line, items: [item] });
+    ends[line] = item.to;
+    around.lines = Math.max(around.lines, line + 1);
+    blocks.set(key, { key, from: item.from, to: item.to, line, items: [item], around });
   }
-  return [...blocks.values()];
+  return [...blocks.values()].map(({ around, ...block }) => ({ ...block, lines: around.lines }));
 }
 
 /** The whole hours the chart covers, with some to spare. After midnight is 25, 26 and so on. */

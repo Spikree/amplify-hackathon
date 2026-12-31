@@ -37,8 +37,10 @@ export function TeamPanel({
   week,
   minutes,
   picked,
+  shift,
   saving,
   onPick,
+  onEdit,
   onUndo,
 }: {
   team: RotaTeam;
@@ -46,9 +48,13 @@ export function TeamPanel({
   /** Everyone's planned minutes this week. */
   minutes: Map<Id, number>;
   picked?: Id;
+  /** The shift that was tapped, in words. */
+  shift?: string;
   saving: boolean;
   /** Pressing whoever is already picked lets go of them. */
   onPick: (staffId: Id) => void;
+  /** Opens the shift that was tapped. */
+  onEdit: () => void;
   /** Left out when there's nothing to undo. */
   onUndo?: () => void;
 }) {
@@ -66,9 +72,14 @@ export function TeamPanel({
       <div className="flex items-center gap-x-2 gap-y-1 px-2 pb-2 xl:grid xl:grid-cols-[1fr_auto] xl:px-3 xl:pt-3 xl:pb-3">
         <h2 className="text-heading max-xl:sr-only">Team</h2>
         <p
-          className={`min-w-0 flex-1 text-sm leading-snug text-muted-foreground xl:order-1 ${picked ? "" : "xl:col-span-2"}`}
+          className={`min-w-0 flex-1 text-sm leading-snug text-muted-foreground xl:order-1 ${picked || shift ? "" : "xl:col-span-2"}`}
         >
-          {picked ? (
+          {shift ? (
+            <>
+              <strong className="block font-semibold text-foreground">{shift}</strong>
+              Drag an end to resize.
+            </>
+          ) : picked ? (
             <>
               Now choose their shifts<span className="max-sm:hidden">, or any empty time</span>.
             </>
@@ -79,6 +90,11 @@ export function TeamPanel({
             </>
           )}
         </p>
+        {shift && (
+          <Button size="sm" className="xl:order-1" onClick={onEdit}>
+            Edit
+          </Button>
+        )}
         {picked && (
           <Button size="sm" className="xl:order-1" onClick={() => onPick(picked)}>
             Done

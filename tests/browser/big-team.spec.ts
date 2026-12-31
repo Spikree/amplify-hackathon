@@ -82,7 +82,7 @@ const pages = { "/app": "Overview", "/app/staff": "Staff", "/app/skills": "Skill
 /** How far the page, and each box and table on it, runs off the side. */
 const cutOff = (page: Page) =>
   page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll("[data-slot=table-container], main section > .overflow-hidden")].map(
+    [document.documentElement, ...document.querySelectorAll("[data-slot=table-container], main section > .overflow-clip")].map(
       (box) => box.scrollWidth - box.clientWidth,
     ),
   );

@@ -260,6 +260,10 @@ describe("dragging a shift", () => {
     expect(planFor(now, end("from"), at(0, 7))!.where).toEqual({ day: 0, from: 7 * H, to: 17 * H });
     expect(planFor(now, end("to"), at(0, 3))!.where).toEqual({ day: 0, from: 9 * H, to: 9.25 * H });
     expect(planFor(now, end("from"), at(0, 23))!.where).toEqual({ day: 0, from: 16.75 * H, to: 17 * H });
+    // Picking it up half an hour past the end doesn't move the end by itself.
+    const late: Held = { kind: "end", places: shiftWith(now, "a"), end: "to", grip: 0.5 * H };
+    expect(planFor(now, late, at(0, 17.5))).toBeNull();
+    expect(planFor(now, late, at(0, 19.5))!.where).toEqual({ day: 0, from: 9 * H, to: 19 * H });
     const night = weekOf([["n", null, 0, 22, 30]]);
     expect(planFor(night, { kind: "end", places: shiftWith(night, "n"), end: "from" }, at(0, 28))!.where).toEqual({ day: 0, from: 23.75 * H, to: 30 * H });
   });
