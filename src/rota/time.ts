@@ -88,6 +88,12 @@ export function clock(minutes: number) {
 
 export const hoursWords = (from: number, to: number) => `${clock(from)} to ${clock(to)}`;
 
+/** "Monday 4 January" */
+export function dayWords(day: string) {
+  const [, month, date] = day.split("-").map(Number);
+  return `${dayNames[weekdayOf(day)]} ${date} ${months[month - 1]}`;
+}
+
 /** "4 to 10 January 2027", leaving out whatever would be said twice. */
 export function dateWords(first: string, last: string) {
   const [year, month] = first.split("-");
@@ -98,6 +104,20 @@ export function dateWords(first: string, last: string) {
   if (first === last) return words(last, true, true);
   const sameYear = last.startsWith(year);
   return `${words(first, !last.startsWith(`${year}-${month}`), !sameYear)} to ${words(last, true, true)}`;
+}
+
+/**
+ * "Monday 4 January, 9am to 5pm", or only the days once it's a whole day or more. Night shifts
+ * run into the next morning, which doesn't make that another day. Inside a sentence it starts
+ * with "on" or "from".
+ */
+export function rangeWords({ start, end }: Range, zone: string, inside = false) {
+  const first = dayAt(start, zone);
+  const [from, to] = [minutesInto(first, start, zone), minutesInto(first, end, zone)];
+  const partOfDay = to - from < DAY;
+  const last = partOfDay ? first : addDays(first, Math.floor((to - DAY / 2) / DAY));
+  if (first !== last) return `${inside ? "from " : ""}${dayWords(first)} to ${dayWords(last)}`;
+  return `${inside ? "on " : ""}${dayWords(first)}${partOfDay ? `, ${hoursWords(from, to)}` : ""}`;
 }
 
 /** Reads a time range from the database, like `["2027-01-04 09:00:00+00","…")`. */

@@ -1,3 +1,4 @@
+import { dayAt, mondayOf } from "@/rota/time";
 import { asShift, asStaff, settingsOf, type RotaShift, type RotaTeam } from "@/rota/week";
 import type { Id, Range, SolveInput } from "@/solver/types";
 
@@ -37,10 +38,24 @@ export type OpenRepair = {
   id: Id;
   openedAt: number;
   out: Absence[];
+  /** In the order they were given. */
   answers: Answer[];
   /** How many shifts each person has covered in the last 28 days. */
   covers: Record<Id, number>;
 };
+
+/**
+ * The weeks with shifts to cover, first to last. Someone is out for one shift, a day, or the rest
+ * of a week, so each absence belongs to the week it starts in.
+ */
+export const weeksOf = ({ out }: Pick<OpenRepair, "out">, zone: string) =>
+  [...new Set(out.map(({ range }) => mondayOf(dayAt(range.start, zone))))].sort();
+
+/** The answers once someone has said something new. What they said about other shifts still stands. */
+export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply: Reply): Answer[] => [
+  ...answers.filter((answer) => answer.staffId !== staffId || !shiftIds.includes(answer.shiftId)),
+  ...shiftIds.map((shiftId) => ({ staffId, shiftId, reply })),
+];
 
 /** The question for the solver: a saved rota, who is out, and everything people have said. */
 export function solverInput({
@@ -56,8 +71,7 @@ export function solverInput({
   now: number;
 }): SolveInput {
   const owner = new Map(shifts.map(({ id, staffId }) => [id, staffId]));
-  const whoSaid = (reply: Reply) =>
-    answers.flatMap((answer) => (answer.reply === reply ? answer.staffId : []));
+  const latest = new Map(answers.map(({ staffId, reply }) => [staffId, reply]));
   return {
     ...settingsOf(team),
     now,
@@ -68,11 +82,10 @@ export function solverInput({
     shifts: shifts.map(asShift),
     assignments: shifts.flatMap(({ id, staffId }) => (staffId ? { shiftId: id, staffId } : [])),
     absences: out.map(({ staffId, range }) => ({ staffId, range })),
-    excludedStaffIds: whoSaid("no"),
-    lastResortIds: [
-      ...whoSaid("no_answer"),
-      ...team.staff.flatMap(({ id, canAsk }) => (canAsk ? [] : id)),
-    ],
+    excludedStaffIds: answers.flatMap(({ staffId, reply }) => (reply === "no" ? staffId : [])),
+    lastResortIds: team.staff.flatMap(({ id, canAsk }) =>
+      canAsk && latest.get(id) !== "no_answer" ? [] : id,
+    ),
     lockedChanges: answers.flatMap(({ staffId, shiftId, reply }) => {
       const from = owner.get(shiftId);
       // Nothing to change if the shift has gone, is empty anyway, or is already theirs.

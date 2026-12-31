@@ -1,7 +1,8 @@
 import { Copy, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import type { CSSProperties, MouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { Tray } from "@/components/Tray";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,6 +55,20 @@ export type Editing = {
   onCopy: (day: number, days: number[]) => void;
 };
 
+/** What a repair does to one place. Until `now` has someone's name, it needs cover. */
+export type Swap = {
+  was?: string;
+  now?: string;
+  /** Which of the sentences beside the week is about it. */
+  step?: number;
+};
+/** Shown instead of editing while someone is out. */
+export type Repairing = {
+  swaps: Map<Id, Swap>;
+  /** There's a repair to look at, so everything it doesn't touch fades away. */
+  settled: boolean;
+};
+
 /** How many hours the shortest shift is. */
 const shortest = (shifts: Slot[]) => Math.min(...shifts.map(({ from, to }) => (to - from) / 60));
 /**
@@ -82,6 +97,7 @@ export function WeekChart({
   day: shownDay,
   onDay,
   editing,
+  repair,
 }: {
   team: RotaTeam;
   week: string;
@@ -91,7 +107,21 @@ export function WeekChart({
   day: number;
   onDay: (day: number) => void;
   editing?: Editing;
+  repair?: Repairing;
 }) {
+  const [wholeWeek, setWholeWeek] = useState(false);
+  const region = useRef<HTMLDivElement>(null);
+  const [firstSwap] = repair ? shifts.flatMap(({ id }) => (repair.swaps.has(id) ? id : [])) : [];
+  // A wide chart scrolls sideways, so it starts with something the repair changes in view.
+  useEffect(() => {
+    const box = region.current;
+    const tags = [...(box?.querySelectorAll<HTMLElement>("[data-swap]") ?? [])].filter((tag) => tag.offsetParent);
+    if (!box || !firstSwap || !tags.length) return;
+    const left = Math.min(...tags.map((tag) => tag.getBoundingClientRect().left));
+    // The days, or the hours on a narrow screen, stay put on the left.
+    const beside = box.querySelector("li > .sticky")?.clientWidth ?? 0;
+    box.scrollTo({ left: box.scrollLeft + left - box.getBoundingClientRect().left - beside - 40, behavior: "instant" });
+  }, [firstSwap, shownDay]);
   // An hour to spare on each side, so shifts can be dragged there.
   const { from, to } = chartHours(shifts, team.hours, editing ? 1 : 0);
   const along = (minutes: number) => `${((minutes / 60 - from) / (to - from)) * 100}%`;
@@ -115,7 +145,9 @@ export function WeekChart({
         aria-label="Day to show"
       >
         {dayNames.map((name, day) => {
-          const trouble = problems.some(({ days }) => days.includes(day));
+          const swaps = shifts.flatMap(({ id, day: on }) => (on === day ? (repair?.swaps.get(id) ?? []) : []));
+          const trouble = problems.some(({ days }) => days.includes(day)) || swaps.some(({ now }) => !now);
+          const step = Math.min(...swaps.map(({ step = Infinity }) => step));
           return (
             <button
               key={name}
@@ -128,14 +160,16 @@ export function WeekChart({
               }`}
             >
               {name.slice(0, 3)}
-              {trouble && (
+              {(trouble || step < Infinity) && (
                 <>
-                  <span className="sr-only">, needs attention</span>
+                  <span className="sr-only">{trouble ? ", needs attention" : ", changes"}</span>
                   <span
                     aria-hidden="true"
-                    className="absolute -top-1 right-0 grid size-4 place-items-center rounded-full bg-shift-red text-[0.625rem] leading-none font-bold text-white"
+                    className={`absolute -top-1 right-0 grid size-4 place-items-center rounded-full text-[0.625rem] leading-none font-bold text-white ${
+                      trouble ? "bg-shift-red" : "bg-primary ring-2 ring-background"
+                    }`}
                   >
-                    !
+                    {trouble ? "!" : step}
                   </span>
                 </>
               )}
@@ -146,6 +180,7 @@ export function WeekChart({
 
       {/* Focusable, so a long day can be scrolled with the keyboard. */}
       <div
+        ref={region}
         id="week"
         data-chart
         tabIndex={0}
@@ -176,6 +211,8 @@ export function WeekChart({
             {dayNames.map((dayName, day) => {
               const open = team.hours.map(openSlot).find((slot) => slot.day === day);
               const own = shifts.filter((shift) => shift.day === day);
+              // Only a wide screen has room for the whole week, so only that leaves days out.
+              const folded = repair?.settled && !wholeWeek && !own.some(({ id }) => repair.swaps.has(id));
               const gaps = problems.flatMap(({ gap, days }) => (gap && days.includes(day) ? gap : []));
               const items: Item[] = [
                 ...own.map((shift) => ({ ...shift, shift })),
@@ -224,7 +261,8 @@ export function WeekChart({
                       </p>
                     )}
                   </div>
-                  <div className="flex min-w-0 flex-1 max-lg:py-2">
+                  {folded && <p className="pt-3 pl-3 text-muted-foreground max-lg:hidden">No changes</p>}
+                  <div className={`flex min-w-0 flex-1 max-lg:py-2 ${folded ? "lg:hidden" : ""}`}>
                     {day === shownDay && (
                       <div
                         aria-hidden="true"
@@ -336,6 +374,7 @@ export function WeekChart({
                               room={roomFor(((block.to - block.from) / 60) * tall, lines)}
                               selected={selected}
                               editing={editing}
+                              repair={repair}
                             />
                             {selected && <Handles />}
                           </li>
@@ -349,6 +388,13 @@ export function WeekChart({
           </ul>
         </div>
       </div>
+      {repair?.settled && (
+        <div className="border-t p-4 max-lg:hidden">
+          <Button variant="secondary" size="sm" aria-pressed={wholeWeek} onClick={() => setWholeWeek(!wholeWeek)}>
+            {wholeWeek ? "Show only what changes" : "Show the whole week"}
+          </Button>
+        </div>
+      )}
       {editing && (
         <p className="border-t px-5 py-3 text-sm text-muted-foreground">
           <span className="pointer-coarse:hidden">
@@ -451,6 +497,7 @@ function Shift({
   room,
   selected,
   editing,
+  repair,
 }: {
   team: RotaTeam;
   places: PlacedShift[];
@@ -462,17 +509,18 @@ function Shift({
   room: number;
   selected: boolean;
   editing?: Editing;
+  repair?: Repairing;
 }) {
   const [{ id, skillId }] = places;
   const people = places
-    .filter(({ staffId }) => staffId)
-    .map(({ id, staffId }) => ({
-      id,
-      staffId,
-      name: team.staff.find((person) => person.id === staffId)?.name ?? "Removed",
-    }))
-    // Anyone with a warning first, so they're never hidden in "more".
-    .sort((a, b) => Number(warned.has(b.id)) - Number(warned.has(a.id)) || a.name.localeCompare(b.name));
+    .filter(({ id, staffId }) => staffId || repair?.swaps.has(id))
+    .map(({ id, staffId }) => {
+      const swap = repair?.swaps.get(id);
+      const name = team.staff.find((person) => person.id === staffId)?.name ?? "Removed";
+      return { id, staffId, name, swap, first: (swap ? 2 : 0) + Number(warned.has(id)) };
+    })
+    // Whatever changes, then anyone with a warning, so they're never hidden in "more".
+    .sort((a, b) => b.first - a.first || a.name.localeCompare(b.name));
   const empty = places.length - people.length;
   const extra = people.length - MOST_NAMES;
   const shown = extra > 1 ? people.slice(0, MOST_NAMES) : people;
@@ -481,8 +529,10 @@ function Shift({
   const fitting = people.length > spaces ? Math.max(1, spaces - 1) : spaces;
   const fits = places.map(({ id }) => editing?.fits?.get(id));
   const fit = fits.includes("on") ? "on" : fits[0];
-  // Grey, for whoever is held and already working then. The skill's name is still there.
-  const colour = fit === "busy" ? "bg-muted text-muted-foreground" : colourOf(team, skillId);
+  // Grey, for whoever is held and already working then, or if a repair doesn't touch it. The
+  // skill's name is still there.
+  const quiet = fit === "busy" || (repair?.settled && !people.some(({ swap }) => swap));
+  const colour = quiet ? "bg-muted text-muted-foreground" : colourOf(team, skillId);
   const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
   const tag =
     "flex min-h-6 max-w-full items-center gap-1 rounded-md px-1.5 text-sm leading-tight font-semibold lg:min-h-7.5 lg:rounded-lg lg:px-2.5 lg:text-[0.9375rem]";
@@ -500,26 +550,30 @@ function Shift({
           {empty === 1 ? "Nobody yet" : `${empty} places empty`}
         </span>
       )}
-      {shown.map(({ id, staffId, name }, i) => (
-        <span
-          key={id}
-          data-place={id}
-          className={`${tag} ${i < fitting ? "" : "max-lg:hidden"} ${landed(id)} ${
-            editing?.person === staffId
-              ? "bg-primary text-primary-foreground"
-              : `bg-background ${fit === "busy" ? "" : "text-foreground"}`
-          } ${editing ? "lg:cursor-grab lg:hover:ring-2 lg:hover:ring-foreground/40" : ""}`}
-        >
-          {warned.has(id) && (
-            <TriangleAlert
-              className="size-4 shrink-0 fill-shift-yellow text-foreground"
-              aria-label="Warning"
-              strokeWidth={2}
-            />
-          )}
-          <span className="truncate">{name}</span>
-        </span>
-      ))}
+      {shown.map(({ id, staffId, name, swap }, i) =>
+        swap ? (
+          <SwapTag key={id} swap={swap} className={tag} />
+        ) : (
+          <span
+            key={id}
+            data-place={id}
+            className={`${tag} ${i < fitting ? "" : "max-lg:hidden"} ${landed(id)} ${
+              editing?.person === staffId
+                ? "bg-primary text-primary-foreground"
+                : `bg-background ${quiet || repair?.settled ? "text-muted-foreground" : "text-foreground"}`
+            } ${editing ? "lg:cursor-grab lg:hover:ring-2 lg:hover:ring-foreground/40" : ""}`}
+          >
+            {warned.has(id) && (
+              <TriangleAlert
+                className="size-4 shrink-0 fill-shift-yellow text-foreground"
+                aria-label="Warning"
+                strokeWidth={2}
+              />
+            )}
+            <span className="truncate">{name}</span>
+          </span>
+        ),
+      )}
       {extra > 1 && <span className="px-1.5 text-sm font-semibold max-lg:hidden">and {extra} more</span>}
       {people.length > fitting && (
         <span className="px-1.5 text-sm font-semibold lg:hidden">
@@ -563,3 +617,27 @@ function Shift({
     </button>
   );
 }
+
+/** A place that needs cover. It's red until someone new slides in. */
+const SwapTag = ({ swap: { was, now, step }, className }: { swap: Swap; className: string }) => (
+  <span data-swap className="flex max-w-full overflow-hidden rounded-md bg-shift-red text-white lg:rounded-lg">
+    <span
+      key={now ?? ""}
+      className={`${className} ${
+        now ? "step-in bg-primary text-primary-foreground" : "ring-2 ring-white ring-inset"
+      }`}
+    >
+      {step && (
+        <span className="grid size-4.5 shrink-0 place-items-center rounded-full bg-background text-xs font-bold text-foreground lg:size-5">
+          {step}
+        </span>
+      )}
+      <span className="truncate">{now ?? "Nobody"}</span>
+      {was && (
+        <span className="truncate text-xs font-normal @max-[10rem]:sr-only lg:text-sm">
+          {now ? `was ${was}’s` : `${was}’s out`}
+        </span>
+      )}
+    </span>
+  </span>
+);

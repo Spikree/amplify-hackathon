@@ -168,6 +168,18 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
   await expect(sheet).toHaveCount(0);
   await expect(days).toContainText("and 49 more");
 
+  // Someone who works every day is out all week. Nobody can do seven days, so it takes two people.
+  await page.getByRole("button", { name: "Someone’s out" }).click();
+  const out = page.getByRole("dialog");
+  await out.getByLabel("Search people").fill("Person 001");
+  await out.getByRole("button", { name: /^Person 001/ }).click();
+  await out.getByText("The rest of that week").click();
+  await out.getByRole("button", { name: "Find cover" }).click();
+  const repair = page.getByRole("region", { name: "Repair" });
+  await expect(repair.getByRole("heading", { name: "Fixed if 2 people say yes" })).toBeVisible();
+  await expect(repair.getByRole("link", { name: /^Call Person/ })).toHaveCount(2);
+  for (const extra of await cutOff(page)) expect(extra, "Finding cover").toBe(0);
+
   await page.goto("/app/staff");
   const row = page.getByRole("row", { name: /Person 001/ });
   const height = async () => (await row.boundingBox())!.height;

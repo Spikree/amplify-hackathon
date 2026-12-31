@@ -1,7 +1,10 @@
-import { ArrowRight, Check, CircleCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, TriangleAlert, UserRoundX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { OutNotice } from "@/components/repair/OutNotice";
+import { PastRepairs } from "@/components/repair/PastRepairs";
+import { linkTo } from "@/components/rota/WeekHeader";
 import { Face } from "@/components/team/Face";
 import { Loading } from "@/components/team/Loading";
 import { PageHeader } from "@/components/team/PageHeader";
@@ -9,6 +12,9 @@ import { ShowMore } from "@/components/team/ShowMore";
 import { asHours, people } from "@/components/team/words";
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
+import { weeksOf } from "@/repair/saved";
+import { namesOf, outWords } from "@/repair/team";
+import { getOpenRepair, getPastRepairs } from "@/server/repairs";
 import { requireTeam, type Team } from "@/server/team";
 
 export const metadata: Metadata = { title: "Overview | Covered" };
@@ -22,8 +28,10 @@ export default function Page() {
 }
 
 async function Overview() {
-  const team = await requireTeam();
-  const { skills, staff } = team;
+  const [team, open, past] = await Promise.all([requireTeam(), getOpenRepair(), getPastRepairs()]);
+  const { skills, staff, timezone } = team;
+  const nameOf = namesOf(staff.map(({ id, display_name }) => ({ id, name: display_name })));
+  const agreed = new Set(open?.answers.flatMap(({ staffId, reply }) => (reply === "yes" ? staffId : []))).size;
   const holders = new Map(
     skills.map(({ id }) => [
       id,
@@ -38,10 +46,31 @@ async function Overview() {
   return (
     <>
       <PageHeader title="Overview" description="Who can do what, and where you’re short of cover.">
-        <Button asChild>
-          <Link href="/app/rota">Open rota</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {ready && (
+            <Button asChild variant="secondary">
+              <Link href="/app/rota?out">
+                <UserRoundX /> Someone’s out
+              </Link>
+            </Button>
+          )}
+          <Button asChild>
+            <Link href="/app/rota">Open rota</Link>
+          </Button>
+        </div>
       </PageHeader>
+      {open && (
+        <OutNotice
+          title={outWords(open.out, nameOf, timezone)}
+          button={
+            <Button asChild size="sm">
+              <Link href={linkTo(weeksOf(open, timezone)[0])}>Find cover</Link>
+            </Button>
+          }
+        >
+          <p>{agreed ? `${people(agreed)} said yes so far.` : "Nobody has said yes to covering yet."}</p>
+        </OutNotice>
+      )}
       <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Staff" value={staff.length} note={`${canAsk} OK to ask about cover`} />
         <Stat label="Skills" value={skills.length} note="Needed on your shifts" />
@@ -59,7 +88,10 @@ async function Overview() {
       {ready ? (
         <div className="grid items-start gap-4 pt-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <WhoCanDoWhat team={team} holders={holders} />
-          <Attention team={team} holders={holders} />
+          <div className="grid min-w-0 gap-4">
+            <Attention team={team} holders={holders} />
+            {past.length > 0 && <PastRepairs past={past} nameOf={nameOf} zone={timezone} />}
+          </div>
         </div>
       ) : (
         <Setup team={team} />

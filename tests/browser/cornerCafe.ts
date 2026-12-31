@@ -15,7 +15,7 @@ export async function saved(page: Page, change: () => Promise<unknown>) {
   await answer;
 }
 
-/** Logs in to a team with Ana, who has both skills, and Ben, who only has Till. */
+/** Logs in to a team with Ana, who has both skills, and Ben, who only has Till. Gives back the email. */
 export async function start(page: Page) {
   const email = await confirmedAccount("Alex");
   execFileSync("aws", [
@@ -32,4 +32,40 @@ export async function start(page: Page) {
   await page.getByLabel("Password", { exact: true }).fill(testPassword);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL("/app");
+  return email;
+}
+
+/**
+ * Next week: Ana is on Till on Monday and Keys on Tuesday, both 9am to 5pm. Ben can be called, and
+ * Cal, who also knows the till, only has an email and hasn't said it's OK to ask.
+ */
+export function addShifts(email: string) {
+  execFileSync("aws", [
+    "amplifygen3", "local", "db", "query",
+    `with t as (
+       select m.team_id as id from team_managers m join auth."user" u on u.id = m.user_id where u.email = '${email}'
+     ), called as (
+       update staff set phone = '07700 900123', contact_agreed_at = now()
+       from t where team_id = t.id and display_name in ('Ana', 'Ben') returning staff.id
+     ), cal as (
+       insert into staff (team_id, display_name, email, max_week_minutes)
+       select id, 'Cal', 'cal@example.com', 2400 from t returning id, team_id
+     ), knows as (
+       insert into staff_skills (team_id, staff_id, skill_id)
+       select cal.team_id, cal.id, k.id from cal join skills k on k.team_id = cal.team_id where k.name = 'Till'
+     ), w as (
+       insert into rota_weeks (team_id, week_start) select id, '${nextWeek}' from t returning id, team_id
+     ), made as (
+       insert into shifts (team_id, rota_week_id, skill_id, during)
+       select w.team_id, w.id, k.id, tstzrange(
+         ('${nextWeek}'::date + make_interval(days => d, hours => 9)) at time zone 'Europe/London',
+         ('${nextWeek}'::date + make_interval(days => d, hours => 17)) at time zone 'Europe/London')
+       from w join skills k on k.team_id = w.team_id
+       join (values ('Till', 0), ('Keys', 1)) plan (skill, d) on plan.skill = k.name
+       returning id, team_id, during
+     )
+     insert into assignments (shift_id, team_id, staff_id, during)
+     select made.id, made.team_id, s.id, made.during
+     from made join staff s on s.team_id = made.team_id and s.display_name = 'Ana'`,
+  ]);
 }

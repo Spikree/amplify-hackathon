@@ -5,8 +5,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { cancelOut } from "@/lib/repairs";
 import { addTimeAway, removeTimeAway } from "@/lib/rota";
-import { addDays, dateWords, dayAt, parseRange } from "@/rota/time";
+import { addDays, dateWords, dayAt, parseRange, rangeWords } from "@/rota/time";
 import type { Person } from "@/server/team";
 import { Problem, TextField } from "./parts";
 import { useSave } from "./useSave";
@@ -17,12 +18,31 @@ export function awayWords(during: string, zone: string) {
   return dateWords(dayAt(start, zone), addDays(dayAt(end, zone), -1));
 }
 
+/** "Monday 4 January, 9am to 5pm", for when they were marked as out. */
+export const absenceWords = (during: string, zone: string) => rangeWords(parseRange(during), zone);
+
 /** Days someone can't work. Each change is saved straight away, apart from the rest of the form. */
 export function TimeAway({ person, zone }: { person: Person; zone: string }) {
   const { busy, problem, save } = useSave();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const name = person.display_name;
+  const away = [
+    ...person.staff_windows.map(({ id, during }) => ({
+      id,
+      words: awayWords(during, zone),
+      remove: () => save(() => removeTimeAway(id)),
+    })),
+    ...person.absences.map(({ id, during }) => ({
+      id,
+      words: `Out ${absenceWords(during, zone)}`,
+      remove: () =>
+        save(
+          () => cancelOut([id]),
+          () => toast.success(`${name} can come in after all. Check who’s on their shifts now.`),
+        ),
+    })),
+  ];
 
   function add() {
     save(
@@ -43,29 +63,26 @@ export function TimeAway({ person, zone }: { person: Person; zone: string }) {
     <FieldSet>
       <FieldLegend variant="label">Time away</FieldLegend>
       <div className="grid gap-4">
-        {person.staff_windows.length > 0 && (
+        {away.length > 0 && (
           <ul className="grid gap-2">
-            {person.staff_windows.map(({ id, during }) => {
-              const words = awayWords(during, zone);
-              return (
-                <li
-                  key={id}
-                  className="flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4"
+            {away.map(({ id, words, remove }) => (
+              <li
+                key={id}
+                className="flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 leading-snug"
+              >
+                {words}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={busy}
+                  aria-label={`Remove time away, ${words}`}
+                  onClick={remove}
                 >
-                  {words}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={busy}
-                    aria-label={`Remove time away, ${words}`}
-                    onClick={() => save(() => removeTimeAway(id))}
-                  >
-                    <X />
-                  </Button>
-                </li>
-              );
-            })}
+                  <X />
+                </Button>
+              </li>
+            ))}
           </ul>
         )}
         <div className="grid grid-cols-2 gap-3">

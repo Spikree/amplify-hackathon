@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarX2, ChevronLeft, ChevronRight, Plus, Wrench } from "lucide-react";
+import { CalendarX2, Plus, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,10 +13,11 @@ import {
   useTransition,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { toast } from "sonner";
 import { Face } from "@/components/team/Face";
-import { PageHeader } from "@/components/team/PageHeader";
+import { tryChange } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -45,7 +46,7 @@ import {
   type Plan,
   type Spot,
 } from "@/rota/edit";
-import { addDays, dateWords, dayAt, dayNames, hoursWords, weekdayOf } from "@/rota/time";
+import { addDays, dayNames, hoursWords } from "@/rota/time";
 import {
   findProblems,
   inHours,
@@ -62,8 +63,7 @@ import { ShiftSheet, type NewShift } from "./ShiftSheet";
 import { SkillMenu } from "./SkillMenu";
 import { TeamPanel } from "./TeamPanel";
 import { WeekChart } from "./WeekChart";
-
-const linkTo = (week: string) => `/app/rota?week=${week}`;
+import { WeekHeader } from "./WeekHeader";
 
 /** A name picked with a click, to put on shifts one press at a time. */
 type Picked = { held: Held & { kind: "person" }; skillId?: Id };
@@ -76,24 +76,39 @@ type Doing = {
   staffId?: Id;
 };
 
+/** A week that can be changed by hand, or only read once it's over. */
 export function RotaWeek({
   team,
   week,
   thisWeek,
+  today,
+  day,
+  onDay: setDay,
   shifts,
   now: time,
+  outButton,
+  onOut,
+  notice,
 }: {
   team: RotaTeam;
   week: string;
   thisWeek: string;
+  /** Monday is 0. Left out unless it's this week. */
+  today?: number;
+  /** The day that narrow screens show. */
+  day: number;
+  onDay: (day: number) => void;
   /** This week's shifts, and the weeks on either side. */
   shifts: RotaShift[];
   now: number;
+  outButton: ReactNode;
+  /** Someone on one of these places is out. */
+  onOut: (placeIds: Id[]) => void;
+  /** Goes above the week. */
+  notice?: ReactNode;
 }) {
   const router = useRouter();
   const over = week < thisWeek;
-  const today = week === thisWeek ? weekdayOf(dayAt(time, team.zone)) : undefined;
-  const [day, setDay] = useState(today ?? 0);
 
   // ---------- Changing the week ----------
 
@@ -121,10 +136,7 @@ export function RotaWeek({
     setLanded(new Set(changes.flatMap(({ after }) => after?.id ?? [])));
     startSaving(async () => {
       showNow(changes);
-      const result = await changeShifts({ week, changes }).catch(() => ({
-        ok: false as const,
-        message: "We can’t reach the server. Check your connection and try again.",
-      }));
+      const result = await tryChange(() => changeShifts({ week, changes }));
       if (result.ok) return;
       toast.error(result.message);
       setSaid(result.message);
@@ -252,38 +264,27 @@ export function RotaWeek({
 
   // ---------- The page ----------
 
+  /** Whoever is on the shift in the side panel, if it hasn't started. */
+  const canBeOut = placed.flatMap(({ id, staffId, start }) =>
+    staffId && start > time && form?.places?.some((place) => place.id === id) ? id : [],
+  );
   const planWith = (held: Held, skillId?: Id) => (spot: Spot, copy: boolean) =>
     planFor(now, held, spot, { copy, tapping: !drag, skillId, isExtra });
 
   return (
     <>
-      <PageHeader title="Rota" description={dateWords(week, addDays(week, 6))}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="secondary" size="icon">
-            <Link href={linkTo(addDays(week, -7))} aria-label="Week before">
-              <ChevronLeft />
-            </Link>
+      <WeekHeader week={week} thisWeek={thisWeek}>
+        {outButton}
+        {!over && team.skills.length > 0 && (
+          <Button onClick={() => openForm({ start: { days: [day] } })}>
+            <Plus />
+            <span>
+              Add<span className="max-sm:sr-only"> shifts</span>
+            </span>
           </Button>
-          <Button asChild variant="secondary" size="icon">
-            <Link href={linkTo(addDays(week, 7))} aria-label="Week after">
-              <ChevronRight />
-            </Link>
-          </Button>
-          {week !== thisWeek && (
-            <Button asChild variant="secondary">
-              <Link href="/app/rota">This week</Link>
-            </Button>
-          )}
-          {!over && team.skills.length > 0 && (
-            <Button onClick={() => openForm({ start: { days: [day] } })}>
-              <Plus />
-              <span>
-                Add<span className="max-sm:sr-only"> shifts</span>
-              </span>
-            </Button>
-          )}
-        </div>
-      </PageHeader>
+        )}
+      </WeekHeader>
+      {notice}
 
       {over && own.length > 0 && (
         <div className="grid gap-4">
@@ -435,6 +436,7 @@ export function RotaWeek({
           places={form.places}
           start={form.start}
           onSave={change}
+          onOut={canBeOut.length ? () => onOut(canBeOut) : undefined}
           onClose={() => setForm(null)}
         />
       )}

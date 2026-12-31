@@ -8,6 +8,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WEEK_START = Date.UTC(2027, 0, 4);
 export const WEEK_KEY = "2027-01-04";
+export const MIN_REST_MINUTES = 11 * 60;
 
 /** The demo opens at 6am on Monday, just before the first shift. */
 export const DEMO_START = WEEK_START + 6 * HOUR;

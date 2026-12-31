@@ -1,7 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { dayOf } from "@/demo/data";
 import { personById, shiftById, type Session } from "@/demo/session";
-import { count, gapTitle, list, shiftName, skillGained, whyNobody } from "@/demo/words";
+import { gapTitle, shiftName, skillGained, voice } from "@/demo/words";
+import { count, whyNobody } from "@/repair/words";
+import { list } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
 import { isWeak, type StressResult } from "@/solver/stress";
 import { RatingMark } from "./RatingMark";
@@ -209,10 +211,10 @@ export function StressCaseDetail({
             <div key={shiftId}>
               <h3 className="font-semibold">Why nobody can take {shiftName(shiftId)}</h3>
               <dl className="mt-2 rounded-2xl bg-background px-4 py-1">
-                {whyNobody(blockers, shiftId).map(({ why, who }) => (
+                {whyNobody(voice, blockers, shiftId).map(({ why, names }) => (
                   <div key={why} className="border-b py-3 leading-snug last:border-b-0">
                     <dt className="font-semibold">{why}</dt>
-                    <dd className="text-muted-foreground">{who}</dd>
+                    <dd className="text-muted-foreground">{list(names)}</dd>
                   </div>
                 ))}
               </dl>

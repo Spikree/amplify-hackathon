@@ -1,0 +1,142 @@
+import { inHours, restWords } from "@/rota/week";
+import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
+
+/**
+ * Says what a repair needs, in plain words. The solver only gives facts, and these are the same
+ * for the demo and a real rota.
+ */
+
+/** How one team talks. The demo knows what its cafe's skills mean, but a real team names its own. */
+export type Voice = {
+  nameOf: (staffId: Id) => string;
+  /** "Till on Monday, 9am to 5pm" */
+  shiftName: (shiftId: Id) => string;
+  /** The same for several. "Till on Monday and Tuesday, 9am to 5pm" counts as one name. */
+  shiftNames: (shiftIds: Id[]) => string[];
+  /** "has Till and Keys" */
+  has: (skillIds: Id[]) => string;
+  /** What someone is missing for a shift: "Doesn’t have Till" */
+  lacks: (shiftId: Id) => string;
+  minRestMinutes: number;
+};
+
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const units = [
+  ["day", 86_400],
+  ["hour", 3600],
+  ["minute", 60],
+  ["second", 1],
+] as const;
+
+/** "12 minutes 5 seconds", with nothing smaller than the second part. */
+export function duration(ms: number) {
+  let left = Math.max(1, Math.round(ms / 1000));
+  const first = units.findIndex(([, seconds]) => left >= seconds);
+  return units
+    .slice(first, first + 2)
+    .flatMap(([unit, seconds]) => {
+      const whole = Math.floor(left / seconds);
+      left -= whole * seconds;
+      return whole ? count(whole, unit) : [];
+    })
+    .join(" ");
+}
+
+/** The changes in the order they make sense: soonest first, each followed by whoever covers the cover. */
+export function inOrder({ changes }: Repair, startOf: (shiftId: Id) => number): Change[] {
+  const soonest = [...changes].sort((a, b) => startOf(a.shiftId) - startOf(b.shiftId));
+  const gainers = new Set(changes.map(({ to }) => to));
+  const ordered: Change[] = [];
+  const add = (change: Change) => {
+    if (ordered.includes(change)) return;
+    ordered.push(change);
+    soonest.filter(({ from }) => from === change.to).forEach(add);
+  };
+  soonest.filter(({ from }) => !from || !gainers.has(from)).forEach(add);
+  soonest.forEach(add);
+  return ordered;
+}
+
+/**
+ * Puts shifts together when one sentence can say them all: "Till on Monday and Tuesday, 9am to 5pm".
+ * `about` is whatever else has to be the same.
+ */
+export function together<T>(
+  { shiftName, shiftNames }: Voice,
+  items: T[],
+  shiftOf: (item: T) => Id,
+  about: (item: T) => string,
+): T[][] {
+  const groups: { about: string; items: T[] }[] = [];
+  for (const item of items) {
+    const [id, same] = [shiftOf(item), about(item)];
+    const fits = (other: Id) =>
+      // Two places on one shift are still two places.
+      shiftName(other) !== shiftName(id) && shiftNames([other, id]).length === 1;
+    const group = groups.find((group) => group.about === same && group.items.map(shiftOf).every(fits));
+    if (group) group.items.push(item);
+    else groups.push({ about: same, items: [item] });
+  }
+  return groups.map(({ items }) => items);
+}
+
+/** What a repair needs, for anyone who can't see the chart change. */
+export const fixWords = ({ score: { peopleChanged, uncovered } }: Repair) =>
+  `${count(peopleChanged, "person", "people")} to call. ${
+    uncovered > 0 ? `${count(uncovered, "shift")} still open.` : "Every shift covered."
+  }`;
+
+/** What to ask one person to do, and who takes the shifts they'd give up. */
+export const askFor = (
+  { nameOf, shiftName, shiftNames }: Voice,
+  asked: Change[],
+  all: Change[],
+  staffId: Id,
+) => [
+  ...shiftNames(asked.map(({ shiftId }) => shiftId)).map((name) => `Work ${name}.`),
+  ...all
+    .filter(({ from }) => from === staffId)
+    .map(({ shiftId, to }) => `${nameOf(to)} takes their ${shiftName(shiftId)}.`),
+];
+
+/** Why this person was picked, in words taken straight from the solver's facts. */
+export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string {
+  const facts = (code: Reason["code"]) =>
+    reasons.flatMap((reason) => (reason.staffId === staffId && reason.code === code ? [reason.values] : []));
+  const skills = has([...new Set(facts("SKILL").map(({ skillId }) => String(skillId)))]);
+  const rest = facts("REST").map(({ minutes }) => Number(minutes));
+  // If it's more than one week, the fullest one matters most.
+  const [hours] = facts("HOURS").sort((a, b) => Number(b.minutes) - Number(a.minutes));
+  return [
+    `${skills[0].toUpperCase()}${skills.slice(1)}.`,
+    facts("VOLUNTEERED").length > 0 && "Up for extra shifts.",
+    !facts("SWAP").length && "Free then.",
+    rest.length > 0 && `At least ${restWords(Math.min(...rest))} rest either side.`,
+    hours && `${inHours(Number(hours.minutes))} of ${inHours(Number(hours.max))} hours that week.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const inTheWay: Record<RuleCode, (voice: Voice, shiftId: Id) => string> = {
+  ABSENT: () => "Out",
+  EXCLUDED: () => "Said no",
+  MISSING_SKILL: ({ lacks }, shiftId) => lacks(shiftId),
+  UNAVAILABLE: () => "Away then",
+  OVERLAP: () => "Already working then",
+  REST: ({ minRestMinutes }) => `Would get less than ${restWords(minRestMinutes)} rest`,
+  MAX_HOURS: () => "Would go over their hours",
+  ALREADY_STARTED: () => "The shift has already started",
+};
+
+/** Why nobody can take a shift, with people grouped by what's in the way. */
+export function whyNobody(voice: Voice, blockers: Blocker[], shiftId: Id): { why: string; names: string[] }[] {
+  const own = blockers.filter((blocker) => blocker.shiftId === shiftId);
+  if (own.some(({ rule }) => rule === "ALREADY_STARTED"))
+    return [{ why: inTheWay.ALREADY_STARTED(voice, shiftId), names: [] }];
+  return (Object.keys(inTheWay) as RuleCode[]).flatMap((rule) => {
+    const names = own.flatMap((blocker) => (blocker.rule === rule ? voice.nameOf(blocker.staffId) : []));
+    return names.length ? { why: inTheWay[rule](voice, shiftId), names } : [];
+  });
+}

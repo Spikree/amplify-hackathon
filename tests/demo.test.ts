@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { dayRange, DEMO_START, examples, shifts, team, usualRota } from "@/demo/data";
 import {
-  callList,
+  callsFor,
   freshHistory,
-  readyToApply,
   reducer,
   solverInput,
   type Action,
   type History,
 } from "@/demo/session";
+import { chosenRepair, optionsFor, readyToApply } from "@/repair/calls";
 import { plan } from "@/solver/plan";
 import { rotaWarnings } from "@/solver/rules";
 import { noClock } from "./helpers";
@@ -80,7 +80,7 @@ describe("calling people", () => {
   it("changes the rota only when everyone has said yes", () => {
     let history = play(example(1), { type: "apply", at: DEMO_START });
     const rota = history.now.assignments;
-    const people = callList(history.now.incident!).map(({ staffId }) => staffId);
+    const people = callsFor(history.now.incident!).map(({ staffId }) => staffId);
     expect(people).toEqual(["jo", "morgan", "ash"]);
     history = play(history, reply("jo", "yes"), reply("morgan", "yes"));
     expect(readyToApply(history.now.incident!)).toBe(false);
@@ -94,14 +94,28 @@ describe("calling people", () => {
 
   it("works around a no, and keeps what others agreed", () => {
     const history = play(example(1), reply("jo", "yes"), reply("ash", "no"));
-    const calls = callList(history.now.incident!);
-    expect(calls.find(({ staffId }) => staffId === "jo")?.reply).toBe("yes");
+    const calls = callsFor(history.now.incident!);
+    expect(calls.find(({ staffId }) => staffId === "jo")?.toAsk).toEqual([]);
     expect(calls.map(({ staffId }) => staffId)).not.toContain("ash");
+  });
+
+  it("sticks with the repair that was chosen, whoever says yes first", () => {
+    for (const { staffId, day } of examples) {
+      const found = play(freshHistory(), out(staffId, day));
+      for (const { repair, index } of optionsFor(found.now.incident!))
+        for (const { to } of repair.changes) {
+          const { incident } = play(found, { type: "choose", index }, reply(to, "yes")).now;
+          expect(chosenRepair(incident!)).toBe(repair);
+          // The other ways that are left all keep that promise.
+          for (const other of optionsFor(incident!))
+            expect(other.repair.changes).toEqual(expect.arrayContaining(incident!.agreed));
+        }
+    }
   });
 
   it("never holds a no against anyone next time", () => {
     const first = play(example(0), reply("jo", "no"));
-    const second = callList(first.now.incident!)[0].staffId;
+    const second = callsFor(first.now.incident!)[0].staffId;
     expect(second).not.toBe("jo");
     const later = play(first, reply(second, "yes"), { type: "apply", at: DEMO_START }, out("robin", 0));
     expect(later.now.incident!.saidNo).toEqual([]);

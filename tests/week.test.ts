@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, clock, dateWords, hoursWords, instantAt, minutesInto, mondayOf, parseRange, dayAt, wall } from "@/rota/time";
+import { addDays, clock, dateWords, dayAt, hoursWords, instantAt, minutesInto, mondayOf, parseRange, rangeWords, wall } from "@/rota/time";
 import { chartHours, findProblems, intoLines, placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
 
 const LONDON = "Europe/London";
@@ -67,6 +67,19 @@ describe("time", () => {
     expect(dateWords(WEEK, WEEK)).toBe("4 January 2027");
   });
 
+  it("says how long someone is out", () => {
+    const words = (from: [string, number], to: [string, number]) =>
+      rangeWords({ start: instantAt(...from, LONDON), end: instantAt(...to, LONDON) }, LONDON);
+    expect(words([WEEK, 540], [WEEK, 1020])).toBe("Monday 4 January, 9am to 5pm");
+    expect(words([WEEK, 1320], ["2027-01-05", 360])).toBe("Monday 4 January, 10pm to 6am");
+    expect(words([WEEK, 0], ["2027-01-05", 0])).toBe("Monday 4 January");
+    expect(words(["2027-01-06", 0], ["2027-01-11", 0])).toBe("Wednesday 6 January to Sunday 10 January");
+    // A night shift at the end runs into the next morning.
+    expect(words([WEEK, 0], ["2027-01-05", 360])).toBe("Monday 4 January");
+    expect(words(["2027-01-06", 360], ["2027-01-11", 360])).toBe("Wednesday 6 January to Sunday 10 January");
+    // The day the clocks go forward is an hour short.
+    expect(words(["2027-03-28", 0], ["2027-03-29", 0])).toBe("Sunday 28 March");
+  });
   it("reads the database's time ranges", () => {
     expect(parseRange('["2027-01-04 09:00:00+00","2027-01-04 17:30:00+00")')).toEqual({
       start: Date.UTC(2027, 0, 4, 9),

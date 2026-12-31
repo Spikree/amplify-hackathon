@@ -1,21 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useRedFirst } from "@/components/repair/useRedFirst";
 import { DEMO_START } from "@/demo/data";
 import { freshHistory, reducer, solverInput, type Action } from "@/demo/session";
-import type { Answer, Ask } from "@/worker/solver.worker";
-
-/** How long a shift stays red before the repair moves it. */
-export const RED_MS = 900;
+import { createSolver } from "@/worker/solver";
 
 type WithoutTime<T> = T extends { at: number } ? Omit<T, "at"> : T;
 
 export function useDemo() {
   const [history, dispatch] = useReducer(reducer, undefined, freshHistory);
-  /** The first worker answers. The second is loaded and waiting, in case the first is still busy. */
-  const workers = useRef<Worker[]>([]);
-  const busy = useRef(false);
-  const latest = useRef(0);
+  const solver = useRef<ReturnType<typeof createSolver>>(undefined);
   const openedAt = useRef<number>(undefined);
 
   /** The demo's own clock: 6am on Monday, plus however long the page has been open. */
@@ -24,52 +19,26 @@ export function useDemo() {
     return DEMO_START + Math.round(performance.now() - openedAt.current);
   }, []);
 
-  const startWorker = useCallback(() => {
-    const solver = new Worker(new URL("../../worker/solver.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    solver.onmessage = ({ data }: MessageEvent<Answer>) => {
-      if (data.id !== latest.current) return;
-      busy.current = data.refining;
-      dispatch({ type: "planned", plan: data.plan, refining: data.refining });
-    };
-    return solver;
-  }, []);
-
   useEffect(() => {
     now();
     // Loaded with the page, so the demo works offline from here on.
-    workers.current = [startWorker(), startWorker()];
-    return () => {
-      workers.current.forEach((worker) => worker.terminate());
-      busy.current = false;
-    };
-  }, [now, startWorker]);
+    const made = createSolver();
+    solver.current = made;
+    return made.close;
+  }, [now]);
 
   const session = history.now;
   const planning = session.incident?.planning ?? false;
   const refining = session.incident?.refining ?? false;
   useEffect(() => {
     if (refining) return; // The same question is still being answered.
-    const id = ++latest.current; // An answer to an older question is ignored.
-    if (!planning) return;
-    if (busy.current) {
-      // Nobody needs the old answer now, so don't wait for it.
-      workers.current.shift()?.terminate();
-      workers.current.push(startWorker());
-    }
-    busy.current = true;
-    workers.current[0]?.postMessage({ id, input: solverInput(session, now()) } satisfies Ask);
-  }, [session, planning, refining, now, startWorker]);
+    if (!planning) return solver.current?.ignore();
+    solver.current?.ask(solverInput(session, now()), (plan, refining) =>
+      dispatch({ type: "planned", plan, refining }),
+    );
+  }, [session, planning, refining, now]);
 
-  // Newly empty shifts turn red first, then move once there is a repair.
-  const absent = session.incident?.absences.length ?? 0;
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = setTimeout(() => setShown(absent), absent > shown && !still ? RED_MS : 0);
-    return () => clearTimeout(timer);
-  }, [absent, shown]);
+  const redIsOver = useRedFirst(session.incident?.absences.length ?? 0);
 
   const act = useCallback(
     (action: WithoutTime<Action>) => dispatch({ at: now(), ...action } as Action),
@@ -79,7 +48,7 @@ export function useDemo() {
   return {
     session,
     canUndo: history.past.length > 0,
-    settled: shown >= absent && session.incident?.plan !== undefined,
+    settled: redIsOver && session.incident?.plan !== undefined,
     act,
     now,
   };

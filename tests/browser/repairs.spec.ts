@@ -1,0 +1,103 @@
+import { expect, test, type Page } from "@playwright/test";
+import { backendUrl } from "../local-backend";
+import { addShifts, nextWeek, saved, start } from "./cornerCafe";
+
+test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
+
+const panel = (page: Page) => page.getByRole("region", { name: "Repair" });
+const said = (page: Page, name: string, answer: string) =>
+  panel(page).getByRole("group", { name: `What ${name} said` }).getByRole("button", { name: answer });
+const noSideways = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+test("finds cover: a no, an undo, a yes, then the new rota and its history", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  addShifts(await start(page));
+
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  await page.getByRole("button", { name: "Someone’s out" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Ana/ }).click();
+  await expect(dialog.getByRole("radio", { name: "Till on Monday, 9am to 5pm" })).toBeChecked();
+  await saved(page, () => dialog.getByRole("button", { name: "Find cover" }).click());
+  await expect(dialog).toHaveCount(0);
+
+  // Ben is asked first, because Cal hasn't said it's OK.
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 1 person says yes" })).toBeVisible();
+  await expect(panel(page).getByRole("link", { name: "Call Ben, 07700 900123" })).toHaveAttribute("href", "tel:07700900123");
+  await expect(page.getByText(/^Ben works Till on Monday, 9am to 5pm, instead of Ana\.$/)).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Change the rota" })).toHaveAttribute("aria-disabled", "true");
+  await noSideways(page);
+
+  await saved(page, () => said(page, "Ben", "Said no").click());
+  await expect(panel(page).getByRole("link", { name: "Email Cal, cal@example.com" })).toBeVisible();
+  await expect(panel(page).getByText("Hasn’t said it’s OK to ask.")).toBeVisible();
+
+  // That was the wrong button.
+  await panel(page).getByText("Answers so far (1)").click();
+  await saved(page, () => panel(page).getByRole("button", { name: "Undo: Ben said no" }).click());
+  await expect(said(page, "Ben", "Said yes")).toBeVisible();
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+
+  // It's all saved, so anyone can carry on.
+  await page.goto("/app");
+  const notice = page.getByRole("region", { name: "Someone’s out" });
+  await expect(notice).toContainText("Ana can’t come in on Monday");
+  await expect(notice).toContainText("1 person said yes so far.");
+  await notice.getByRole("link", { name: "Find cover" }).click();
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "true");
+  await saved(page, () => panel(page).getByRole("button", { name: "Change the rota" }).click());
+  await expect(page.getByText("Rota changed. Every shift is covered.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Till on Monday, 9am to 5pm Ben" })).toBeVisible();
+
+  await page.goto("/app");
+  await expect(notice).toHaveCount(0);
+  await page.getByText(/^Covered in/).click();
+  await expect(page.getByText("Ana was marked as out")).toBeVisible();
+  await expect(page.getByText("Ben took 1 shift")).toBeVisible();
+  await noSideways(page);
+  expect(errors).toEqual([]);
+});
+
+test("says why nobody can cover, and can be sorted by hand or called off", async ({ page, isMobile }) => {
+  addShifts(await start(page));
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Tue" }).click();
+  // From the shift itself, there's no need to say who or when.
+  await page.getByRole("button", { name: /^Keys on Tuesday/ }).click();
+  const sheet = page.getByRole("dialog");
+  // A finger's first tap is for dragging its ends.
+  if (isMobile && !(await sheet.count())) await page.getByRole("button", { name: /^Keys on Tuesday/ }).click();
+  await sheet.getByRole("button", { name: "Someone’s out" }).click();
+  await expect(sheet.getByRole("heading", { name: "Ana’s out" })).toBeVisible();
+  await expect(sheet.getByRole("radio", { name: "Keys on Tuesday, 9am to 5pm" })).toBeChecked();
+  await saved(page, () => sheet.getByRole("button", { name: "Find cover" }).click());
+
+  await expect(panel(page).getByRole("heading", { name: "Nobody can cover this" })).toBeVisible();
+  await expect(panel(page).getByText("Doesn’t have Keys: Ben, Cal")).toBeVisible();
+
+  // The rota can still be changed by hand, without losing the repair.
+  const notice = page.getByRole("region", { name: "Someone’s out" });
+  await page.getByRole("button", { name: "Edit by hand" }).click();
+  await expect(notice).toContainText("1 shift still needs cover.");
+  await notice.getByRole("button", { name: "Find cover" }).click();
+
+  await panel(page).getByRole("button", { name: "Ana can come in after all" }).click();
+  await saved(page, () => page.getByRole("button", { name: "Yes, stop looking" }).click());
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Ana/ })).toBeAttached();
+
+  // Out again, this time leaving the gap.
+  await page.goto("/app/rota?out");
+  await sheet.getByRole("button", { name: /^Ana/ }).click();
+  await sheet.getByRole("radio", { name: "Keys on Tuesday" }).check();
+  await sheet.getByRole("button", { name: "Find cover" }).click();
+  await saved(page, () => panel(page).getByRole("button", { name: "Leave it open" }).click());
+  await expect(page.getByText("Rota changed, with 1 shift still open.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Nobody yet/ })).toBeAttached();
+
+  // The staff page still knows, and can forget it.
+  await page.goto("/app/staff");
+  await expect(page.getByRole("row", { name: /Ana/ })).toContainText("Out Tuesday");
+});

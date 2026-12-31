@@ -49,12 +49,14 @@ export function ConfirmDialog({
   title,
   description,
   confirm,
+  variant = "destructive",
   change,
   onClose,
 }: {
   title: string;
   description: ReactNode;
   confirm: string;
+  variant?: ComponentProps<typeof Button>["variant"];
   change: () => Promise<SaveResult>;
   onClose: (done: boolean) => void;
 }) {
@@ -70,7 +72,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <Button
-            variant="destructive"
+            variant={variant}
             disabled={busy}
             onClick={() => save(change, () => onClose(true))}
           >

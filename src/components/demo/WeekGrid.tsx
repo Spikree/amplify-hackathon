@@ -1,8 +1,12 @@
 import { useState } from "react";
+import { Steps } from "@/components/repair/Steps";
 import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, shifts, team } from "@/demo/data";
-import { chosenRepair, personById, type Session } from "@/demo/session";
-import { hoursOf, inOrder, jobOf, list, shiftName, story } from "@/demo/words";
+import { personById, type Session } from "@/demo/session";
+import { hoursOf, jobOf, shiftName, startOf, story } from "@/demo/words";
+import { chosenRepair } from "@/repair/calls";
+import { inOrder } from "@/repair/words";
+import { list } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
 import type { StressRating } from "@/solver/stress";
 import type { Change, Id, Shift } from "@/solver/types";
@@ -71,7 +75,7 @@ export function WeekGrid({
   const repair = settled && incident ? chosenRepair(incident) : undefined;
   const owner = new Map(session.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
   const moves = new Map(repair?.changes.map((change) => [change.shiftId, change]));
-  const stepOf = new Map(repair && inOrder(repair).map(({ shiftId }, i) => [shiftId, i + 1]));
+  const stepOf = new Map(repair && inOrder(repair, startOf).map(({ shiftId }, i) => [shiftId, i + 1]));
 
   const [wholeWeek, setWholeWeek] = useState(false);
 
@@ -340,18 +344,6 @@ function NameTag({
   );
 }
 
-/** Ties a sentence in the story to the shift that moved. */
-function Step({ n, className = "" }: { n: number; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`grid size-6 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground ${className}`}
-    >
-      {n}
-    </span>
-  );
-}
-
 /** Says in words what the chart is showing: how to read it, then what went wrong and what fixes it. */
 function Story({ session: { incident }, settled }: { session: Session; settled: boolean }) {
   if (!incident)
@@ -391,19 +383,10 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
               : " Here’s the fix:")}
       </p>
       {repair && (
-        <ol className="flex flex-col gap-2 pt-3">
-          {story(repair).map(({ shiftId, text }, i) => (
-            <li key={shiftId} className="flex items-center gap-2.5">
-              <Step n={i + 1} />
-              {text}
-            </li>
-          ))}
-          {repair.uncoveredShiftIds.map((id) => (
-            <li key={id} className="font-semibold text-destructive">
-              Still empty: {shiftName(id)}.
-            </li>
-          ))}
-        </ol>
+        <Steps
+          lines={story(repair)}
+          empty={repair.uncoveredShiftIds.map((shiftId) => ({ shiftId, text: shiftName(shiftId) }))}
+        />
       )}
     </div>
   );

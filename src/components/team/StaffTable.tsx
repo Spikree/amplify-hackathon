@@ -37,7 +37,7 @@ import { PageHeader } from "./PageHeader";
 import { ConfirmDialog } from "./parts";
 import { PersonSheet } from "./PersonSheet";
 import { nameRows, Names, ShowMore } from "./ShowMore";
-import { awayWords } from "./TimeAway";
+import { absenceWords, awayWords } from "./TimeAway";
 import { asHours } from "./words";
 
 export function StaffTable({ team }: { team: Team }) {
@@ -188,6 +188,11 @@ export function StaffTable({ team }: { team: Team }) {
                             {person.staff_windows[0] && (
                               <p className="text-sm">
                                 Away {awayWords(person.staff_windows[0].during, team.timezone)}
+                              </p>
+                            )}
+                            {person.absences[0] && (
+                              <p className="text-sm">
+                                Out {absenceWords(person.absences[0].during, team.timezone)}
                               </p>
                             )}
                             <p className="break-words text-muted-foreground lg:hidden">

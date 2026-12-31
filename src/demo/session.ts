@@ -1,12 +1,13 @@
+import { askedAbout, callList, chosenRepair, isIn, readyToApply, type Arranging } from "@/repair/calls";
+import type { Reply } from "@/repair/saved";
 import type { StressResult } from "@/solver/stress";
 import type { Plan } from "@/solver/plan";
 import { hasStarted, overlaps } from "@/solver/rules";
-import type { Assignment, Change, Id, Range, Repair, SolveInput } from "@/solver/types";
-import { dayOf, dayRange, shifts, team, usualRota } from "./data";
+import type { Assignment, Id, Range, SolveInput } from "@/solver/types";
+import { dayOf, dayRange, MIN_REST_MINUTES, shifts, team, usualRota } from "./data";
 
 /** The demo's in-memory rota. Everything here is pure, so undo is just the previous value. */
 export type Absence = { staffId: Id; range: Range };
-export type Reply = "yes" | "no" | "no_answer";
 
 export type LogEntry = { at: number } & (
   | { kind: "out"; staffId: Id }
@@ -16,18 +17,10 @@ export type LogEntry = { at: number } & (
   | { kind: "applied"; people: number; uncovered: number; took: number }
 );
 
-export type Incident = {
+export type Incident = Arranging & {
   openedAt: number;
   absences: Absence[];
   saidNo: Id[];
-  noAnswer: Id[];
-  agreed: Change[];
-  /** Missing until the solver has answered for the first time. */
-  plan?: Plan;
-  planning: boolean;
-  /** There is a repair to use, and the solver is still checking for a better one. */
-  refining?: boolean;
-  chosen: number;
 };
 
 export type Session = {
@@ -73,7 +66,7 @@ export function solverInput(session: Session, now: number): SolveInput {
   const { saidNo = [], noAnswer = [], agreed = [], absences = [] } = session.incident ?? {};
   return {
     now,
-    minRestMinutes: 11 * 60,
+    minRestMinutes: MIN_REST_MINUTES,
     staff: team.map((person) => ({
       ...person,
       recentCovers: session.covers[person.id],
@@ -107,44 +100,8 @@ export const playCase = (session: Session, { case: test, repair, blockers }: Str
   },
 });
 
-const sameChange = (a: Change) => (b: Change) => a.shiftId === b.shiftId && a.to === b.to;
-
-/** The repairs on offer. Anything already agreed stays in all of them. */
-export function optionsFor({ plan, agreed }: Incident): Repair[] {
-  if (!plan) return [];
-  const [best, ...others] = [plan.result.best, ...plan.result.alternatives];
-  return [
-    best,
-    ...others.filter(({ changes }) => agreed.every((change) => changes.some(sameChange(change)))),
-  ];
-}
-export const chosenRepair = (incident: Incident): Repair | undefined =>
-  optionsFor(incident)[incident.chosen];
-
-export type Call = { staffId: Id; changes: Change[]; reply?: "yes"; tryAgain: boolean };
-
-/** Who to ring, soonest shift first. */
-export function callList(incident: Incident): Call[] {
-  const changes = [...(chosenRepair(incident)?.changes ?? [])].sort(
-    (a, b) => shiftById(a.shiftId).start - shiftById(b.shiftId).start,
-  );
-  return [...new Set(changes.map(({ to }) => to))].map((staffId) => {
-    const own = changes.filter(({ to }) => to === staffId);
-    return {
-      staffId,
-      changes: own,
-      reply: own.every((change) => incident.agreed.some(sameChange(change))) ? "yes" : undefined,
-      tryAgain: incident.noAnswer.includes(staffId),
-    };
-  });
-}
-
-/** The rota changes only once everyone in the repair has said yes. */
-export const readyToApply = (incident: Incident) =>
-  !incident.planning &&
-  !incident.plan?.result.lockedConflict &&
-  chosenRepair(incident) !== undefined &&
-  callList(incident).every(({ reply }) => reply === "yes");
+/** Who to call, soonest shift first. */
+export const callsFor = (incident: Incident) => callList(incident, (id) => shiftById(id).start);
 
 /** Shifts someone is still down to work, soonest first. */
 export const shiftsLeft = (session: Session, staffId: Id, now: number) =>
@@ -236,8 +193,11 @@ function next(session: Session, action: Exclude<Action, { type: "undo" | "reset"
       };
     case "reply": {
       const { staffId, reply } = action;
-      const others = incident.agreed.filter(({ to }) => to !== staffId);
-      const asked = chosenRepair(incident)?.changes.filter(({ to }) => to === staffId) ?? [];
+      const call = callsFor(incident).find((call) => call.staffId === staffId);
+      if (!call) return session;
+      // They keep anything else they said yes to before.
+      const asked = askedAbout(call);
+      const others = incident.agreed.filter((change) => !isIn(asked)(change));
       return {
         ...session,
         incident: {

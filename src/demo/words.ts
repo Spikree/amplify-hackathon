@@ -1,5 +1,7 @@
-import type { Blocker, Change, Id, Range, Reason, Repair, RuleCode, Shift } from "@/solver/types";
-import { dayOf, days, skills } from "./data";
+import { count, duration, inOrder, type Voice } from "@/repair/words";
+import { list } from "@/rota/week";
+import type { Id, Range, Repair, Shift } from "@/solver/types";
+import { dayOf, days, MIN_REST_MINUTES, skills } from "./data";
 import type { StressResult } from "@/solver/stress";
 import { overlaps } from "@/solver/rules";
 import { personById, shiftById, type LogEntry, type Session } from "./session";
@@ -25,18 +27,11 @@ const doing = (shift: Shift) =>
       ? "works the till"
       : "works in the kitchen";
 
-/** The changes in the order they make sense: the cover first, then whoever covers the cover. */
-export function inOrder({ changes }: Repair): Change[] {
-  const gainers = new Set(changes.map(({ to }) => to));
-  const ordered = changes.filter(({ from }) => !from || !gainers.has(from));
-  for (let i = 0; i < ordered.length; i++)
-    ordered.push(...changes.filter((c) => c.from === ordered[i].to && !ordered.includes(c)));
-  return [...ordered, ...changes.filter((c) => !ordered.includes(c))];
-}
+export const startOf = (shiftId: Id) => shiftById(shiftId).start;
 
 /** One plain sentence for each change, such as "Jo opens up instead of Sam." */
 export function story(repair: Repair) {
-  const steps = inOrder(repair);
+  const steps = inOrder(repair, startOf);
   const manyDays = new Set(steps.map(({ shiftId }) => dayOf(shiftById(shiftId).start))).size > 1;
   return steps.map(({ shiftId, from, to }) => {
     const shift = shiftById(shiftId);
@@ -53,76 +48,19 @@ export const shiftName = (id: Id) => {
   return `${days[dayOf(shift.start)]} ${jobOf(shift).toLowerCase()}, ${hoursOf(shift)}`;
 };
 const nameOf = (id: Id) => personById(id).name;
-export const list = (items: string[]) =>
-  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const inHours = (minutes: number) => Number((minutes / 60).toFixed(1));
 
-/** What to ask one person to do. */
-export const askFor = (changes: Change[], all: Change[], staffId: Id) => [
-  ...changes.map(({ shiftId }) => `Work ${shiftName(shiftId)}.`),
-  ...all
-    .filter(({ from }) => from === staffId)
-    .map(({ shiftId, to }) => `${nameOf(to)} takes their ${shiftName(shiftId)}.`),
-];
-
-/** Why this person was picked, in words taken straight from the solver's facts. */
-export function whyThem(reasons: Reason[], staffId: Id): string {
-  const own = reasons.filter((reason) => reason.staffId === staffId);
-  const has = (code: Reason["code"]) => own.find((reason) => reason.code === code)?.values;
-  const rest = own
-    .filter(({ code }) => code === "REST")
-    .map(({ values }) => Number(values.minutes));
-  const hours = has("HOURS");
-  const trained = [
-    ...new Set(
-      own
-        .filter(({ code }) => code === "SKILL")
-        .map(({ values }) => skills[values.skillId].toLowerCase()),
-    ),
-  ];
-  return [
-    `${list(trained.map((skill) => (skill === "keys" ? "has keys" : `knows the ${skill}`))).replace(/^./, (c) => c.toUpperCase())}.`,
-    has("VOLUNTEERED") && "Up for extra shifts.",
-    !has("SWAP") && "Free then.",
-    rest.length > 0 && `At least ${inHours(Math.min(...rest))} hours’ rest either side.`,
-    hours && `${inHours(Number(hours.minutes))} of ${inHours(Number(hours.max))} hours this week.`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-const blocked: Record<RuleCode, (skill: string) => string> = {
-  ABSENT: () => "Out",
-  EXCLUDED: () => "Said no, or didn’t answer",
-  MISSING_SKILL: (skill) => (skill === "keys" ? "No keys" : `Doesn’t know the ${skill}`),
-  UNAVAILABLE: () => "Away then",
-  OVERLAP: () => "Already working then",
-  REST: () => "Would get less than 11 hours’ rest",
-  MAX_HOURS: () => "Would go over their hours",
-  ALREADY_STARTED: () => "The shift has already started",
+/** How the cafe talks: whoever opens or closes "has keys", and the rest "knows the till". */
+export const voice: Voice = {
+  nameOf,
+  shiftName,
+  shiftNames: (shiftIds) => shiftIds.map(shiftName),
+  has: (skillIds) => list(skillIds.map((id) => (id === "keys" ? "has keys" : `knows the ${id}`))),
+  lacks: (shiftId) => {
+    const { skillId } = shiftById(shiftId);
+    return skillId === "keys" ? "No keys" : `Doesn’t know the ${skillId}`;
+  },
+  minRestMinutes: MIN_REST_MINUTES,
 };
-
-/** Why nobody can take a shift, with people grouped by what's in the way. */
-export function whyNobody(blockers: Blocker[], shiftId: Id) {
-  const own = blockers.filter((blocker) => blocker.shiftId === shiftId);
-  const skill = skills[shiftById(shiftId).skillId].toLowerCase();
-  if (own.some(({ rule }) => rule === "ALREADY_STARTED"))
-    return [{ why: blocked.ALREADY_STARTED(skill), who: "" }];
-  return (Object.keys(blocked) as RuleCode[]).flatMap((rule) => {
-    const people = own.filter((blocker) => blocker.rule === rule);
-    return people.length > 0
-      ? { why: blocked[rule](skill), who: list(people.map(({ staffId }) => nameOf(staffId))) }
-      : [];
-  });
-}
-
-export function duration(ms: number) {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return seconds < 60
-    ? count(seconds, "second")
-    : `${count(Math.floor(seconds / 60), "minute")} ${count(seconds % 60, "second")}`;
-}
 
 export function logLine(entry: LogEntry): string {
   switch (entry.kind) {

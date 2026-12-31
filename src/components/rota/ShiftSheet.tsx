@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Search, UserRoundX } from "lucide-react";
 import { useId, useState } from "react";
 import { Problem, TextField } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ export function ShiftSheet({
   places,
   start: slot,
   onSave,
+  onOut,
   onClose,
 }: {
   now: Week;
@@ -58,6 +59,8 @@ export function ShiftSheet({
   /** Roughly what a new shift is. */
   start?: NewShift;
   onSave: (changes: Change[], words: string) => void;
+  /** Someone on this shift can't come in. Left out if there's nobody on it, or it has started. */
+  onOut?: () => void;
   onClose: () => void;
 }) {
   const { team } = now;
@@ -190,6 +193,19 @@ export function ShiftSheet({
             <Button type="submit" size="lg">
               {places ? "Save changes" : "Add shifts"}
             </Button>
+            {onOut && (
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                onClick={() => {
+                  onClose();
+                  onOut();
+                }}
+              >
+                <UserRoundX /> Someone’s out
+              </Button>
+            )}
             {places ? (
               <Button
                 type="button"

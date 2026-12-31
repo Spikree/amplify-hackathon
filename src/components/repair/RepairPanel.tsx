@@ -1,0 +1,281 @@
+import { Check } from "lucide-react";
+import { Names } from "@/components/team/ShowMore";
+import { Button } from "@/components/ui/button";
+import {
+  askedAbout,
+  chosenRepair,
+  optionsFor,
+  readyToApply,
+  type Arranging,
+  type Call,
+} from "@/repair/calls";
+import type { Reply } from "@/repair/saved";
+import { askFor, count, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import { list } from "@/rota/week";
+import type { Id, Repair } from "@/solver/types";
+
+/** What a manager can do here. */
+export type Act = (
+  action:
+    | { type: "reply"; staffId: Id; reply: Reply }
+    | { type: "choose"; index: number }
+    | { type: "drop_promises" | "apply" },
+) => void;
+
+/** How to reach someone, and whether they've said it's OK to ask. */
+export type Contact = { phone: string | null; email: string | null; canAsk: boolean };
+
+/** Who to call, and what to do with each answer. It's the same for the demo and a real rota. */
+export function RepairPanel({
+  arranging,
+  calls,
+  voice,
+  contactOf,
+  act,
+  busy = false,
+}: {
+  arranging: Arranging;
+  calls: Call[];
+  voice: Voice;
+  contactOf: (staffId: Id) => Contact;
+  act: Act;
+  /** The rota is being changed right now. */
+  busy?: boolean;
+}) {
+  const { plan, chosen } = arranging;
+  const repair = chosenRepair(arranging);
+  if (!plan || !repair) return <p className="font-semibold">Working out a repair…</p>;
+
+  const { provenBest, blockers } = plan.result;
+  const options = optionsFor(arranging);
+  const waiting = calls.filter(({ toAsk }) => toAsk.length).length;
+  const ready = readyToApply(arranging) && !busy;
+  const open = repair.uncoveredShiftIds;
+  /** Shifts that nobody can cover for the same reasons are only explained once. */
+  const gaps = together(
+    voice,
+    open.map((shiftId) => ({ shiftId, reasons: whyNobody(voice, blockers, shiftId) })),
+    ({ shiftId }) => shiftId,
+    ({ reasons }) => JSON.stringify(reasons),
+  );
+  const people = repair.score.peopleChanged;
+  const nothing = people === 0 && open.length === 0;
+  const namesIn = ({ changes }: Repair) =>
+    list([...new Set(changes.map(({ to }) => voice.nameOf(to)))]) || "Leave it open";
+
+  return (
+    // Only fades if a new repair takes long enough to notice.
+    <div
+      aria-busy={arranging.planning}
+      className={`flex flex-col gap-6 transition-opacity ${arranging.planning ? "opacity-50 delay-200" : ""}`}
+    >
+      <div>
+        <h2 id="repair-title" className="text-heading">
+          {nothing
+            ? "Nothing left to cover"
+            : people === 0
+              ? "Nobody can cover this"
+              : open.length > 0
+                ? "This covers part of it"
+                : `Fixed if ${people === 1 ? "1 person says" : `${people} people say`} yes`}
+        </h2>
+        {people > 0 && (
+          <p className="pt-1 text-muted-foreground">
+            {chosen > 0
+              ? "Another way to do it."
+              : provenBest
+                ? "The least disruptive repair there is."
+                : arranging.refining
+                  ? "The best found so far. Still checking for a better one."
+                  : "The best found so far. There may be a better one."}
+          </p>
+        )}
+      </div>
+
+      {plan.withoutPromises && (
+        <div className="rounded-2xl bg-shift-yellow/25 p-4">
+          <p>
+            Keeping what people already agreed leaves{" "}
+            {count(plan.result.best.score.uncovered, "shift")} open. Starting again would leave{" "}
+            {plan.withoutPromises.best.score.uncovered || "none"}, but you’d need to let{" "}
+            {list([...new Set(arranging.agreed.map(({ to }) => voice.nameOf(to)))])} know.
+          </p>
+          <Button variant="secondary" className="mt-3" onClick={() => act({ type: "drop_promises" })}>
+            Start again
+          </Button>
+        </div>
+      )}
+
+      {gaps.map((same) => (
+        <div key={same[0].shiftId}>
+          <h3 className="font-semibold wrap-anywhere">
+            Still open: {list(voice.shiftNames(same.map(({ shiftId }) => shiftId)))}
+          </h3>
+          <ul className="mt-2 rounded-2xl bg-background px-4 py-1 leading-snug wrap-anywhere">
+            {same[0].reasons.map(({ why, names }) => (
+              <li key={why} className="border-b py-2.5 last:border-b-0">
+                <strong className="font-semibold">{why}</strong>
+                {names.length > 0 && ": "}
+                <Names names={names} title={why} count={count(names.length, "person", "people")} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+
+      {calls.length > 0 && (
+        <div>
+          <h3 className="font-semibold">Who to call</h3>
+          {!calls.every(({ staffId }) => contactOf(staffId).canAsk) && (
+            <p className="pt-1 leading-snug text-muted-foreground">
+              We only suggest people who haven’t said it’s OK to ask when nobody else can cover.
+            </p>
+          )}
+          <ul className="grid gap-2 pt-2">
+            {calls.map((call) => (
+              <CallCard
+                key={call.staffId}
+                call={call}
+                repair={repair}
+                voice={voice}
+                contact={contactOf(call.staffId)}
+                onReply={(reply) => act({ type: "reply", staffId: call.staffId, reply })}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div>
+        <Button
+          size="lg"
+          className="w-full"
+          aria-disabled={!ready}
+          aria-describedby="apply-note"
+          onClick={() => ready && act({ type: "apply" })}
+        >
+          {busy ? "Changing the rota…" : nothing ? "Done" : people === 0 ? "Leave it open" : "Change the rota"}
+        </Button>
+        <p id="apply-note" className="pt-3 text-center text-sm text-balance text-muted-foreground">
+          {waiting > 0
+            ? `Nothing changes until everyone says yes. ${count(waiting, "person", "people")} to go.`
+            : people > 0
+              ? "Everyone has said yes."
+              : nothing
+                ? "The rota stays as it is."
+                : "The rota will show the gap."}
+        </p>
+      </div>
+
+      {options.length > 1 && (
+        <details className="border-t pt-4">
+          <summary className="cursor-pointer rounded-lg py-1 font-semibold">
+            Other ways to fix it ({options.length - 1})
+          </summary>
+          <fieldset>
+            <legend className="sr-only">Choose a repair</legend>
+            <div className="grid gap-2 pt-3">
+              {options.map(({ repair, index }) => (
+                <label
+                  key={index}
+                  className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-transparent bg-background px-4 py-2 leading-tight transition-colors hover:border-foreground has-checked:border-foreground"
+                >
+                  <input
+                    type="radio"
+                    name="option"
+                    checked={chosen === index}
+                    onChange={() => act({ type: "choose", index })}
+                    className="size-5 shrink-0 accent-foreground"
+                  />
+                  <span className="min-w-0 wrap-anywhere">
+                    {namesIn(repair)}
+                    {index === 0 && <strong className="font-semibold"> (best)</strong>}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const replies: { reply: Reply; label: string }[] = [
+  { reply: "yes", label: "Said yes" },
+  { reply: "no", label: "Said no" },
+  { reply: "no_answer", label: "No answer" },
+];
+
+function CallCard({
+  call,
+  repair,
+  voice,
+  contact: { phone, email, canAsk },
+  onReply,
+}: {
+  call: Call;
+  repair: Repair;
+  voice: Voice;
+  contact: Contact;
+  onReply: (reply: Reply) => void;
+}) {
+  const { staffId, changes, toAsk, tryAgain } = call;
+  const name = voice.nameOf(staffId);
+  const agreed = !toAsk.length;
+  const earlier = agreed ? [] : changes.filter((change) => !toAsk.includes(change));
+  const link = "min-w-0 rounded py-1 font-medium wrap-anywhere underline underline-offset-4 hover:decoration-2";
+  return (
+    <li className="rounded-2xl bg-background p-4">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <strong className="min-w-0 text-lg font-semibold wrap-anywhere">{name}</strong>
+        {phone ? (
+          <a href={`tel:${phone.replaceAll(" ", "")}`} aria-label={`Call ${name}, ${phone}`} className={link}>
+            {phone}
+          </a>
+        ) : email ? (
+          <a href={`mailto:${email}`} aria-label={`Email ${name}, ${email}`} className={link}>
+            {email}
+          </a>
+        ) : (
+          <span className="py-1 text-muted-foreground">No number or email saved</span>
+        )}
+      </p>
+      {tryAgain && <p className="font-medium">Didn’t answer before. Worth another try.</p>}
+      {!canAsk && <p className="pb-1 leading-snug font-medium">Hasn’t said it’s OK to ask.</p>}
+      {earlier.length > 0 && (
+        <p className="flex gap-2 pb-1 leading-snug">
+          <Check className="mt-0.5 size-4 shrink-0 text-shift-green" strokeWidth={3} aria-hidden="true" />
+          <span className="min-w-0 wrap-anywhere">
+            Already said yes to {list(voice.shiftNames(earlier.map(({ shiftId }) => shiftId)))}.
+          </span>
+        </p>
+      )}
+      {askFor(voice, askedAbout(call), repair.changes, staffId).map((line) => (
+        <p key={line} className="leading-snug wrap-anywhere">
+          {line}
+        </p>
+      ))}
+      <p className="pt-1 text-sm leading-snug wrap-anywhere text-muted-foreground">
+        {whyThem(voice, repair.reasons, staffId)}
+      </p>
+      <div role="group" aria-label={`What ${name} said`} className="grid grid-cols-3 gap-1.5 pt-4">
+        {replies.map(({ reply, label }) => {
+          const pressed = agreed && reply === "yes";
+          return (
+            <button
+              key={reply}
+              type="button"
+              aria-pressed={pressed}
+              onClick={() => !pressed && onReply(reply)}
+              className="h-11 cursor-pointer rounded-full bg-secondary px-1 text-sm font-semibold whitespace-nowrap transition-colors hover:bg-foreground/15 aria-pressed:bg-shift-green aria-pressed:text-white"
+            >
+              {pressed && <span aria-hidden="true">✓ </span>}
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </li>
+  );
+}

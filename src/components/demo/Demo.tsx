@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { RepairPanel } from "@/components/repair/RepairPanel";
+import { RED_MS } from "@/components/repair/useRedFirst";
 import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, DEMO_START, examples } from "@/demo/data";
 import {
-  chosenRepair,
+  callsFor,
   personById,
   playCase,
   shiftById,
@@ -12,13 +14,15 @@ import {
   type Absence,
   type Session,
 } from "@/demo/session";
+import { clock, logLine, voice } from "@/demo/words";
+import { chosenRepair } from "@/repair/calls";
+import { count, duration, fixWords } from "@/repair/words";
+import { list } from "@/rota/week";
 import type { StressResult } from "@/solver/stress";
-import { clock, count, duration, list, logLine } from "@/demo/words";
 import type { Id } from "@/solver/types";
 import { OutDialog } from "./OutDialog";
-import { RepairPanel } from "./RepairPanel";
 import { dayOfCase, StressCaseDetail, StressPanel } from "./StressPanel";
-import { RED_MS, useDemo } from "./useDemo";
+import { useDemo } from "./useDemo";
 import { useStress } from "./useStress";
 import { ratingKey, WeekGrid } from "./WeekGrid";
 
@@ -200,7 +204,13 @@ export function Demo() {
             {statusLine(session, settled)}
           </p>
           {incident && settled ? (
-            <RepairPanel incident={incident} act={act} />
+            <RepairPanel
+              arranging={incident}
+              calls={callsFor(incident)}
+              voice={voice}
+              contactOf={(id) => ({ phone: personById(id).phone, email: null, canAsk: true })}
+              act={act}
+            />
           ) : incident ? (
             <>
               <p className="text-heading">
@@ -265,10 +275,7 @@ function statusLine({ incident, log }: Session, settled: boolean) {
   if (!incident) return log.at(-1) ? logLine(log.at(-1)!) : "";
   const repair = settled ? chosenRepair(incident) : undefined;
   if (!repair) return "Working out a repair";
-  const { peopleChanged, uncovered } = repair.score;
-  return `${count(peopleChanged, "person", "people")} to call. ${
-    uncovered > 0 ? `${count(uncovered, "shift")} still open.` : "Every shift covered."
-  }`;
+  return fixWords(repair);
 }
 
 function Idle({

@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import { askedAbout, callList, chosenRepair, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
+import { solverInput, type Answer } from "@/repair/saved";
+import { changeWords, teamVoice } from "@/repair/team";
+import { duration, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
+import { plan } from "@/solver/plan";
+import { openings } from "@/solver/rules";
+import type { Change, Id, Reason, Repair } from "@/solver/types";
+import { at, noClock, range } from "./helpers";
+
+const change = (shiftId: Id, to: Id, from: Id | null = "ana"): Change => ({ shiftId, from, to });
+const repair = (...changes: Change[]): Repair => ({
+  changes,
+  uncoveredShiftIds: [],
+  score: { uncovered: 0, lastResorts: 0, peopleChanged: 0, nonVolunteers: 0, recentCovers: 0, minutesMoved: 0 },
+  reasons: [],
+});
+
+describe("who to call", () => {
+  const starts: Record<Id, number> = { late: 3, early: 1, noon: 2 };
+  const startOf = (id: Id) => starts[id];
+  const best = repair(change("late", "ben"), change("early", "cal"), change("noon", "ben"));
+  const other = repair(change("late", "ben"), change("early", "ben"), change("noon", "ben"));
+  const arranging = (over: Partial<Arranging> = {}): Arranging => ({
+    plan: { result: { best, alternatives: [other], provenBest: true, blockers: [], lockedConflict: false } },
+    planning: false,
+    chosen: 0,
+    agreed: [],
+    noAnswer: [],
+    ...over,
+  });
+
+  it("lists each person once, soonest shift first", () => {
+    const calls = callList(arranging({ noAnswer: ["ben"] }), startOf);
+    expect(calls.map(({ staffId }) => staffId)).toEqual(["cal", "ben"]);
+    expect(calls[1]).toMatchObject({ tryAgain: true, changes: [change("noon", "ben"), change("late", "ben")] });
+  });
+
+  it("only asks about what they haven't said yes to", () => {
+    const some = callList(arranging({ agreed: [change("late", "ben")] }), startOf)[1];
+    expect(askedAbout(some)).toEqual([change("noon", "ben")]);
+    // Once it's all agreed, another answer means they've changed their mind.
+    const all = callList(arranging({ agreed: [change("late", "ben"), change("noon", "ben")] }), startOf)[1];
+    expect(all.toAsk).toEqual([]);
+    expect(askedAbout(all)).toEqual(all.changes);
+  });
+
+  it("only offers repairs that keep every promise", () => {
+    expect(optionsFor(arranging()).map(({ index }) => index)).toEqual([0, 1]);
+    expect(optionsFor(arranging({ agreed: [change("early", "cal")] }))).toEqual([{ repair: best, index: 0 }]);
+    const second = arranging({ chosen: 1, agreed: [change("early", "ben")] });
+    expect(optionsFor(second)).toEqual([{ repair: other, index: 1 }]);
+    expect(chosenRepair(second)).toBe(other);
+  });
+
+  it("is ready only when everyone in it has said yes", () => {
+    expect(readyToApply(arranging({ agreed: best.changes.slice(1) }))).toBe(false);
+    expect(readyToApply(arranging({ agreed: best.changes }))).toBe(true);
+    expect(readyToApply(arranging({ agreed: best.changes, chosen: 1 }))).toBe(false);
+    expect(readyToApply(arranging({ agreed: best.changes, planning: true }))).toBe(false);
+    expect(readyToApply({ ...arranging(), plan: undefined })).toBe(false);
+  });
+});
+
+const person = (id: Id, over: Partial<RotaPerson> = {}): RotaPerson => ({
+  id,
+  name: id,
+  skillIds: ["till"],
+  maxWeekMinutes: 2400,
+  away: [],
+  canAsk: true,
+  ...over,
+});
+const team = (...staff: RotaPerson[]): RotaTeam => ({
+  zone: "Europe/London",
+  minRestMinutes: 660,
+  skills: [{ id: "till", name: "Till" }],
+  staff,
+  hours: [],
+});
+
+describe("what the solver is asked", () => {
+  const shifts = [
+    { id: "mon", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(9, 17) },
+    { id: "tue", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(33, 41) },
+  ];
+  const ask = (staff: RotaPerson[], answers: Answer[] = [], covers = {}) =>
+    solverInput({
+      team: team(...staff),
+      shifts,
+      repair: { out: [{ id: "a", staffId: "ana", range: range(0, 48) }], answers, covers },
+      now: at(0),
+    });
+  const said = (staffId: Id, reply: Answer["reply"], shiftId = "mon"): Answer => ({ staffId, shiftId, reply });
+
+  it("opens every shift they're out for", () => {
+    expect(openings(ask([person("ana"), person("ben")])).shiftIds).toEqual(["mon", "tue"]);
+  });
+
+  it("only turns to people who aren't OK to ask when nobody else can do it", () => {
+    const best = (...staff: RotaPerson[]) => plan(ask([person("ana"), ...staff]), noClock).result.best;
+    const shy = person("ben", { canAsk: false });
+    expect(best(shy, person("cal")).changes.map(({ to }) => to)).toEqual(["cal", "cal"]);
+    expect(best(shy, person("cal", { skillIds: [] })).changes.map(({ to }) => to)).toEqual(["ben", "ben"]);
+  });
+
+  it("knows a no from no answer, and goes by the last thing they said", () => {
+    const { excludedStaffIds, lastResortIds } = ask(
+      [person("ana"), person("ben"), person("cal"), person("dee")],
+      [said("ben", "no"), said("cal", "no_answer"), said("dee", "no_answer"), said("dee", "yes", "tue")],
+    );
+    expect(excludedStaffIds).toEqual(["ben"]);
+    expect(lastResortIds).toEqual(["cal"]);
+  });
+
+  it("keeps each yes, unless there's nothing left to change", () => {
+    const { lockedChanges } = ask(
+      [person("ana"), person("ben")],
+      [said("ben", "yes"), said("ben", "yes", "gone"), said("ana", "yes", "tue")],
+    );
+    expect(lockedChanges).toEqual([change("mon", "ben")]);
+  });
+
+  it("is fair to whoever has covered most lately", () => {
+    const { result } = plan(ask([person("ana"), person("ben"), person("cal")], [], { ben: 2 }), noClock);
+    expect(result.best.changes.map(({ to }) => to)).toEqual(["cal", "cal"]);
+  });
+});
+
+describe("words", () => {
+  const voice: Voice = {
+    nameOf: (id) => id.toUpperCase(),
+    shiftName: (id) => `Till on ${id}`,
+    shiftNames: (ids) => ids.map((id) => `Till on ${id}`),
+    has: (ids) => `has ${ids.join(" and ")}`,
+    lacks: () => "Doesn’t have Till",
+    minRestMinutes: 600,
+  };
+
+  it("says how long it took, without too much detail", () => {
+    const [second, minute] = [1000, 60_000];
+    expect([0, 45 * second, minute, 65 * second, 60 * minute, 125 * minute + second, 1500 * minute].map(duration)).toEqual(
+      ["1 second", "45 seconds", "1 minute", "1 minute 5 seconds", "1 hour", "2 hours 5 minutes", "1 day 1 hour"],
+    );
+  });
+
+  it("goes by day, with whoever covers the cover straight after", () => {
+    const starts: Record<Id, number> = { mon: 1, tue: 2, wed: 3, thu: 4 };
+    const fix = repair(change("tue", "dee", "cal"), change("thu", "eve"), change("wed", "cal", "ben"), change("mon", "ben"));
+    expect(inOrder(fix, (id) => starts[id]).map(({ to }) => to)).toEqual(["ben", "cal", "dee", "eve"]);
+    // Two people can swap with each other.
+    const ring = repair(change("tue", "cal", "ben"), change("mon", "ben", "cal"));
+    expect(inOrder(ring, (id) => starts[id]).map(({ to }) => to)).toEqual(["ben", "cal"]);
+  });
+
+  it("says the same cover on several days in one sentence", () => {
+    const week = "2027-01-04";
+    const shift = (id: Id, day: number, hours = [9, 17]) => ({
+      ...{ id, week, skillId: "till", staffId: "ana" },
+      ...range(24 * day + hours[0], 24 * day + hours[1]),
+    });
+    const shifts = [shift("mon", 0), shift("tue", 1), shift("also tue", 1), shift("wed", 2), shift("late", 3, [12, 20])];
+    const real = teamVoice(team(person("ana"), person("ben"), person("cal")), week, placeShifts(shifts, week, "Europe/London"));
+    const sentences = (...changes: Change[]) =>
+      together(real, changes, ({ shiftId }) => shiftId, ({ from, to }) => `${from} ${to}`).map((same) =>
+        changeWords(real, same),
+      );
+    expect(
+      sentences(change("mon", "ben"), change("tue", "cal"), change("wed", "ben"), change("late", "ben")),
+    ).toEqual([
+      "ben works Till on Monday and Wednesday, 9am to 5pm, instead of ana.",
+      "cal works Till on Tuesday, 9am to 5pm, instead of ana.",
+      "ben works Till on Thursday, 12pm to 8pm, instead of ana.",
+    ]);
+    // Two places on one shift are still two places.
+    expect(together(real, ["mon", "tue", "also tue", "wed"], (id) => id, () => "")).toEqual([
+      ["mon", "tue", "wed"],
+      ["also tue"],
+    ]);
+    expect(changeWords(real, [change("deleted", "ben", null)])).toBe("ben works a shift that has gone.");
+  });
+
+  it("says why someone was picked, and why nobody can", () => {
+    const reasons: Reason[] = [
+      { staffId: "ben", code: "SKILL", values: { skillId: "Till" } },
+      { staffId: "ben", code: "FREE", values: {} },
+      { staffId: "ben", code: "REST", values: { minutes: 660 } },
+      { staffId: "ben", code: "HOURS", values: { minutes: 480, max: 2400 } },
+      { staffId: "ben", code: "HOURS", values: { minutes: 960, max: 2400 } },
+    ];
+    expect(whyThem(voice, reasons, "ben")).toBe(
+      "Has Till. Free then. At least 11 hours’ rest either side. 16 of 40 hours that week.",
+    );
+    const blocker = (staffId: Id, rule: "REST" | "MISSING_SKILL" | "ALREADY_STARTED", shiftId = "mon") => ({
+      staffId,
+      rule,
+      shiftId,
+    });
+    const blockers = [
+      blocker("ben", "REST"),
+      blocker("cal", "MISSING_SKILL"),
+      blocker("dee", "REST"),
+      blocker("ben", "ALREADY_STARTED", "tue"),
+    ];
+    expect(whyNobody(voice, blockers, "mon")).toEqual([
+      { why: "Doesn’t have Till", names: ["CAL"] },
+      { why: "Would get less than 10 hours’ rest", names: ["BEN", "DEE"] },
+    ]);
+    expect(whyNobody(voice, blockers, "tue")).toEqual([{ why: "The shift has already started", names: [] }]);
+  });
+});
