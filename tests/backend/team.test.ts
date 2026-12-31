@@ -1,43 +1,19 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { logIn } from "@/lib/auth";
 import * as actions from "@/lib/team";
 import { getToken } from "@/server/auth";
 import { closeDb, inTransaction } from "@/server/db";
 import { findInvite, getTeam, getTeamManagers, INVITE_COOKIE, type Team } from "@/server/team";
-import { backendUrl, confirmedAccount, testOrigin, testPassword } from "../local-backend";
+import { backendUrl } from "../local-backend";
+import { as, at, newManager, type Jar } from "./fakeNext";
 
-type Jar = Map<string, string>;
-const browser = await vi.hoisted(async () => {
-  const { AsyncLocalStorage } = await import("node:async_hooks");
-  return { cookies: new Map<string, string>(), own: new AsyncLocalStorage<Map<string, string>>() };
-});
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ origin: testOrigin }),
-  cookies: async () => {
-    const jar = browser.own.getStore() ?? browser.cookies;
-    return {
-      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
-      get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
-      set: (name: string, value: string) => jar.set(name, value),
-      delete: (name: string) => jar.delete(name),
-    };
-  },
-}));
-vi.mock("next/cache", () => ({ io: async () => {}, refresh: () => {} }));
+vi.mock("next/headers", () => import("./fakeNext"));
+vi.mock("next/cache", () => import("./fakeNext"));
 
 const details = { name: "Corner Cafe", timezone: "Europe/London", restHours: 11, weekHours: 48 };
 const ana = { name: "Ana", phone: "07700 900123", email: "ana@example.com", agreed: true, weekHours: 37.5, skillIds: [] };
 const nobody: Jar = new Map();
 let alex: Jar, priya: Jar, sam: Jar;
 
-async function newManager(name: string): Promise<Jar> {
-  browser.cookies = new Map();
-  expect(await logIn({ email: await confirmedAccount(name), password: testPassword })).toEqual({
-    ok: true,
-  });
-  return browser.cookies;
-}
-const as = (jar: Jar) => void (browser.cookies = jar);
 const team = async () => (await getTeam()) as Team;
 const madeTeams: string[] = [];
 async function start(jar: Jar, name: string) {
@@ -292,8 +268,8 @@ test("two managers removing each other at once still leaves one", async () => {
   await actions.joinTeam((result as { token: string }).token).catch(() => {});
   const ids = Object.fromEntries((await getTeamManagers()).map((m) => [m.name, m.user_id]));
   const results = await Promise.all([
-    browser.own.run(alex, () => actions.removeManager(ids.Sam)),
-    browser.own.run(sam, () => actions.removeManager(ids.Alex)),
+    at(alex, () => actions.removeManager(ids.Sam)),
+    at(sam, () => actions.removeManager(ids.Alex)),
   ]);
   expect(results.filter(({ ok }) => ok)).toHaveLength(1);
   const { rowCount } = await inTransaction((db) =>

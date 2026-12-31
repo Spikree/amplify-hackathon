@@ -1,7 +1,7 @@
 "use client";
 
-import { MoreHorizontal, Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
-import { useState } from "react";
+import { Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
+import { type MouseEvent, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,13 +37,16 @@ import { PageHeader } from "./PageHeader";
 import { ConfirmDialog } from "./parts";
 import { PersonSheet } from "./PersonSheet";
 import { nameRows, Names, ShowMore } from "./ShowMore";
+import { awayWords } from "./TimeAway";
 import { asHours } from "./words";
 
 export function StaffTable({ team }: { team: Team }) {
   const [search, setSearch] = useState("");
   const [skill, setSkill] = useState("");
-  const [open, setOpen] = useState<{ edit?: Person } | null>(null);
+  const [open, setOpen] = useState<{ editId?: string } | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
+  /** `left` is how far the menu sits from the name, to open where the row was tapped. */
+  const [menu, setMenu] = useState<{ id: string; open: boolean; left?: number } | null>(null);
 
   const names = new Map(team.skills.map(({ id, name }) => [id, name]));
   const wanted = search.trim().toLowerCase();
@@ -54,6 +57,20 @@ export function StaffTable({ team }: { team: Team }) {
         text?.toLowerCase().includes(wanted),
       ),
   );
+
+  /** Tapping anywhere on a row opens its menu, except on its own buttons or to select text. */
+  function openMenu(event: MouseEvent<HTMLElement>, id: string) {
+    const row = event.currentTarget;
+    const target = event.target as HTMLElement;
+    const name = row.querySelector("[aria-haspopup=menu]")!;
+    const button = target.closest("button");
+    // Taps inside a pop-up opened from the row arrive here too, but aren't on the row.
+    if (!row.contains(target) || (button && button !== name) || getSelection()?.toString()) return;
+    // A screen reader's press has no place on the screen.
+    const left = event.detail ? event.clientX - name.getBoundingClientRect().left : 0;
+    setMenu({ id, open: true, left });
+  }
+
   const addButton = (
     <Button onClick={() => setOpen({})}>
       <Plus /> Add person
@@ -114,10 +131,7 @@ export function StaffTable({ team }: { team: Team }) {
                   <TableHead className="pl-4 sm:pl-5">Name</TableHead>
                   <TableHead className="hidden lg:table-cell">Skills</TableHead>
                   <TableHead className="hidden w-64 xl:table-cell">Contact</TableHead>
-                  <TableHead className="hidden w-28 text-right sm:table-cell">Weekly limit</TableHead>
-                  <TableHead className="w-14">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
+                  <TableHead className="hidden w-32 pr-5 text-right sm:table-cell">Weekly limit</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -130,12 +144,52 @@ export function StaffTable({ team }: { team: Team }) {
                     count: `${skills.length} skills`,
                   };
                   return (
-                    <TableRow key={person.id}>
+                    <TableRow
+                      key={person.id}
+                      className="cursor-pointer"
+                      onClick={(event) => openMenu(event, person.id)}
+                    >
                       <TableCell className="py-3.5 pl-4 whitespace-normal sm:pl-5">
                         <div className="flex items-center gap-3">
                           <Face name={person.display_name} />
                           <div className="min-w-0">
-                            <p className="break-words font-semibold">{person.display_name}</p>
+                            <DropdownMenu
+                              open={menu?.id === person.id && menu.open}
+                              onOpenChange={(open) =>
+                                setMenu(open ? { id: person.id, open } : menu && { ...menu, open })
+                              }
+                            >
+                              {/* A button, so the menu works with a keyboard or screen reader too. */}
+                              <DropdownMenuTrigger
+                                aria-label={`Actions for ${person.display_name}`}
+                                // Taps are left to the row, so scrolling from here opens nothing.
+                                onPointerDown={(event) => event.preventDefault()}
+                                className="block max-w-full cursor-pointer rounded-sm text-left font-semibold break-words"
+                              >
+                                {person.display_name}
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="start"
+                                alignOffset={menu?.left}
+                                // Without this, it can't open away from the name.
+                                sticky="always"
+                              >
+                                <DropdownMenuItem onSelect={() => setOpen({ editId: person.id })}>
+                                  <Pencil /> Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => setRemoving(person)}
+                                >
+                                  <Trash2 /> Remove
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                            {person.staff_windows[0] && (
+                              <p className="text-sm">
+                                Away {awayWords(person.staff_windows[0].during, team.timezone)}
+                              </p>
+                            )}
                             <p className="break-words text-muted-foreground lg:hidden">
                               {skills.length ? <Names names={skills} {...popup} /> : "No skills yet"}
                             </p>
@@ -178,39 +232,15 @@ export function StaffTable({ team }: { team: Team }) {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell className="hidden text-right sm:table-cell">
+                      <TableCell className="hidden pr-5 text-right sm:table-cell">
                         {asHours(person.max_week_minutes)} hrs
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Actions for ${person.display_name}`}
-                            >
-                              <MoreHorizontal />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => setOpen({ edit: person })}>
-                              <Pencil /> Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => setRemoving(person)}
-                            >
-                              <Trash2 /> Remove
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   );
                 })}
                 {!shown.length && (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
                       Nobody matches. Try another name or skill.
                     </TableCell>
                   </TableRow>
@@ -220,7 +250,13 @@ export function StaffTable({ team }: { team: Team }) {
           </Tray>
         </>
       )}
-      {open && <PersonSheet person={open.edit} team={team} onClose={() => setOpen(null)} />}
+      {open && (
+        <PersonSheet
+          person={team.staff.find(({ id }) => id === open.editId)}
+          team={team}
+          onClose={() => setOpen(null)}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.display_name}?`}

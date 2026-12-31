@@ -23,6 +23,7 @@ import {
 import { savePerson } from "@/lib/team";
 import type { Person, Team } from "@/server/team";
 import { hoursInput, Problem, TextField } from "./parts";
+import { TimeAway } from "./TimeAway";
 import { useSave } from "./useSave";
 import { asHours } from "./words";
 
@@ -103,6 +104,7 @@ export function PersonSheet({
               label="They’ve agreed to be contacted about covering shifts"
               defaultChecked={Boolean(person?.contact_agreed_at)}
             />
+            {person && <TimeAway person={person} zone={team.timezone} />}
             {/* Last, because a team can have a lot of skills. */}
             <FieldSet>
               <FieldLegend variant="label">Skills</FieldLegend>

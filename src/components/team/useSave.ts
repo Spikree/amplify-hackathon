@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SaveResult } from "@/lib/team";
+import type { SaveResult } from "@/server/save";
 
 /** Runs one change at a time, and keeps the message if it's refused. */
 export function useSave() {

@@ -65,7 +65,16 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
   await expect(page.getByText("Only Ana has Keys")).toBeVisible();
 
   await open(page, "Staff");
-  await press(page, "Actions for Ana");
+  // Tapping the row itself opens its menu, right there.
+  const name = row.getByText("Ana", { exact: true });
+  const tapped = await name.boundingBox();
+  await name.click();
+  const menu = await page.getByRole("menu").boundingBox();
+  expect(Math.abs(menu!.x - tapped!.x)).toBeLessThan(60);
+  // It works from the keyboard too.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("button", { name: "Actions for Ana" }).press("Enter");
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("No staff yet")).toBeVisible();
@@ -103,7 +112,7 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
 });
 
 test("the dashboard needs a login and a team", async ({ page }) => {
-  for (const path of ["", "/staff", "/skills", "/managers", "/settings", "/new"]) {
+  for (const path of ["", "/rota", "/staff", "/skills", "/managers", "/settings", "/new"]) {
     await page.goto(`/app${path}`);
     await expect(page).toHaveURL("/login");
   }

@@ -36,9 +36,12 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 src/
   solver/        pure logic: no React, database, clock or network
     types.ts  rules.ts  solve.ts  reasons.ts  plan.ts  bruteForce.ts  stress.ts
+  rota/          pure logic for a saved rota: clock times, the chart, what needs attention
+    time.ts  week.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and import services
+  lib/           Server Actions: auth, team, rota
   app/           demo, app, me/[token], api
   components/
 migrations/      the database, one file per change
@@ -213,7 +216,7 @@ sequenceDiagram
 ```
 
 **Applying a repair, in one transaction:**
-1. Lock the `rota_weeks` row.
+1. Lock the `teams` row, then the `rota_weeks` row.
 2. If the repair is already applied, return success and change nothing.
 3. If `version` differs from the repair's `base_version`, roll back and return 409.
 4. Check that everyone has said yes, then re-check every rule on fresh data.
@@ -324,6 +327,16 @@ create table staff_windows (
   kind text not null check (kind in ('unavailable', 'volunteer')),
   during tstzrange not null check (not isempty(during)),
   foreign key (team_id, staff_id) references staff(team_id, id) on delete cascade
+);
+
+-- No row means closed. If "closes" isn't after "opens", it means the next day, and 00:00 to
+-- 00:00 is open all day. Monday is 1.
+create table opening_hours (
+  team_id uuid not null references teams(id) on delete cascade,
+  weekday smallint not null check (weekday between 1 and 7),
+  opens time not null,
+  closes time not null,
+  primary key (team_id, weekday)
 );
 
 create table incidents (
@@ -448,12 +461,15 @@ create policy own_team on staff for select to authenticated
 Notes:
 - **`no_double_booking`** makes Postgres refuse overlapping shifts even if the code has a bug. It is checked at commit, so people can trade shifts in one transaction. The other rules are checked in code.
 - **All data goes through our server.** The browser never talks to the database or the data API.
-- **Reading** (`getTeam()` in `src/server/team.ts`) uses the data API with the manager's own login, so the database only returns their team, even if our code has a mistake.
+- **Reading** (`getTeam()` in `src/server/team.ts`, `getRota()` in `src/server/rota.ts`) uses the data API with the manager's own login, so the database only returns their team, even if our code has a mistake.
 - **Saving** (`changeTeam()`) uses the server's own database login, which skips those rules and can't switch to a limited role. The team comes from the login, never from the request, and every query must include it. Each action needs a test for the wrong team.
 - **A new table** needs a policy and a `select` grant before the app can read it.
+- **One change at a time:** changing shifts, opening hours or the time zone, adding time away and removing someone all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
+- **Times:** forms send clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
+- **Size limit:** the data API returns at most 1,000 rows for each list, so a week can hold 1,000 shifts.
 - **Creating a team** adds the team and its first manager together, in one transaction.
 - **The log** also refuses `truncate`. It isn't linked to `teams`, so deleting a team leaves its log entries, which hold only IDs.
-- **Removing staff:** clear the name, phone, email and link, and set `active` to false. Their events then hold only an ID.
+- **Removing staff:** empty their upcoming shifts, clear the name, phone, email and link, and set `active` to false. Their events then hold only an ID.
 - **Fairness count:** `cover_applied` events in the last 28 days.
 
 ## 6. Server routes
@@ -467,7 +483,7 @@ Notes:
 | `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
 | `POST /api/import/photo` | Read a rota photo (stage 3) |
 
-Server Actions handle accounts (`src/lib/auth.ts`) and team setup, staff and invites (`src/lib/team.ts`).
+Server Actions handle accounts (`src/lib/auth.ts`), team setup, staff and invites (`src/lib/team.ts`), and the rota, opening hours and time away (`src/lib/rota.ts`).
 
 Every route validates its input with a schema, finds the team from the login or link rather than the request body, and returns errors as `{ code, message }`.
 
@@ -520,6 +536,7 @@ Details and sources are in `docs/build-log.md`.
 | Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
+| Rota | Gaps in opening hours, closing after midnight, each warning, copying a week, past weeks, time away, two managers saving at once |
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Apply | Old version, repeated request, failure halfway |

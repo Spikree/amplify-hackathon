@@ -30,7 +30,7 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 
 If time runs out, cut stage 3 first. Never cut stage 4 or 5.
 
-**Not in version 1:** building a rota from scratch, payroll, holidays, split shifts, under-18 staff, multiple sites, native apps, shift emails to staff, automatic calls or texts.
+**Not in version 1:** building a rota automatically, payroll, holiday allowances and requests, split shifts, under-18 staff, multiple sites, native apps, shift emails to staff, automatic calls or texts.
 
 ## 3. Stage 1: solver and demo
 
@@ -134,6 +134,12 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - A team can have several equal managers. They invite each other with a link that works once, for 7 days. A team always keeps at least one. Each person can run one team for now.
 - Managers see only their own team, and only managers see phone numbers and emails.
 - Managers can note that someone agreed to be contacted about cover. Phone numbers and emails can be saved either way.
+- **Weekly rota:** the manager types it in. A shift can be added to several days at once, and last week can be copied. Past weeks can be read but not changed.
+- **Opening hours** are set for each day: open, open 24 hours or closed. Closing can be after midnight.
+- **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
+- **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.
+- **Time away:** the manager records someone's first and last day away. Covered never asks why. The rota warns if they are down to work, and repairs never pick them.
+- **Removing someone** empties their upcoming shifts. The time zone can't change once there are shifts or time away.
 - **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
 - A repair made from an old version of the rota is refused, and the solver runs again.
 - The log is permanent and cannot be edited in the app.

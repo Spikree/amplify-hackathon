@@ -288,3 +288,24 @@ Then we added movement. The two big statements on the home page darken word by w
 **Still to do:** the spec says the competition video can't show other companies' logos without permission. Take them off the home page before recording.
 
 **Cost:** $0.
+
+## 2026-12-31: Stage 2, step 4: weekly rota, opening hours and time away
+
+**What we did:** used the `aws-amplify` skill to add an `opening_hours` table, the access rules that let managers read their own team's rota, and fresh database types. Managers can now plan a week on a chart, add a shift to several days at once, and copy last week. They can set opening hours and record when someone is away, without saying why. A "Needs attention" list shows open hours with nobody working, empty places and broken rules. Nothing was deployed and no packages were added.
+
+**Decisions:**
+
+- Broken rules warn but still save, because managers sometimes have a good reason. Double booking is always refused.
+- "Covered" means at least one person is working. An empty place doesn't count.
+- The rota uses the same rule code as the demo's solver, so the two can't disagree.
+
+**How we checked it:** all 65 logic, 47 backend and 40 browser tests pass. New ones cover the week the clocks change, shifts and closing times after midnight, two managers saving at once, another team's rota and bad input. The skill's database check found no errors. We also filled a week for a team of 150 people and ran the axe-core accessibility checker.
+
+**What went wrong and how we fixed it:**
+
+- A date that doesn't exist crashed the check instead of being refused. A new test found it.
+- The data API returns at most 1,000 rows for each list, without saying it left any out. A week is now limited to 1,000 shifts.
+- One gap repeated on six days filled the list. It is now one line, and tapping it adds a shift to all those days.
+- One-hour shifts on a 24-hour chart were too thin to read. The chart now widens to fit the shortest shift, and scrolls sideways when it needs to.
+
+**Cost:** $0.

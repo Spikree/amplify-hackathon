@@ -151,6 +151,35 @@ export type Database = {
           },
         ]
       }
+      opening_hours: {
+        Row: {
+          closes: string
+          opens: string
+          team_id: string
+          weekday: number
+        }
+        Insert: {
+          closes: string
+          opens: string
+          team_id: string
+          weekday: number
+        }
+        Update: {
+          closes?: string
+          opens?: string
+          team_id?: string
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "opening_hours_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       repair_changes: {
         Row: {
           from_staff_id: string | null

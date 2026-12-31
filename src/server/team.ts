@@ -7,6 +7,7 @@ import { getToken, requireManager, type Manager } from "./auth";
 import { sendToBackend } from "./backend";
 import type { Database } from "./database.types";
 import { inTransaction, type Db } from "./db";
+import { Refusal } from "./save";
 
 type Tables = Database["public"]["Tables"];
 type Row<Table extends keyof Tables, Column extends keyof Tables[Table]["Row"]> = Pick<
@@ -17,23 +18,29 @@ type Row<Table extends keyof Tables, Column extends keyof Tables[Table]["Row"]> 
 export type Person = Row<
   "staff",
   "id" | "display_name" | "phone" | "email" | "contact_agreed_at" | "max_week_minutes"
-> & { staff_skills: Row<"staff_skills", "skill_id">[] };
+> & {
+  staff_skills: Row<"staff_skills", "skill_id">[];
+  /** Time away that isn't over yet. */
+  staff_windows: { id: string; during: string }[];
+};
 export type Skill = Row<"skills", "id" | "name">;
 export type Invite = Row<"team_invites", "id" | "created_by" | "expires_at">;
 export type Team = Row<"teams", "id" | "name" | "timezone" | "min_rest_minutes" | "max_week_minutes"> & {
   skills: Skill[];
   staff: Person[];
+  opening_hours: Row<"opening_hours", "weekday" | "opens" | "closes">[];
   team_invites: Invite[];
 };
 export type TeamManager = { user_id: string; name: string; email: string };
 
-// ---------- Helpers: only used in this file ----------
+// ---------- Helpers ----------
 
 /**
- * Reads from the data API as this manager, so the database only gives back their own team.
- * Used by: getTeam, getTeamManagers.
+ * Reads from the data API as this manager, so the database only gives back their own team. Any
+ * list it gives back stops at 1,000 rows.
+ * Used by: getTeam, getTeamManagers, and getRota in rota.ts.
  */
-async function readAsManager<T>(path: string): Promise<T> {
+export async function readAsManager<T>(path: string): Promise<T> {
   const token = await getToken();
   if (!token) redirect("/login");
   const response = await sendToBackend(`/rest/${path}`, {
@@ -48,13 +55,18 @@ const teamQuery = new URLSearchParams({
   select: [
     "id,name,timezone,min_rest_minutes,max_week_minutes",
     "skills(id,name)",
-    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id))",
+    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during))",
+    "opening_hours(weekday,opens,closes)",
     "team_invites(id,created_by,expires_at)",
   ].join(),
   "staff.active": "is.true",
+  "staff.staff_windows.kind": "eq.unavailable",
+  "staff.staff_windows.during": "ov.[now,)",
   "team_invites.expires_at": "gt.now",
   "skills.order": "name",
   "staff.order": "display_name,id",
+  "staff.staff_windows.order": "during",
+  "opening_hours.order": "weekday",
   "team_invites.order": "expires_at",
 }).toString();
 
@@ -76,9 +88,6 @@ export const getTeamManagers = () => readAsManager<TeamManager[]>("rpc/my_team_m
 
 // ---------- Main functions: saving ----------
 
-/** Stops a change and undoes all of it. The message is shown to the manager. */
-export class Refusal extends Error {}
-
 /**
  * Runs a change for whoever is logged in. The team comes from their login, never from what
  * the browser sent. The database's rules don't apply here, so every query must use `teamId`.
@@ -94,6 +103,18 @@ export async function changeTeam<T>(
     if (!rows[0]) throw new Refusal("You don’t run a team any more. Reload the page.");
     return work(db, rows[0].team_id, manager);
   });
+}
+
+/**
+ * Makes other changes to the same team's rota, people and settings wait for this one, so two
+ * managers can't undo each other's work by saving at the same moment.
+ */
+export async function lockTeam(db: Db, teamId: string): Promise<{ timezone: string }> {
+  const { rows } = await db.query(
+    "select timezone from teams where id = $1 for no key update",
+    [teamId],
+  );
+  return rows[0];
 }
 
 // ---------- Main functions: invites ----------

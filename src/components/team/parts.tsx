@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { SaveResult } from "@/lib/team";
+import type { SaveResult } from "@/server/save";
 import { useSave } from "./useSave";
 
 /** A labelled box to type in. */

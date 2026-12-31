@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { addDays, dayAt, mondayOf } from "../../src/rota/time";
 import { backendUrl, confirmedAccount, testPassword } from "../local-backend";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
@@ -36,12 +37,52 @@ function addBigTeam(email: string) {
   ]);
 }
 
-const pages = { "/app": "Overview", "/app/staff": "Staff", "/app/skills": "Skills" };
+/**
+ * Open round the clock, with 60 people on days, 30 on nights, a skill with the longest name, and
+ * twelve one-hour shifts at once. The nights leave too little rest before the days.
+ */
+function addBigWeek(email: string) {
+  execFileSync("aws", [
+    "amplifygen3", "local", "db", "query",
+    `with t as (
+       select m.team_id as id from team_managers m join auth."user" u on u.id = m.user_id where u.email = '${email}'
+     ), o as (
+       insert into opening_hours select t.id, d, '00:00', '00:00' from t, generate_series(1, 7) d
+     ), w as (
+       insert into rota_weeks (team_id, week_start) select t.id, '${nextWeek}' from t returning id, team_id
+     ), p as (
+       select s.id, row_number() over (order by s.display_name) as n from staff s join t on t.id = s.team_id
+     ), plan as (
+       select gen_random_uuid() as id, x.skill, d, x.a, x.b, x.n
+       from generate_series(0, 6) d, (
+         select 'Skill 01' as skill, 6 as a, 14 as b, n from generate_series(1, 60) n
+         union all select 'Skill 01', 22, 30, n from generate_series(41, 70) n where n > 60
+         union all select 'Skill 01', 22, 30, n from generate_series(71, 90) n
+         union all select '${longSkill}', 15, 16, null from generate_series(1, 5)
+         union all select 'Skill ' || n, 15, 16, 80 + n from generate_series(11, 22) n
+       ) x
+     ), made as (
+       insert into shifts (id, team_id, rota_week_id, skill_id, during)
+       select plan.id, w.team_id, w.id, k.id, tstzrange(
+         ('${nextWeek}'::date + make_interval(days => d, hours => a)) at time zone 'Europe/London',
+         ('${nextWeek}'::date + make_interval(days => d, hours => b)) at time zone 'Europe/London')
+       from plan, w join skills k on k.team_id = w.team_id where k.name = plan.skill
+       returning id, team_id, during
+     )
+     insert into assignments (shift_id, team_id, staff_id, during)
+     select made.id, made.team_id, p.id, made.during
+     from made join plan on plan.id = made.id join p on p.n = plan.n`,
+  ]);
+}
 
-/** How far the page, and each table on it, runs off the side. */
+const nextWeek = addDays(mondayOf(dayAt(Date.now(), "Europe/London")), 7);
+const rota = `/app/rota?week=${nextWeek}`;
+const pages = { "/app": "Overview", "/app/staff": "Staff", "/app/skills": "Skills", [rota]: "Rota" };
+
+/** How far the page, and each box and table on it, runs off the side. */
 const cutOff = (page: Page) =>
   page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll("[data-slot=table-container]")].map(
+    [document.documentElement, ...document.querySelectorAll("[data-slot=table-container], main section > .overflow-hidden")].map(
       (box) => box.scrollWidth - box.clientWidth,
     ),
   );
@@ -61,6 +102,7 @@ async function inPopup(page: Page, title: string, last: string | RegExp) {
 test("a team with too much of everything still fits", async ({ page, isMobile }) => {
   const email = await confirmedAccount("Alex");
   addBigTeam(email);
+  addBigWeek(email);
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(testPassword);
@@ -95,6 +137,37 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
     await inPopup(page, "Who has Skill 01", longName);
   }
 
+  // The day names stay in view while a long day scrolls sideways.
+  await page.goto(rota);
+  const week = page.getByRole("region", { name: "The week" });
+  await week.evaluate((box) => {
+    box.scrollIntoView();
+    box.scrollTo(box.scrollWidth, 0);
+  });
+  await expect(week.getByRole("heading", { name: /^Monday/ })).toBeInViewport({ ratio: 1 });
+  // Even a one-hour shift has room for a name.
+  if (!isMobile)
+    for (const tag of await week.getByText(/^Person \d+$/).all())
+      expect(await tag.evaluate((name) => name.scrollWidth - name.clientWidth)).toBe(0);
+  const days = week.getByRole("button", { name: /^Skill 01 on Monday, 6am to 2pm/ });
+  await expect(days).toContainText("and 48 more");
+  await expect(week.getByRole("button", { name: /5 places empty/ }).first()).toBeVisible();
+  // A shift from the long list opens on top of it, and closes back to it.
+  await page.getByRole("button", { name: /^\d+ more$/ }).click();
+  const all = page.getByRole("dialog", { name: "Needs attention" });
+  await all.getByRole("button").first().click();
+  const sheet = page.getByRole("dialog", { name: /shift/ });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await all.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await days.click();
+  await sheet.getByLabel("Search people").fill("Person 149");
+  await sheet.getByLabel("Person 149").check();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(days).toContainText("and 49 more");
+
   await page.goto("/app/staff");
   const row = page.getByRole("row", { name: /Person 001/ });
   const height = async () => (await row.boundingBox())!.height;
@@ -102,6 +175,7 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
   await row.getByRole("button", { name: "32 more" }).click();
   await inPopup(page, "Person 001: skills", "Skill 40");
   expect(await height()).toBe(before);
+  await expect(page.getByRole("menu")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Actions for Person 001" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();

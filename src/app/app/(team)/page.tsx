@@ -39,7 +39,7 @@ async function Overview() {
     <>
       <PageHeader title="Overview" description="Who can do what, and where you’re short of cover.">
         <Button asChild>
-          <Link href="/app/staff">Manage staff</Link>
+          <Link href="/app/rota">Open rota</Link>
         </Button>
       </PageHeader>
       <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

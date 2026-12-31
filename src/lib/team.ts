@@ -1,38 +1,16 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { AuthResult } from "@/lib/auth";
 import { requireManager } from "@/server/auth";
 import { inTransaction } from "@/server/db";
-import {
-  changeTeam,
-  hashInvite,
-  INVITE_COOKIE,
-  newInviteToken,
-  Refusal,
-} from "@/server/team";
+import { check, gone, hours, id, mustFind, Refusal, save, text, type SaveResult } from "@/server/save";
+import { changeTeam, hashInvite, INVITE_COOKIE, lockTeam, newInviteToken } from "@/server/team";
 
-/**
- * Everything the team page can change. Anyone can call these directly, so each one checks
- * the login, the team, and what it was given.
- */
-export type SaveResult = AuthResult;
+/** Everything the team pages can change, except the rota and opening hours (see rota.ts). */
 
 // ---------- Helpers: only used in this file ----------
-
-const text = (most: number, message: string) =>
-  z.string(message).trim().min(1, message).max(most, message);
-const hours = (most: number, message: string) =>
-  z
-    .number(message)
-    .min(0, message)
-    .max(most, message)
-    .transform((value) => Math.round(value * 60));
-const gone = "That isn’t there any more. Reload the page.";
-const id = z.uuid(gone);
 
 /** Used by: createTeam, saveTeam. */
 const teamDetails = z.object(
@@ -78,42 +56,6 @@ const personDetails = z
 /** Used by: joinTeam, rememberInvite. */
 const inviteToken = z.string().regex(/^[\w-]{43}$/);
 
-/** Turns bad input into a message, or stops the change. Used by: every change below. */
-function check<T>(schema: z.ZodType<T>, input: unknown): T {
-  const result = schema.safeParse(input);
-  if (!result.success) throw new Refusal(result.error.issues[0].message);
-  return result.data;
-}
-
-/** Messages for the database's own checks. Used by: save. */
-const databaseMessages: Record<string, string> = {
-  one_team_per_manager: "You already run a team. For now, each person can only run one.",
-  skills_name_any_case: "You already have that skill.",
-  skills_team_id_name_key: "You already have that skill.",
-  shifts_team_id_skill_id_fkey: "Shifts on the rota still need this skill, so it can’t be removed.",
-};
-
-/** Runs a change, shows the new data, and explains any refusal. Used by: every change below. */
-async function save(change: () => Promise<unknown>): Promise<SaveResult> {
-  await requireManager();
-  try {
-    await change();
-  } catch (error) {
-    const { constraint } = error as { constraint?: string };
-    const message =
-      error instanceof Refusal ? error.message : constraint && databaseMessages[constraint];
-    if (!message) throw error;
-    return { ok: false, message };
-  }
-  refresh();
-  return { ok: true };
-}
-
-/** Stops the change unless it found exactly one row. Used by: most changes to one thing. */
-function mustFind({ rowCount }: { rowCount: number | null }) {
-  if (rowCount !== 1) throw new Refusal(gone);
-}
-
 // ---------- Team ----------
 
 export type TeamInput = { name: string; timezone: string; restHours: number; weekHours: number };
@@ -139,13 +81,24 @@ export async function createTeam(input: TeamInput): Promise<SaveResult> {
 export async function saveTeam(input: TeamInput): Promise<SaveResult> {
   return save(() => {
     const { name, timezone, restHours, weekHours } = check(teamDetails, input);
-    return changeTeam((db, teamId) =>
-      db.query(
+    return changeTeam(async (db, teamId) => {
+      const { timezone: before } = await lockTeam(db, teamId);
+      if (timezone !== before) {
+        // Shifts and time away are saved as exact moments, so every one of them would move.
+        const { rows } = await db.query(
+          `select exists (select 1 from shifts where team_id = $1)
+             or exists (select 1 from staff_windows where team_id = $1) as used`,
+          [teamId],
+        );
+        if (rows[0].used)
+          throw new Refusal("The time zone can’t change now, because your rota already uses it.");
+      }
+      await db.query(
         `update teams set name = $2, timezone = $3, min_rest_minutes = $4, max_week_minutes = $5
          where id = $1`,
         [teamId, name, timezone, restHours, weekHours],
-      ),
-    );
+      );
+    });
   });
 }
 
@@ -239,11 +192,15 @@ export async function savePerson(input: PersonInput): Promise<SaveResult> {
   });
 }
 
-/** Clears everything personal, but keeps the row, because old rotas and the log point to it. */
+/**
+ * Clears everything personal, but keeps the row, because old rotas and the log point to it.
+ * Their shifts that haven't started yet need someone new.
+ */
 export async function removePerson(staffId: string): Promise<SaveResult> {
   return save(() => {
     const person = check(id, staffId);
     return changeTeam(async (db, teamId) => {
+      await lockTeam(db, teamId);
       mustFind(
         await db.query(
           `update staff set active = false, display_name = 'Removed', phone = null, email = null,
@@ -257,6 +214,17 @@ export async function removePerson(staffId: string): Promise<SaveResult> {
           teamId,
           person,
         ]);
+      await db.query(
+        `with freed as (
+           delete from assignments
+           where team_id = $1 and staff_id = $2 and lower(during) > now() returning shift_id
+         )
+         update rota_weeks set version = version + 1
+         where team_id = $1 and id in (
+           select rota_week_id from shifts where team_id = $1 and id in (select shift_id from freed)
+         )`,
+        [teamId, person],
+      );
     });
   });
 }
@@ -299,7 +267,7 @@ export async function removeManager(userId: string): Promise<SaveResult> {
     const target = check(z.string(gone).min(1, gone).max(100, gone), userId);
     return changeTeam(async (db, teamId, manager) => {
       // One removal at a time, so two managers can't remove each other and leave nobody.
-      await db.query("select 1 from teams where id = $1 for update", [teamId]);
+      await lockTeam(db, teamId);
       const { rows } = await db.query("select user_id from team_managers where team_id = $1", [
         teamId,
       ]);

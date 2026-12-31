@@ -50,7 +50,7 @@ export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
               </NativeSelectOption>
             ))}
           </NativeSelect>
-          <FieldDescription>So shifts stay right when the clocks change.</FieldDescription>
+          <FieldDescription>So shifts stay right when the clocks change. It can’t be changed once your rota uses it.</FieldDescription>
         </Field>
         <div className="grid gap-6 sm:grid-cols-2">
           <TextField

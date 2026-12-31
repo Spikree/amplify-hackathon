@@ -17,6 +17,7 @@ import { Face } from "./Face";
 
 const pages = [
   { href: "/app", name: "Overview" },
+  { href: "/app/rota", name: "Rota" },
   { href: "/app/staff", name: "Staff" },
   { href: "/app/skills", name: "Skills" },
   { href: "/app/managers", name: "Managers" },
