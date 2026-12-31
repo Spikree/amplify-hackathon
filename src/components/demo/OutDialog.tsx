@@ -61,7 +61,7 @@ export function OutDialog({
       ref={dialog}
       onClose={onClose}
       aria-labelledby="out-title"
-      className="m-auto max-h-[92dvh] w-[min(30rem,calc(100vw-1.5rem))] overflow-y-auto rounded-3xl bg-background p-5 text-foreground shadow-window backdrop:bg-black/50 sm:p-8"
+      className="m-auto max-h-[92dvh] w-[min(30rem,calc(100vw-1.5rem))] overflow-y-auto rounded-3xl bg-background p-5 text-foreground shadow-window backdrop:bg-black/40 backdrop:backdrop-blur-sm sm:p-8"
     >
       <div className="flex items-start justify-between gap-4">
         <h2 id="out-title" className="text-title">

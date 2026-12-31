@@ -2,6 +2,7 @@ import Link from "next/link";
 import { at } from "./home/pictures";
 import { Play } from "./home/Play";
 import { Logo } from "./Mark";
+import { github } from "./SiteHeader";
 
 const groups = [
   {
@@ -10,6 +11,7 @@ const groups = [
       { href: "/#how", label: "How it works" },
       { href: "/#rules", label: "The rules" },
       { href: "/demo", label: "Demo" },
+      { href: github, label: "GitHub" },
     ],
   },
   {

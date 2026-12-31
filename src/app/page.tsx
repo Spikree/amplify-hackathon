@@ -211,7 +211,7 @@ const Rules = () => (
 );
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => (
-  <li className="flex min-h-68 flex-col rounded-3xl bg-muted p-6 sm:min-h-80">
+  <li className="flex min-h-68 flex-col rounded-3xl bg-muted p-4 min-[360px]:p-6 sm:min-h-80">
     <h3 className="px-2 pt-1 text-center text-xl leading-snug font-semibold tracking-[-0.02em] text-balance">
       {title}
     </h3>
