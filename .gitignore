@@ -48,3 +48,5 @@ next-env.d.ts
 # tests
 /test-results/
 /playwright-report/
+
+/amplify.local.json

@@ -6,12 +6,16 @@ It's a [Next.js](https://nextjs.org) app deployed with AWS Amplify.
 
 ## Running locally
 
+You need Docker running and the AWS CLI.
+
 ```bash
 npm install
-npm run dev
+aws amplifygen3 local run
 ```
 
-Then open [http://localhost:3000](http://localhost:3000).
+Then open the address it prints. Emails arrive at [http://localhost:8025](http://localhost:8025). More in [docs/deploying.md](docs/deploying.md).
+
+To see only the home page and demo, `npm run dev` is enough.
 
 ## License
 

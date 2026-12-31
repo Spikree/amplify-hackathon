@@ -24,7 +24,7 @@ flowchart LR
 | Solver | Pure TypeScript in a Web Worker | Instant, and uses no free-plan compute |
 | Server | Next.js server routes | The browser cannot be trusted, so re-check everything |
 | Data | Amplify Postgres | Relational data, real transactions |
-| Login | Amplify Auth, managers only | Staff use private links |
+| Login | Amplify Auth, managers only, through our server | Page scripts never see the session. Staff use private links |
 | AI | Bedrock, photo import only | Repairs never depend on AI |
 
 Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only the manager changes the rota, so live updates aren't needed.
@@ -40,8 +40,10 @@ src/
   server/        database, auth, repair and import services
   app/           demo, app, me/[token], api
   components/
+migrations/      the database, one file per change
 tests/
 docs/build-log.md
+docs/deploying.md
 ```
 
 `solver/` must not import from any other folder. Enforce it with a lint rule.
@@ -224,27 +226,25 @@ Repair states: `proposed`, `applied`, `replaced`, `cancelled`.
 
 A shift that needs two people is stored as two shift rows.
 
-```sql
-create extension if not exists btree_gist;
-create schema if not exists app;
+The files in `migrations/` are the real thing. This is the same design without the extra indexes.
 
--- VERIFY: replace the body with Amplify Auth's documented way to get the user ID.
-create function app.current_user_id() returns text
-language sql stable as $$
-  select nullif(current_setting('app.user_id', true), '')
-$$;
+```sql
+create extension if not exists btree_gist with schema extensions;
+create schema if not exists app;
 
 create table teams (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   timezone text not null default 'Europe/London',
   min_rest_minutes int not null default 660 check (min_rest_minutes >= 0),
+  -- New staff start with this limit. Each person's own is in staff.
+  max_week_minutes int not null default 2880 check (max_week_minutes between 0 and 10080),
   created_at timestamptz not null default now()
 );
 
 create table team_managers (
   team_id uuid not null references teams(id) on delete cascade,
-  user_id text not null,
+  user_id text not null references auth."user"(id) on delete cascade,
   primary key (team_id, user_id)
 );
 
@@ -421,34 +421,16 @@ create index on shifts (rota_week_id);
 create index on staff_windows using gist (staff_id, during);
 create index on events (team_id, at);
 
--- Each team sees only its own rows.
-alter table team_managers enable row level security;
-create policy own_membership on team_managers for select
-  using (user_id = app.current_user_id());
-
-alter table teams enable row level security;
-create policy own_team on teams
-  using (id in (select team_id from team_managers));
-
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'skills', 'staff', 'staff_skills', 'rota_weeks', 'shifts', 'assignments',
-    'staff_windows', 'incidents', 'absences', 'repairs', 'repair_weeks',
-    'repair_changes', 'responses', 'events'
-  ] loop
-    execute format('alter table %I enable row level security', t);
-    execute format(
-      'create policy own_team on %I using (team_id in (select team_id from team_managers))', t);
-  end loop;
-end $$;
+-- Every table has row level security on, with no grants and no policies.
+-- So Amplify's public data API can read nothing, and only our server reaches the data.
 ```
 
 Notes:
 - **`no_double_booking`** makes Postgres refuse overlapping shifts even if the code has a bug. It is checked at commit, so people can trade shifts in one transaction. The other rules are checked in code.
-- **Creating a team** needs a trusted server route that adds the team and its first manager together, because no policy lets a user add themselves.
-- **Data API:** use it for reads only. All rota changes go through server routes.
+- **All data goes through our server.** The browser never talks to the database or the data API.
+- **Our server's database login skips row level security.** So every query must include the team, and the team must come from the login or staff link, never from the request. Each route needs a test for the wrong team.
+- **Creating a team** adds the team and its first manager together, in one transaction.
+- **The log** also refuses `truncate`. It isn't linked to `teams`, so deleting a team leaves its log entries, which hold only IDs.
 - **Removing staff:** clear the name, phone and link, and set `active` to false. Their events then hold only an ID.
 - **Fairness count:** `cover_applied` events in the last 28 days.
 
@@ -464,10 +446,16 @@ Notes:
 | `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
 | `POST /api/import/photo` | Read a rota photo (stage 3) |
 
+Signing up, logging in and out, and password resets are Server Actions in `src/lib/auth.ts`.
+
 Every route validates its input with a schema, finds the team from the login or link rather than the request body, and returns errors as `{ code, message }`.
 
 ## 7. Security and privacy
 
+- Managers confirm their email before their first login. Resetting a password logs out every device.
+- The session is in an `HttpOnly` cookie. Every page and action that needs a manager calls `requireManager()`. Layouts don't count, because they aren't run again on each visit.
+- Signing up and asking for a reset give the same answer whether or not the email has an account.
+- **To do before real teams use it:** limit login tries ourselves. Amplify counts tries per address, and sees our server as one address.
 - Staff links use 32 random bytes. Store only the hash. Send `Referrer-Policy: no-referrer`, and keep the link out of logs.
 - Phone numbers go only to managers of that team.
 - Never put names or phone numbers in application logs or the event log.
@@ -491,15 +479,15 @@ Checked in December 2026. Confirm them again before launch.
 - The backend pauses after 7 days unused: open it weekly while judging runs.
 - Bedrock is billed separately.
 
-## 10. Check before building stage 2
+## 10. Checked before building stage 2
 
-Use the `aws-amplify` skill and official docs. Do not guess. Record the answers in `docs/build-log.md`.
+Details and sources are in `docs/build-log.md`.
 
-1. How does row-level security get the logged-in user's ID?
-2. Is `btree_gist` allowed? If not, lock the affected staff rows in ID order and check overlaps inside the transaction.
-3. How do server routes open a database transaction, and with which role? Table owners skip row-level security, so use a role that doesn't own the tables.
-4. How does the app get permission to call Bedrock, and which image-reading models work in `eu-west-2`?
-5. What are the request size and time limits?
+1. **Who is logged in:** our server asks Amplify Auth, using the session cookie. Row level security isn't used for this, because only our server reads the data.
+2. **`btree_gist`:** allowed, and tested on the local database.
+3. **Transactions:** `pg`, connected with `@aws-amplifygen3/db-js`, through `inTransaction()` in `src/server/db.ts`. The login is `amplify_admin`, which skips row level security.
+4. **Bedrock:** see the build log. Still to confirm with this account before stage 3.
+5. **Limits:** 6 MB and 60 seconds for each request.
 
 ## 11. Tests
 
@@ -511,7 +499,8 @@ Use the `aws-amplify` skill and official docs. Do not guess. Record the answers 
 | Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
-| Database | Double booking refused, chain swap allowed, other teams' rows hidden |
+| Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API reads nothing |
+| Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Apply | Old version, repeated request, failure halfway |
 | Browser | Open the demo, mark Sam as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run |
 

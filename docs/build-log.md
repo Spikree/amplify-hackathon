@@ -185,3 +185,46 @@ Two things to plan for:
 **What went wrong and how we fixed it:** the plan was to cancel by shutting the workers down, but restarting them could need the network. Cancelling now clears the queue instead.
 
 **Cost:** $0.
+
+## 2026-12-30: Stage 2, step 1: local backend
+
+**What we did:** used the `aws-amplify` skill to add a backend and run it locally in Docker: Postgres, logins and a fake inbox. The first migration creates 16 tables. `docs/deploying.md` explains how to run and deploy it. Nothing was deployed.
+
+**Decision:** all data goes through our own server. Every table has row level security on, with no grants and no policies, so the public data API reads nothing. This replaces the policies first planned in `ARCHITECTURE.md`.
+
+**How we checked it:** 8 tests on the real local database. Double booking is refused, swaps work, a failure halfway is undone, teams never mix, and the log can't be changed. This also confirms two things left open in the pre-build checks: `btree_gist` works, and so do transactions through `db-js` and `pg`. Both still need checking on the deployed backend.
+
+**What went wrong and how we fixed it:**
+
+- Installing packages dropped entries from the lock file that Vitest needs. We rebuild the lock file in an empty folder instead.
+- `local run` couldn't start its own site, because `npm run dev` was already running in the same folder. Next.js allows one at a time.
+- Deleting a test team failed until its rota weeks were deleted first. A future "delete team" feature needs the same order.
+
+**Cost:** $0.
+
+## 2026-12-30: Stage 2, step 2: accounts
+
+**What we did:** used the `aws-amplify` skill to connect sign up, log in, log out and password reset to Amplify Auth, with email confirmation on. Login runs on our server, so page scripts can't read the session. `/app` is a simple page for now that only opens after logging in. Nothing was deployed.
+
+**How we checked it:** 10 tests on the server code, and browser tests on desktop and phone sizes that follow the real emails in the local inbox.
+
+**What went wrong and how we fixed it:**
+
+- The browser tests passed, but the server logged errors: the login library reads the clock while Next.js prepares a page early. We now call `io()` first, as the Next.js guide says.
+- One browser test could skip its own last check without saying so. It now always runs it.
+- An expired or used email link opens Amplify's own error page. That can't be changed without our own email server, so we left it.
+- `npm audit` shows a high warning in `better-auth`, about phone number login. Covered doesn't use that, and Amplify's library pins the old version, so it waits for an Amplify update.
+
+**Still to do:** our own limit on login tries, before real teams use it.
+
+**Cost:** $0.
+
+## 2026-12-31: Stage 2, review changes
+
+**What we did:** used the `aws-amplify` skill to add a weekly work limit to each team (48 hours to start with) in a new migration, and to generate TypeScript types from the database. The login code now gives up on a request after 10 seconds and is grouped into helpers and main functions. Nothing was deployed.
+
+**How we checked it:** all 45 logic, 23 backend and 22 browser tests pass on the local backend.
+
+**What went wrong and how we fixed it:** removing the `io()` call looked safe, because the code already reads cookies. A side-by-side test showed Next.js then logs errors when it prepares pages early, so we kept it.
+
+**Cost:** $0.

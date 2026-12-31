@@ -30,7 +30,7 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 
 If time runs out, cut stage 3 first. Never cut stage 4 or 5.
 
-**Not in version 1:** building a rota from scratch, payroll, holidays, split shifts, under-18 staff, multiple sites, native apps, confirmation emails, automatic calls or texts.
+**Not in version 1:** building a rota from scratch, payroll, holidays, split shifts, under-18 staff, multiple sites, native apps, shift emails to staff, automatic calls or texts.
 
 ## 3. Stage 1: solver and demo
 
@@ -130,7 +130,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 
 ## 4. Stage 2: real use
 
-- A manager signs up, creates a team, and adds staff, skills and shifts.
+- A manager signs up, confirms their email, creates a team, and adds staff, skills and shifts.
 - Managers see only their own team, and only managers see phone numbers.
 - Managers confirm that staff agreed to be contacted about cover.
 - **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.

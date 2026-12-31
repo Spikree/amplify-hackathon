@@ -8,14 +8,16 @@
     "install": "npm ci",
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      // The name people see in the emails.
+      "appName": "Covered",
+      "emailAndPassword": {
+        "enabled": true,
+        // Nobody can log in until they open the link we email them.
+        "requireEmailVerification": true
+      }
+    }
   }
-  // Backend config (disabled for this --type; enable with `aws amplifygen3 local init --type fullstack`):
-  // "backend": {
-  //   "auth": {
-  //     "appName": "amplify-hackathon",
-  //     "emailAndPassword": {
-  //       "enabled": true
-  //     }
-  //   }
-  // }
 }

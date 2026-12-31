@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { logIn, requestPasswordReset, resetPassword, signUp } from "@/lib/auth";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  logIn,
+  requestPasswordReset,
+  resetPassword,
+  sendConfirmation,
+  signUp,
+} from "@/lib/auth";
 import { AuthForm, emailField, nameField, newPasswordField, passwordField } from "./AuthForm";
 import { AuthScreen } from "./AuthScreen";
 
@@ -12,7 +18,8 @@ const HOME = "/app";
 
 const textLink = "font-bold underline underline-offset-4 hover:decoration-2";
 
-export function LoginScreen() {
+/** `notice` shows above the form, such as after confirming an email. */
+export function LoginScreen({ notice }: { notice?: ReactNode }) {
   const router = useRouter();
   return (
     <AuthScreen
@@ -20,6 +27,7 @@ export function LoginScreen() {
       intro="Pick up the rota where you left it."
       shift={{ who: "You", job: "Back on shift" }}
     >
+      {notice}
       <AuthForm
         fields={[emailField, passwordField]}
         button="Log in"
@@ -43,7 +51,6 @@ export function LoginScreen() {
 }
 
 export function SignupScreen() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [sentTo, setSentTo] = useState("");
   const shift = { who: name.trim() || "Your name", job: "Runs the rota" };
@@ -55,13 +62,21 @@ export function SignupScreen() {
         title="Check your email"
         intro={
           <>
-            We’ve sent a link to <strong className="break-words">{sentTo}</strong>. Open it to
-            finish signing up.
+            We’ve sent a link to <strong className="break-words">{sentTo}</strong>. Open it within
+            an hour to finish signing up.
           </>
         }
         shift={shift}
       >
+        <SendAgain email={sentTo} />
         <p className="pt-6">
+          Already have an account? We won’t email you again, so{" "}
+          <Link href="/login" className={textLink}>
+            log in
+          </Link>
+          .
+        </p>
+        <p className="pt-2">
           Wrong address?{" "}
           <button
             type="button"
@@ -88,9 +103,7 @@ export function SignupScreen() {
         submit={({ name, email, password }) =>
           signUp({ name: name.trim(), email: email.trim(), password })
         }
-        onDone={({ confirmEmail }, { email }) =>
-          confirmEmail ? setSentTo(email.trim()) : router.replace(HOME)
-        }
+        onDone={(_, { email }) => setSentTo(email.trim())}
         onType={(field, value) => field === "name" && setName(value)}
       />
       <p className="pt-6">
@@ -182,5 +195,55 @@ function BackToLogin() {
         Go to log in
       </Link>
     </p>
+  );
+}
+
+/** The backend sends one link a minute at most, so the button waits for that. */
+function SendAgain({ email }: { email: string }) {
+  const [sends, setSends] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), 60_000);
+    return () => clearTimeout(timer);
+  }, [sends]);
+
+  async function send() {
+    if (!ready || busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      const result = await sendConfirmation(email);
+      if (!result.ok) return setProblem(result.message);
+      setReady(false);
+      setSends(sends + 1);
+    } catch {
+      setProblem("We can’t reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pt-6">
+      <p>Nothing there? Check your spam folder first.</p>
+      <button
+        type="button"
+        aria-disabled={!ready || busy}
+        onClick={send}
+        className="mt-3 min-h-12 cursor-pointer rounded-lg border-2 border-apron px-5 font-bold transition-colors hover:bg-white aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      >
+        {busy ? "Sending…" : "Send it again"}
+      </button>
+      <p role="status" className="pt-2 text-base text-apron-soft">
+        {problem ||
+          (ready
+            ? ""
+            : sends > 0
+              ? "Sent again. You can ask for another in a minute."
+              : "You can ask for another in a minute.")}
+      </p>
+    </div>
   );
 }
