@@ -948,6 +948,43 @@ test("only finds someone for a shift that's empty and hasn't started", async () 
   expect(past.steps.at(-1)).toMatchObject({ kind: "left_empty", shiftIds: [late] });
 });
 
+test("finds cover again for someone who is still down for a shift they're out for", async () => {
+  const { week, open } = await monday();
+  await out(mine.ana, open, "day");
+  const first = await incident();
+  // Ana is taken off it, that repair is finished, and then Ana is put back on by hand.
+  await put(week, open, null);
+  const done = { id: crypto.randomUUID(), incidentId: first.id, changes: [], uncovered: [], versions: [], provenBest: true };
+  expect(await actions.applyRepair(done)).toEqual(ok);
+  expect(await getOpenRepair()).toBeNull();
+  await put(week, open, mine.ana);
+
+  const [spare] = await spares(week, 2);
+  expect(await actions.wantCover([open, spare])).toEqual(ok);
+  // Asking twice changes nothing.
+  expect(await actions.wantCover([open])).toEqual(ok);
+  const again = await incident();
+  expect(again.id).not.toBe(first.id);
+  // Only for that shift, which starts at 7am.
+  expect(again.out).toMatchObject([{ staffId: mine.ana, range: { start: instantAt(week, 420, zone) } }]);
+  expect(await wanted()).toEqual([spare]);
+  expect((await team()).staff.find(({ id }) => id === mine.ana)!.absences).toHaveLength(2);
+});
+
+test("finds cover for someone who was put on a shift while they're away", async () => {
+  const { week, open, till } = await monday();
+  expect(await addTimeAway({ staffId: mine.ana, from: week, to: week })).toMatchObject(ok);
+  // Ben can work theirs, so nothing is saved for either.
+  expect(await actions.wantCover([open, till])).toMatchObject({ message: expect.stringContaining("Someone is on that shift") });
+  expect(await getOpenRepair()).toBeNull();
+  expect(await actions.wantCover([open])).toEqual(ok);
+  expect(await incident()).toMatchObject({ out: [{ staffId: mine.ana }], wanted: [] });
+  // Another team can't ask about it.
+  as(priya);
+  expect(await actions.wantCover([open])).toMatchObject(no);
+  expect(await getOpenRepair()).toBeNull();
+});
+
 // ---------- The rest of the app ----------
 
 test("someone who is out counts as away everywhere, until they're back", async () => {

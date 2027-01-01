@@ -43,7 +43,15 @@ import type { Id } from "@/solver/types";
 const LONG_LIST = 10;
 
 /** The days a new shift is wanted, with anything else that's known about it. */
-export type NewShift = { days: number[]; from?: number; to?: number; staffId?: Id; skillIds?: Id[] };
+export type NewShift = {
+  days: number[];
+  from?: number;
+  to?: number;
+  staffId?: Id;
+  skillIds?: Id[];
+  /** It starts empty, and then the app finds someone for it. */
+  cover?: boolean;
+};
 
 /** A choice that fills in when it's picked. */
 const pill =
@@ -55,6 +63,7 @@ export function ShiftSheet({
   places,
   start: slot,
   onSave,
+  onSaveAndCover,
   onOut,
   onFindCover,
   needs,
@@ -66,9 +75,11 @@ export function ShiftSheet({
   /** Roughly what a new shift is. */
   start?: NewShift;
   onSave: (changes: Change[], words: string) => void;
+  /** Saves new shifts with nobody on them, then finds someone. */
+  onSaveAndCover: (changes: Change[]) => void;
   /** Someone on this shift can't come in. Left out if there's nobody on it, or it has started. */
   onOut?: () => void;
-  /** Finds someone for its empty places. Left out if there aren't any, or it has started. */
+  /** Finds someone for any place that nobody can work. Left out if there aren't any, or it has started. */
   onFindCover?: () => void;
   /** Whoever is out for this shift. */
   needs: Need[];
@@ -77,6 +88,7 @@ export function ShiftSheet({
   onClose: () => void;
 }) {
   const { team } = now;
+  const cover = slot?.cover;
   const [problem, setProblem] = useState("");
   const [first] = places ?? [];
   const [days, setDays] = useState(first ? [first.day] : (slot?.days ?? [0]));
@@ -136,16 +148,22 @@ export function ShiftSheet({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            const changes = finish(Number(empty));
+            const changes = finish(cover ? 1 : Number(empty));
             if (typeof changes === "string") return setProblem(changes);
-            onSave(changes, places ? "Shift saved." : days.length === 1 ? "Shift added." : `Added on ${days.length} days.`);
+            if (cover) onSaveAndCover(changes);
+            else
+              onSave(changes, places ? "Shift saved." : days.length === 1 ? "Shift added." : `Added on ${days.length} days.`);
             onClose();
           }}
         >
           <SheetHeader className="border-b">
-            <SheetTitle>{places ? "Change shift" : "Add shifts"}</SheetTitle>
+            <SheetTitle>{places ? "Change shift" : cover ? "Find cover" : "Add shifts"}</SheetTitle>
             <SheetDescription>
-              {places ? "This changes everyone on it." : "One shift, on as many days as you like."}
+              {places
+                ? "This changes everyone on it."
+                : cover
+                  ? "Check what’s needed, then see who can do it."
+                  : "One shift, on as many days as you like."}
             </SheetDescription>
           </SheetHeader>
           <FieldGroup className="flex-1 overflow-y-auto p-6">
@@ -163,7 +181,11 @@ export function ShiftSheet({
             )}
             <FieldSet>
               <FieldLegend variant="label">Skills needed</FieldLegend>
-              <FieldDescription>The people on it need these between them. Nobody has to have them all.</FieldDescription>
+              <FieldDescription>
+                {cover
+                  ? "Whoever covers needs all of these."
+                  : "The people on it need these between them. Nobody has to have them all."}
+              </FieldDescription>
               {/* A team can have a lot of skills. The space around them is for the focus ring. */}
               <div className="-m-1 flex max-h-44 flex-wrap gap-1.5 overflow-y-auto p-1">
                 {team.skills.map(({ id, name }) => (
@@ -213,39 +235,43 @@ export function ShiftSheet({
                 hint={end && end < start ? "The next day" : undefined}
               />
             </div>
-            <People
-              now={now}
-              // How this shift would suit someone, if it was all they had on it.
-              check={(staffId) =>
-                start && end && start !== end
-                  ? issuesWith(now, [
-                      ...removeAll(places ?? []),
-                      ...days.map((day) => ({
-                        before: null,
-                        after: { id: `day ${day}`, skillIds, staffId, day, from, to },
-                      })),
-                    ])
-                  : []
-              }
-              skillIds={skillIds}
-              chosen={staffIds}
-              onChange={choose}
-            />
-            <TextField
-              label="Empty places to fill later"
-              type="number"
-              inputMode="numeric"
-              required
-              min={0}
-              max={50}
-              value={empty}
-              onChange={(event) => setEmpty(event.target.value)}
-            />
+            {!cover && (
+              <>
+                <People
+                  now={now}
+                  // How this shift would suit someone, if it was all they had on it.
+                  check={(staffId) =>
+                    start && end && start !== end
+                      ? issuesWith(now, [
+                          ...removeAll(places ?? []),
+                          ...days.map((day) => ({
+                            before: null,
+                            after: { id: `day ${day}`, skillIds, staffId, day, from, to },
+                          })),
+                        ])
+                      : []
+                  }
+                  skillIds={skillIds}
+                  chosen={staffIds}
+                  onChange={choose}
+                />
+                <TextField
+                  label="Empty places to fill later"
+                  type="number"
+                  inputMode="numeric"
+                  required
+                  min={0}
+                  max={50}
+                  value={empty}
+                  onChange={(event) => setEmpty(event.target.value)}
+                />
+              </>
+            )}
           </FieldGroup>
           <SheetFooter className="border-t">
             <Problem>{problem}</Problem>
             <Button type="submit" size="lg">
-              {places ? "Save changes" : "Add shifts"}
+              {places ? "Save changes" : cover ? "Find cover" : "Add shifts"}
             </Button>
             {(onOut || onFindCover) && (
               <div className="flex gap-2 *:min-w-0 *:flex-1 *:px-3">

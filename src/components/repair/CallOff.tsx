@@ -9,6 +9,7 @@ import { count, type Voice } from "@/repair/words";
 import { rangeWords } from "@/rota/time";
 import { groupBy, list } from "@/rota/week";
 import type { SaveResult } from "@/server/save";
+import { contains } from "@/solver/rules";
 import type { Change, Id } from "@/solver/types";
 
 /** One reason cover is needed, and what to say if it isn't any more. */
@@ -34,15 +35,19 @@ export const peopleOut = (out: Absence[], left: LeftEmpty[], zone: string, { nam
     const [{ staffId }] = absences;
     const name = nameOf(staffId);
     const ids = absences.map(({ id }) => id);
+    // A shift on a day they're out anyway doesn't need saying twice.
+    const ranges = absences
+      .map(({ range }) => range)
+      .filter((range, i, all) => !all.some((other, j) => contains(other, range) && (!contains(range, other) || j < i)));
     return {
       ids,
       name,
-      notes: absences.map(({ range }) => rangeWords(range, zone)),
+      notes: ranges.map((range) => rangeWords(range, zone)),
       button: "Can come in",
       label: `${name} can come in after all`,
       title: `${name} can come in after all?`,
       description: `They’ll be back on their shifts ${list(
-        absences.map(({ range }) => rangeWords(range, zone, true)),
+        ranges.map((range) => rangeWords(range, zone, true)),
       )}, apart from any that someone else has taken.`,
       confirm: "Yes, they can come in",
       isFor: ({ from, shiftId }) =>

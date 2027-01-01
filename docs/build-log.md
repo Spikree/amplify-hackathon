@@ -507,3 +507,20 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** the solver matches one that tries everything on 300 random rotas where someone has agreed to go past a limit. All 267 logic and backend tests and 65 browser tests pass. We also tried it on a copy of our own test rota, where a repair that needed several people now only needs one.
 
 **Cost:** $0.
+
+## 2027-01-01: A way back to the suggestions
+
+**What we did:** once the suggestions were closed, there was no way to get back to them. Now there's a "Find cover" button next to the warning above the rota, in the list of all warnings, and on the red shift itself. Nothing was deployed, and there are no new packages or database changes.
+
+- If someone is still down for a shift they're out for, it opens the suggestions for that shift.
+- If there's no shift at that time at all, it asks which skills are needed, adds an empty shift, and then shows who could do it.
+
+**What went wrong and how we fixed it:**
+
+- The page only offered suggestions while a repair was open. Someone could still be marked as out after their repair was finished, so putting them back on the rota gave a red shift with no way to fix it.
+- Finding cover again marks them as out a second time. "Can come in after all" in the suggestions would only have cleared the newer one, and the shift would have stayed red. It now clears both.
+- With one more test, the third part of the browser tests went past the 30 seconds that macOS gives a hidden Chrome. They now run in four parts.
+
+**How we checked it:** all 269 logic and backend tests and 67 browser tests pass, including new ones for both problems on a wide screen and a phone.
+
+**Cost:** $0.

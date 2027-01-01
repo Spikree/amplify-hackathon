@@ -6,6 +6,7 @@ import { whoIsOut, type Absence, type LeftEmpty, type OpenRepair } from "@/repai
 import { answersSoFar, changeWords, needWords, replyWords, teamVoice } from "@/repair/team";
 import { fixWords, inOrder, together } from "@/repair/words";
 import { list, placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
+import { overlaps } from "@/solver/rules";
 import type { Id } from "@/solver/types";
 import { CallOff, emptyShifts, NeedList, peopleOut, type Need } from "./CallOff";
 import { RepairPanel } from "./RepairPanel";
@@ -93,7 +94,11 @@ export function RepairWeek({
   const givenUp = new Map(fix && givenUpIn(fix, comesOff).map(({ shiftId, staffId }) => [shiftId, staffId]));
   givenUp.forEach((staffId, shiftId) => swaps.set(shiftId, { was: nameOf(staffId) }));
 
-  const people = peopleOut(repair.out, left, team.zone, voice);
+  // They might still be marked as out from before. Coming in after all has to clear that too.
+  const stillOut = absences.filter(({ staffId, range }) =>
+    repair.out.some((out) => out.staffId === staffId && overlaps(out.range, range)),
+  );
+  const people = peopleOut(stillOut, left, team.zone, voice);
   const empty = emptyShifts(repair.wanted, voice);
   const [stopping, setStopping] = useState<Need[]>();
   const [pressed, setPressed] = useState("");

@@ -49,16 +49,20 @@ import {
   type Plan,
   type Spot,
 } from "@/rota/edit";
-import { addDays, dayNames, hoursWords } from "@/rota/time";
+import { addDays, DAY, dayNames, hoursWords, minutesInto } from "@/rota/time";
 import {
   findProblems,
+  groupBy,
   inHours,
   list,
   placeShifts,
   skillNames,
+  type PlacedShift,
+  type Problem,
   type RotaShift,
   type RotaTeam,
 } from "@/rota/week";
+import { overlaps } from "@/solver/rules";
 import type { Id } from "@/solver/types";
 import { Attention, NothingYet } from "./Attention";
 import { Carry, isFinger, listenForHolds, pickUp, startDrag, timeAt, type Drag, type Point } from "./Carry";
@@ -111,7 +115,7 @@ export function RotaWeek({
   outButton: ReactNode;
   /** Someone on one of these places is out. */
   onOut: (placeIds: Id[]) => void;
-  /** These places are empty, and need someone. */
+  /** These places need someone: they're empty, or whoever is on them can't work then. */
   onFindCover: (placeIds: Id[]) => void;
   /** Everyone who is out, and the shifts that were left empty. */
   absences: Absence[];
@@ -148,25 +152,26 @@ export function RotaWeek({
   const nameOf = namesOf(team.staff);
   const problems = over ? [] : findProblems({ ...now, now: time });
 
-  function save(changes: Change[], words: string) {
+  function save(changes: Change[], words: string, next?: () => void) {
     if (!changes.length) return;
     setSaid(words);
     setLanded(new Set(changes.flatMap(({ after }) => after?.id ?? [])));
     startSaving(async () => {
       showNow(changes);
       const result = await tryChange(() => changeShifts({ week, changes }));
-      if (result.ok) return;
+      if (result.ok) return next?.();
       toast.error(result.message);
       setSaid(result.message);
       setDone((done) => done.filter((other) => other !== changes));
       router.refresh();
     });
   }
-  function change(changes: Change[], words: string) {
+  /** `next` happens once it's saved. */
+  function change(changes: Change[], words: string, next?: () => void) {
     if (changes.length) setDone([...done, changes]);
     const made = changes.find(({ before, after }) => !before && after)?.after;
     if (made) setUsual(made.skillIds);
-    save(changes, words);
+    save(changes, words, next);
   }
   // Closing the page now could lose a change.
   useEffect(() => {
@@ -288,7 +293,50 @@ export function RotaWeek({
   const toCome = placed.filter(({ id, start }) => start > time && form?.places?.some((place) => place.id === id));
   const taken = toCome.flatMap(({ id, staffId }) => (staffId && !outs.has(id) ? id : []));
   const outHere = [...new Set(form?.places?.flatMap(({ id }) => outs.get(id) ?? []))];
-  const empty = toCome.flatMap(({ id, staffId }) => (staffId ? [] : id));
+
+  /** These places, if nobody can work them: they're empty, or whoever is on them is out or away. */
+  const uncovered = (places: PlacedShift[]) =>
+    places.flatMap((place) => {
+      const person = team.staff.find(({ id }) => id === place.staffId);
+      return place.start > time && (!place.staffId || person?.away.some((away) => overlaps(away, place)))
+        ? place.id
+        : [];
+    });
+  const empty = uncovered(toCome);
+  /** The days of a gap that haven't started. If they all have, it's what's left of the last one. */
+  function stillAhead({ days, gap }: Problem): NewShift | undefined {
+    const { from, to } = gap!;
+    const soFar = minutesInto(week, time, team.zone);
+    const ahead = days.filter((day) => day * DAY + from > soFar);
+    const start = Math.ceil((soFar + 1) / 30) * 30 - days.at(-1)! * DAY;
+    if (!ahead.length && start >= to) return;
+    const slots = (ahead.length ? ahead : days.slice(-1)).map((day) =>
+      onItsDay({ day, from: ahead.length ? from : start, to }),
+    );
+    const [slot] = slots;
+    return { ...slot, days: slots.flatMap(({ day, from }) => (from === slot.from ? day : [])) };
+  }
+  function coverFor(problem: Problem) {
+    const { kind, shiftId, gap, days } = problem;
+    if (gap) {
+      // There might be a shift then already, with nobody on it.
+      const during = (place: PlacedShift) =>
+        days.some((day) => overlaps(
+          { start: place.day * DAY + place.from, end: place.day * DAY + place.to },
+          { start: day * DAY + gap.from, end: day * DAY + gap.to },
+        ));
+      const waiting = uncovered(own.filter((place) => !place.staffId && during(place)));
+      if (waiting.length) return () => onFindCover(waiting);
+      const start = stillAhead(problem);
+      // What most of the week's shifts need is the best guess at what this one does.
+      const [most] = groupBy(own, ({ skillIds }) => `${skillIds}`).sort((a, b) => b.length - a.length);
+      return start && (() => openForm({ start: { ...start, skillIds: most?.[0].skillIds, cover: true } }));
+    }
+    if (kind !== "empty" && kind !== "away") return;
+    const same = new Set(shiftWith(now, shiftId!).map(({ id }) => id));
+    const places = uncovered(own.filter(({ id }) => same.has(id)));
+    return places.length ? () => onFindCover(places) : undefined;
+  }
   const planWith = (held: Held, skillIds?: Id[]) => (spot: Spot, copy: boolean) =>
     planFor(now, held, spot, { copy, tapping: !drag, skillIds, isExtra });
 
@@ -363,6 +411,7 @@ export function RotaWeek({
             {own.length ? (
               <Attention
                 problems={problems}
+                coverFor={coverFor}
                 onFix={({ shiftId, days, gap }) => {
                   if (shiftId) return openForm({ places: shiftWith(now, shiftId) });
                   const slots = days.map((day) => onItsDay({ day, from: gap!.from, to: gap!.to }));
@@ -459,6 +508,11 @@ export function RotaWeek({
           places={form.places}
           start={form.start && { skillIds: usual, ...form.start }}
           onSave={change}
+          onSaveAndCover={(changes) =>
+            change(changes, changes.length === 1 ? "Shift added." : `Added on ${changes.length} days.`, () =>
+              onFindCover(changes.flatMap(({ after }) => after?.id ?? [])),
+            )
+          }
           onOut={taken.length ? () => onOut(taken) : undefined}
           onFindCover={empty.length ? () => onFindCover(empty) : undefined}
           needs={peopleOut(outHere, left, team.zone, teamVoice(team, week, placed))}

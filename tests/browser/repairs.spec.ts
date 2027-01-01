@@ -172,6 +172,86 @@ test("finds someone for an empty shift, or stops looking", async ({ page, isMobi
   await expect(monday).not.toContainText("Nobody yet");
 });
 
+test("there's always a way to find cover, even after the suggestions are gone", async ({ page, isMobile }) => {
+  addShifts(await start(page));
+  const sheet = page.getByRole("dialog");
+  const line = page.getByRole("region", { name: "Needs attention" });
+  const week = page.getByRole("region", { name: "The week" });
+  const till = week.getByRole("button", { name: /^(Warning)?Till on Monday, 9am to 5pm/ });
+  const open = async () => {
+    await till.click();
+    if (isMobile && !(await sheet.count())) await till.click();
+  };
+
+  // Ana is out, then taken off by hand, and that's that. Later Ana is put back on by mistake.
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  await page.getByRole("button", { name: "Someone’s out" }).click();
+  await sheet.getByRole("button", { name: /^Ana/ }).click();
+  await sheet.getByText("All day Monday").click();
+  await saved(page, () => sheet.getByRole("button", { name: "Find cover" }).click());
+  await page.getByRole("button", { name: "Edit by hand" }).click();
+  await open();
+  await sheet.getByRole("checkbox", { name: /^Ana/ }).uncheck();
+  await sheet.getByLabel("Empty places to fill later").fill("1");
+  await saved(page, () => sheet.getByRole("button", { name: "Save changes" }).click());
+  const notice = page.getByRole("region", { name: "Finding cover" });
+  await saved(page, () => notice.getByRole("button", { name: "Done" }).click());
+  await expect(notice).toHaveCount(0);
+  await open();
+  await sheet.getByRole("checkbox", { name: /^Ana/ }).check();
+  await saved(page, () => sheet.getByRole("button", { name: "Save changes" }).click());
+  await expect(till).toContainText("Ana’s out");
+
+  // From the shift itself.
+  await open();
+  await expect(sheet.getByRole("button", { name: "Find cover" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  // From the line above the week.
+  await expect(line).toContainText("Ana is away on Monday");
+  await noSideways(page);
+  await saved(page, () => line.getByRole("button", { name: "Find cover" }).click());
+  await expect(panel(page).getByRole("link", { name: "Call Ben, 07700 900123" })).toBeVisible();
+  // Coming in after all clears both times they were marked as out.
+  await panel(page).getByRole("button", { name: "Ana can come in after all" }).click();
+  await saved(page, () => page.getByRole("button", { name: "Yes, they can come in" }).click());
+  await expect(panel(page)).toHaveCount(0);
+  await expect(till).not.toContainText("out");
+
+  // A time with no shift at all needs to know what the shift is first.
+  await page.goto("/app/settings");
+  await page.getByLabel("Monday: closes").fill("18:00");
+  for (const day of ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])
+    await page.getByRole("combobox", { name: day }).selectOption("Closed");
+  await page.getByRole("button", { name: "Save opening hours" }).click();
+  await expect(page.getByText("Opening hours saved")).toBeVisible();
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  await expect(line).toContainText("Nobody is working from 5pm to 6pm on Monday");
+  await line.getByRole("button", { name: "Find cover" }).click();
+  await expect(sheet.getByRole("heading", { name: "Find cover" })).toBeVisible();
+  await expect(sheet.getByLabel("Starts")).toHaveValue("17:00");
+  await expect(sheet.getByLabel("Empty places to fill later")).toHaveCount(0);
+  await sheet.getByRole("checkbox", { name: "Till" }).uncheck();
+  await sheet.getByRole("button", { name: "Find cover" }).click();
+  await expect(sheet.getByText("Choose at least one skill.")).toBeVisible();
+  await sheet.getByRole("checkbox", { name: "Till" }).check();
+  await sheet.getByRole("button", { name: "Find cover" }).click();
+  await expect(page.getByRole("heading", { name: /^Till needs someone on Monday .*, 5pm to 6pm\. Here’s the fix:$/ })).toBeVisible();
+  await expect(panel(page).getByRole("link", { name: "Call Ben, 07700 900123" })).toBeVisible();
+
+  // Stopping leaves the empty shift, and the list of warnings finds cover for it again without adding another.
+  await panel(page).getByRole("button", { name: /^Stop looking for Till/ }).click();
+  await saved(page, () => page.getByRole("button", { name: "Yes, stop looking" }).click());
+  await line.getByRole("button", { name: /^See all/ }).click();
+  await saved(page, () => sheet.getByRole("button", { name: /^Find cover: Nobody is working/ }).click());
+  await expect(sheet).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: /^Stop looking for Till/ })).toHaveCount(1);
+  await expect(panel(page).getByText("2 places")).toHaveCount(0);
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("turns a yes into a swap, and keeps it after a reload until they've both agreed", async ({ page, isMobile }) => {
   const email = await start(page);
   addShifts(email);

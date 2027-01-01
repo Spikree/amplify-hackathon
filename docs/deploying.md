@@ -26,7 +26,7 @@ npm run build && npx playwright test
 
 The tests run their own copy of the site next to yours, so you can leave the app open. Without a backend, the browser tests for logins and teams are skipped.
 
-**If browser tests stop with "browser has been closed" on a Mac:** macOS closes a hidden Chrome after 30 seconds if Chrome isn't allowed to run in the background. Either switch Google Chrome on in System Settings, under General, Login Items & Extensions, Background App Activity, or run the tests in three shorter parts: `npx playwright test --shard=1/3`, then `2/3` and `3/3`.
+**If browser tests stop with "browser has been closed" on a Mac:** macOS closes a hidden Chrome after 30 seconds if Chrome isn't allowed to run in the background. Either switch Google Chrome on in System Settings, under General, Login Items & Extensions, Background App Activity, or run the tests in four shorter parts: `npx playwright test --shard=1/4`, then `2/4`, `3/4` and `4/4`.
 
 ## To preview
 

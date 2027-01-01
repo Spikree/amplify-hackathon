@@ -173,6 +173,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Nobody comes off their own shift without the manager agreeing.** If a repair would leave that shift empty, the choice says so, and changing the rota asks first.
 - **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
 - **Empty shifts:** "Find cover" on a place that was never filled works the same way, in the same repair as anyone who is out. "Stop looking" leaves it empty.
+- **There's always a way to find cover.** The line above the rota has a "Find cover" button whenever the problem is a shift nobody can work, or a time with no shift at all. For a time with no shift, the manager checks which skills it needs first. The same button is in the list of everything that needs attention, and on the red or empty shift itself.
 - **A shift turns red when someone is out for it,** and stays red until someone agrees to cover it. If it was left empty, it stays red with a note saying who is out.
 - **If someone can come in after all,** press the red shift, or use the repair or the Staff page. They go back on any of their shifts that nobody has taken. The repair is called off if nobody else is out.
 - **Once the rota has changed,** shifts that someone else has taken can only be changed back by hand, because people have been told.

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlus, CircleCheck, Copy, TriangleAlert } from "lucide-react";
+import { CalendarPlus, CircleCheck, Copy, TriangleAlert, UserRoundSearch } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Problem } from "@/components/team/parts";
@@ -10,11 +10,11 @@ import { Button } from "@/components/ui/button";
 import { copyLastWeek } from "@/lib/rota";
 import type { Problem as RotaProblem } from "@/rota/week";
 
-/** One line above the week. It never changes height, so the week stays still while it's changed. */
-const Line = ({ children }: { children: ReactNode }) => (
+/** One line above the week. On a wide screen it never changes height, so the week stays still while it's changed. */
+const Line = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
   <section
     aria-label="Needs attention"
-    className="flex min-h-16 items-center gap-3 rounded-3xl bg-muted py-2 pr-3 pl-5 leading-snug"
+    className={`flex min-h-16 items-center gap-3 rounded-3xl bg-muted py-2 pr-3 pl-5 leading-snug ${className}`}
   >
     {children}
   </section>
@@ -26,9 +26,12 @@ const Warning = () => <TriangleAlert className="size-5 shrink-0 fill-shift-yello
 export function Attention({
   problems,
   onFix,
+  coverFor,
 }: {
   problems: RotaProblem[];
   onFix: (problem: RotaProblem) => void;
+  /** Finds someone who can work then. Nothing comes back if that wouldn't fix it. */
+  coverFor: (problem: RotaProblem) => (() => void) | undefined;
 }) {
   if (!problems.length)
     return (
@@ -40,12 +43,15 @@ export function Attention({
   const [first] = problems;
   const fixable = ({ shiftId, gap }: RotaProblem) => Boolean(shiftId || gap);
   const words = <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere lg:line-clamp-1">{first.text}</span>;
+  const findCover = coverFor(first);
   return (
-    <Line>
+    // A phone has no room for the words beside two buttons.
+    <Line className={findCover ? "max-sm:flex-wrap max-sm:py-3 max-sm:*:data-words:basis-[calc(100%-2rem)]" : ""}>
       <Warning />
       {fixable(first) ? (
         <button
           type="button"
+          data-words
           onClick={() => onFix(first)}
           className="flex min-w-0 flex-1 cursor-pointer rounded text-left font-semibold underline-offset-4 hover:underline"
         >
@@ -53,6 +59,11 @@ export function Attention({
         </button>
       ) : (
         words
+      )}
+      {findCover && (
+        <Button size="sm" onClick={findCover}>
+          <UserRoundSearch /> Find cover
+        </Button>
       )}
       {problems.length > 1 && (
         <Popup
@@ -65,7 +76,8 @@ export function Attention({
           }
         >
           {problems.map((problem) => {
-            const row = "flex w-full gap-3 px-6 py-3 text-left leading-snug";
+            const row = "flex min-w-0 flex-1 gap-3 py-3 pl-6 text-left leading-snug";
+            const findCover = coverFor(problem);
             const contents = (
               <>
                 <Warning />
@@ -73,17 +85,22 @@ export function Attention({
               </>
             );
             return (
-              <li key={problem.text}>
+              <li key={problem.text} className="flex items-center gap-3 pr-6 transition-colors has-[>button:hover]:bg-accent">
                 {fixable(problem) ? (
                   <button
                     type="button"
                     onClick={() => onFix(problem)}
-                    className={`${row} cursor-pointer -outline-offset-3 transition-colors hover:bg-accent`}
+                    className={`${row} cursor-pointer -outline-offset-3`}
                   >
                     {contents}
                   </button>
                 ) : (
                   <p className={row}>{contents}</p>
+                )}
+                {findCover && (
+                  <Button size="sm" variant="secondary" aria-label={`Find cover: ${problem.text}`} onClick={findCover}>
+                    Find cover
+                  </Button>
                 )}
               </li>
             );
