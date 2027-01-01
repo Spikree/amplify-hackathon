@@ -312,6 +312,7 @@ export type Database = {
       }
       responses: {
         Row: {
+          gives_up_shift_id: string | null
           incident_id: string
           responded_at: string
           response: string
@@ -320,6 +321,7 @@ export type Database = {
           team_id: string
         }
         Insert: {
+          gives_up_shift_id?: string | null
           incident_id: string
           responded_at?: string
           response: string
@@ -328,6 +330,7 @@ export type Database = {
           team_id: string
         }
         Update: {
+          gives_up_shift_id?: string | null
           incident_id?: string
           responded_at?: string
           response?: string
@@ -336,6 +339,13 @@ export type Database = {
           team_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "responses_team_id_gives_up_shift_id_fkey"
+            columns: ["team_id", "gives_up_shift_id"]
+            isOneToOne: false
+            referencedRelation: "shifts"
+            referencedColumns: ["team_id", "id"]
+          },
           {
             foreignKeyName: "responses_team_id_incident_id_fkey"
             columns: ["team_id", "incident_id"]
