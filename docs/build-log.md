@@ -583,3 +583,9 @@ The preview has been online since 31 December, with its own database and logins.
 **How we checked it:** 11 new backend tests cover each limit, many tries at the same moment, faked addresses, and our own faults not counting. All 288 logic and backend tests and 73 browser tests pass. On the live preview, the sixth wrong password was refused even with a different faked address each time, and logging in still works after the site has been quiet for over five minutes.
 
 **Cost:** $0, inside the free plan.
+
+## 2027-01-01: No photo import
+
+**What we decided:** we cancelled stage 3, which would have turned a photo of a paper rota into a saved one. Amazon Bedrock would have read the photo, and it's billed separately from Amplify's free plan. Nothing had been built yet, so no code changed. The time goes to testing with real people instead.
+
+**Cost:** $0.

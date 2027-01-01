@@ -16,7 +16,6 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 1. **Swap chains:** A covers Sam, B covers A.
 2. **Clear reasons**, taken from the solver's own data.
 3. **A sandbox anyone can break**, with no login.
-4. **A paper rota becomes a live one** from a photo.
 
 ## 2. Scope
 
@@ -24,13 +23,13 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 |---|---|---|
 | **1** | Solver, `/demo`, call panel, event timeline, rota stress test | 2 Jan |
 | **2** | Manager login, saved rotas, staff links, permanent log | 6 Jan |
-| **3** | Photo to rota with Amazon Bedrock | 9 Jan |
+| **3** | Cancelled: photo to rota | |
 | **4** | Timed tests with real people, polish | 11 Jan |
 | **5** | Video, article, submission | 14 Jan |
 
-If time runs out, cut stage 3 first. Never cut stage 4 or 5.
+Stage 3 would have read a photo of a paper rota with Amazon Bedrock. It was cancelled on 1 January, because Bedrock isn't part of Amplify's free plan. Never cut stage 4 or 5.
 
-**Not in version 1:** building a rota automatically, payroll, holiday allowances and requests, split shifts, under-18 staff, multiple sites, native apps, shift emails to staff, automatic calls or texts.
+**Not in version 1:** reading a photo of a rota, building a rota automatically, payroll, holiday allowances and requests, split shifts, under-18 staff, multiple sites, native apps, shift emails to staff, automatic calls or texts.
 
 ## 3. Stage 1: solver and demo
 
@@ -194,22 +193,9 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - [ ] Two managers applying different repairs at once cannot corrupt the rota
 - [ ] A failure halfway through a chain leaves the rota unchanged
 
-## 5. Stage 3: photo to rota
+## 5. Stage 3: cancelled
 
-1. The manager photographs a paper rota.
-2. Bedrock returns names, days and times in a fixed format.
-3. The code flags impossible times, unknown names and overlaps.
-4. The photo and result appear side by side, with uncertain cells highlighted.
-5. The manager corrects them and presses save.
-
-- AI never saves anything by itself.
-- An unreadable cell stays blank. No guessing.
-- The photo is not stored.
-- Skills and phone numbers missing from the paper are asked for separately.
-- Login required, with a daily limit per team.
-- `/demo` uses a sample photo and a saved result, labelled as a sample.
-
-**Accuracy test:** write out 10 rotas by hand, some messy. Report the share of cells read correctly, and separately the wrong cells that were *not* highlighted.
+See section 2.
 
 ## 6. Stage 4: proof
 
@@ -234,7 +220,7 @@ Deadline: 15 Jan 2027, 11:59pm Pacific, which is **07:59 on Saturday 16 Jan in t
 | Time | Shot |
 |---|---|
 | 0:00 | 6am, the phone rings: Sam can't come in. The paper rota is on the wall |
-| 0:20 | One photo turns it into a live rota |
+| 0:20 | The same week in Covered, built by dragging people onto shifts |
 | 0:40 | Tap "Sam's out". The rota repairs itself |
 | 1:05 | Someone says no. It repairs again |
 | 1:25 | "Cause chaos": three people out |

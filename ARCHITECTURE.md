@@ -14,7 +14,6 @@ flowchart LR
   UI --> API[Next.js server]
   API --> V[Same solver module: validate]
   API --> DB[(Amplify Postgres)]
-  API --> B[Amazon Bedrock: photo import]
   Auth[Amplify Auth] --- API
 ```
 
@@ -26,7 +25,7 @@ flowchart LR
 | Buttons, forms and pop-ups | shadcn/ui, copied into `src/components/ui` | Tested, accessible parts that we can restyle, shared by the whole site |
 | Data | Amplify Postgres | Relational data, real transactions |
 | Login | Amplify Auth, managers only, through our server | Page scripts never see the session. Staff use private links |
-| AI | Bedrock, photo import only | Repairs never depend on AI |
+| AI | None | Repairs come from the solver, so they're exact and free to run |
 
 Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only the manager changes the rota, so live updates aren't needed.
 
@@ -42,7 +41,7 @@ src/
     calls.ts  words.ts  saved.ts  team.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
-  server/        database, auth, repair and import services
+  server/        database, auth, repair and login limit services
   lib/           Server Actions: auth, team, rota, repairs, me
   app/           demo, app, me, api
   components/    rota/ is the week, repair/ is finding cover on it, me/ is the staff link
@@ -605,12 +604,6 @@ Everything a manager does is a Server Action:
 
 Two of them read something for anyone who has a link, with no login. `getMyShifts()` in `src/lib/me.ts` is what a staff link opens. `openInvite()` in `src/lib/team.ts` gives the name of the team an invite is for. Joining still needs a login.
 
-One route is still to come:
-
-| Route | Does |
-|---|---|
-| `POST /api/import/photo` | Read a rota photo (stage 3) |
-
 Every action and route validates its input with a schema, and finds the team from the login or link rather than the request. When one refuses, it returns a message to show, and routes add a code.
 
 ## 7. Security and privacy
@@ -638,16 +631,11 @@ Every action and route validates its input with a schema, and finds the team fro
 - Phone numbers go only to managers of that team.
 - Never put names or phone numbers in application logs or the event log.
 - Secrets go in with `aws amplifygen3 var set`. Never in git or `amplify.jsonc`.
-- Rate-limit photo import.
 - Staff links have no rate limit. They're far too long to guess, they can't change anything, and anything the wrong shape is refused before it reaches the database. Amplify's free firewall can't limit a flood of made-up links; that needs a paid plan.
 
-## 8. Photo import (stage 3)
+## 8. Photo import: cancelled
 
-- Shrink the image in the browser. Send it to the server, then straight to Bedrock. Do not store it.
-- Force a fixed output format: rows of name, day, start, end, and `clear` or `unsure`.
-- Treat text in the photo as data, never as instructions.
-- Also mark a cell as unsure when the code's own checks fail. A model's confidence is not reliable alone.
-- Limit file size, file type and uploads per team per day. Set a billing alert first.
+See section 2 of `SPEC.md`.
 
 ## 9. Free plan limits
 
@@ -656,7 +644,6 @@ Checked in December 2026. Confirm them again before launch.
 - 5 vCPU-hours of compute a month, including builds: solve in the browser and avoid pointless deploys.
 - The backend sleeps after 5 minutes idle: `/demo` must not need it, and `/app` needs a loading state.
 - The backend pauses after 7 days unused: open it weekly while judging runs.
-- Bedrock is billed separately.
 
 ## 10. Checked before building stage 2
 
@@ -665,7 +652,7 @@ Details and sources are in `docs/build-log.md`.
 1. **Who is logged in:** our server asks Amplify Auth, using the session cookie. For reading, it swaps the cookie for a 15-minute pass, and row level security uses that to find the team.
 2. **`btree_gist`:** allowed, and tested on the local database.
 3. **Transactions:** `pg`, connected with `@aws-amplifygen3/db-js`, through `inTransaction()` in `src/server/db.ts`. The login is `amplify_admin`, which skips row level security.
-4. **Bedrock:** see the build log. Still to confirm with this account before stage 3.
+4. **Bedrock:** not used, because stage 3 was cancelled.
 5. **Limits:** 6 MB and 60 seconds for each request.
 
 ## 11. Tests
