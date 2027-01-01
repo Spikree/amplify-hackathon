@@ -1,4 +1,4 @@
-import { askedAbout, callList, chosenRepair, isIn, readyToApply, type Arranging } from "@/repair/calls";
+import { askedAbout, callList, chosenRepair, readyToApply, type Arranging } from "@/repair/calls";
 import type { Reply } from "@/repair/saved";
 import type { StressResult } from "@/solver/stress";
 import type { Plan } from "@/solver/plan";
@@ -97,6 +97,7 @@ export const playCase = (session: Session, { case: test, repair, blockers }: Str
     chosen: 0,
     plan: {
       result: { best: repair, alternatives: [], provenBest: true, blockers, lockedConflict: false },
+      swaps: [],
     },
   },
 });
@@ -207,7 +208,9 @@ function next(session: Session, action: Exclude<Action, { type: "undo" | "reset"
       if (!call) return session;
       // They keep anything else they said yes to before.
       const asked = askedAbout(call);
-      const others = incident.agreed.filter((change) => !isIn(asked)(change));
+      const others = incident.agreed.filter(
+        ({ shiftId, to }) => to !== staffId || !asked.some((change) => change.shiftId === shiftId),
+      );
       return {
         ...session,
         incident: {

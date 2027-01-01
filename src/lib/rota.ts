@@ -5,7 +5,7 @@ import type { Change, Place } from "@/rota/edit";
 import { addDays, DAY, weekdayOf } from "@/rota/time";
 import { inSkillOrder } from "@/rota/week";
 import type { Db } from "@/server/db";
-import { closeIfDone } from "@/server/repairs";
+import { closeIfDone, forgetYeses } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 
@@ -176,18 +176,13 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
       if (found.rows[0].staff !== staffIds.length || found.rows[0].skills !== skillIds.length)
         throw new Refusal(gone);
 
+      // Anyone who said yes about one of these while finding cover said yes to how it was before.
+      await forgetYeses(db, teamId, before.map(({ id }) => id));
       await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [
         teamId,
         before.map(({ id }) => id),
       ]);
       await db.query("delete from shifts where team_id = $1 and id = any($2)", [teamId, removed]);
-      // Anyone who said yes to one of these while finding cover said yes to how it was before.
-      await db.query(
-        `delete from responses r using incidents i
-         where i.team_id = $1 and i.closed_at is null and r.incident_id = i.id
-           and r.response = 'yes' and r.shift_id = any($2)`,
-        [teamId, before.map(({ id }) => id)],
-      );
       await using(
         kept,
         `update shifts s set skill_id = place.skill_ids[1], during = place.during from place

@@ -24,7 +24,13 @@ export type Shift = Range & {
 };
 
 export type Assignment = { shiftId: Id; staffId: Id };
-export type Change = { shiftId: Id; from: Id | null; to: Id };
+export type Change = {
+  shiftId: Id;
+  from: Id | null;
+  to: Id;
+  /** A shift of their own that they come off in return. */
+  givesUp?: Id;
+};
 
 export type SolveInput = {
   now: number;
@@ -40,7 +46,7 @@ export type SolveInput = {
   excludedStaffIds: Id[];
   /** People who only get a shift when nobody else can take it. */
   lastResortIds: Id[];
-  /** Changes people have already agreed to. */
+  /** Changes people have already agreed to, each with the shift they'd give up for it. */
   lockedChanges: Change[];
   maxChainLength: number;
   timeLimitMs: number;
@@ -54,6 +60,8 @@ export type RuleCode =
   | "UNAVAILABLE"
   | "ABSENT"
   | "EXCLUDED"
+  /** They agreed to come off it in return for another. */
+  | "GIVEN_UP"
   | "ALREADY_STARTED";
 
 export type Score = {

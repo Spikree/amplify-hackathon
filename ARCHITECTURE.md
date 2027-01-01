@@ -35,7 +35,7 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 ```text
 src/
   solver/        pure logic: no React, database, clock or network
-    types.ts  rules.ts  shareOut.ts  solve.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
+    types.ts  rules.ts  shareOut.ts  solve.ts  trades.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
   rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
     time.ts  week.ts  edit.ts
   repair/        pure logic for finding cover: who to call, what to say, and what to ask the solver
@@ -75,7 +75,8 @@ export type Staff = {
 export type Shift = Range & { id: Id; skillIds: Id[]; mustHave?: Id[]; weekKey: string };
 
 export type Assignment = { shiftId: Id; staffId: Id };
-export type Change = { shiftId: Id; from: Id | null; to: Id };
+/** `givesUp` is a shift of their own that they come off in return. */
+export type Change = { shiftId: Id; from: Id | null; to: Id; givesUp?: Id };
 
 export type SolveInput = {
   now: number;
@@ -91,7 +92,7 @@ export type SolveInput = {
   excludedStaffIds: Id[];
   /** People who only get a shift when nobody else can take it. */
   lastResortIds: Id[];
-  /** Changes people have already agreed to. */
+  /** Changes people have already agreed to, each with the shift they'd give up for it. */
   lockedChanges: Change[];
   maxChainLength: number; // 3
   timeLimitMs: number; // 10,000
@@ -99,7 +100,7 @@ export type SolveInput = {
 
 export type RuleCode =
   | "MISSING_SKILL" | "OVERLAP" | "REST" | "MAX_HOURS"
-  | "UNAVAILABLE" | "ABSENT" | "EXCLUDED" | "ALREADY_STARTED";
+  | "UNAVAILABLE" | "ABSENT" | "EXCLUDED" | "GIVEN_UP" | "ALREADY_STARTED";
 
 export type Score = {
   uncovered: number;
@@ -129,6 +130,17 @@ export type SolveResult = {
 
 /** The timer is passed in, so the solver never reads a clock itself. */
 export function solve(input: SolveInput, elapsedMs: () => number): SolveResult;
+
+export type Plan = {
+  result: SolveResult;
+  /** At most 5 more repairs, where someone who is out swaps shifts with whoever covers for them. */
+  swaps: Repair[];
+  /** A better repair that means dropping something already agreed. */
+  withoutPromises?: SolveResult;
+};
+
+/** Everything the page offers. It calls `solve()`, then looks for swaps. */
+export function plan(input: SolveInput, elapsedMs: () => number): Plan;
 ```
 
 `now` is passed in, so tests and the demo can control time. `weekKey` is the Monday of the shift's week in the team's time zone.
@@ -153,7 +165,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult;
 9. Search repairs with few people first, then allow one more at a time.
 10. Stop when nothing better is possible or time runs out. Set `provenBest` to match.
 
-**Agreed changes** (`lockedChanges`) are in every repair. A swap that was agreed is put in place first, then the rest is shared out. If they can't all be kept, `lockedConflict` says so instead of dropping one silently.
+**Agreed changes** (`lockedChanges`) are in every repair. A swap that was agreed is put in place first, then the rest is shared out. If they can't all be kept, `lockedConflict` says so instead of dropping one silently. A yes can depend on coming off one of their own shifts (`givesUp`). Then that shift needs someone too, they can't be given it back, and nothing else can be taken from them for the same cover.
 
 The page shows an answer after about 1 second at most, then keeps checking for up to 10 more. Once the manager acts on a repair, it stops changing.
 
@@ -161,12 +173,20 @@ Details that matter:
 - Never give a person back the shift they just gave up.
 - Check everyone who gains a shift against **all** the rules in the final rota.
 - Two routes to the same final rota count as one result.
-- Someone whose shift was opened by this absence cannot gain a shift in the same repair.
+- Someone who is out can gain a shift at another time, but only as a last resort.
 - Each gained shift can free at most one of that person's own shifts, and only one that is in the way.
 - An existing rule break elsewhere in the rota must not block a repair. Show it as a warning.
 - Use real instants for rest and hours, so clock changes are handled correctly.
 
 `bruteForce.ts` tries every allowed assignment for tiny rotas and is used only in tests. It must use the same chain limits, and share the rule checks but **not** the search code.
+
+### Swapping shifts
+
+`trades.ts` finds ways for whoever is out to swap shifts with the person who covers for them. The code calls this a *trade*, because in the search a *swap* is any step where someone gives up a shift.
+
+1. Check every pair of shifts in the same week. The other person has to be able to take the one that needs cover, and whoever is out has to be able to take theirs. This uses the same rules as the search, on the rota as it will be once everyone has done what they agreed to.
+2. Put them in order: whoever the best repair would ask, then people who are OK to ask, volunteers, the closest in length, and the fewest recent covers. Everyone gets one turn before anyone gets two.
+3. Solve each one with both halves as agreed changes, so it covers every other open shift too. Leave it out if it has more gaps than the best repair, or if it was found already. Stop at 5, or when time runs out.
 
 ### Stress test
 
@@ -236,7 +256,7 @@ sequenceDiagram
   A->>D: Update rota, bump versions, log, commit
 ```
 
-**A repair is only saved once it's used.** Until then the browser works it out from the saved rota, who is out and what people have said, so another manager can carry on from the same place. The page reads all of that again when someone comes back to it, such as after a phone call.
+**A repair is only saved once it's used.** Until then the browser works it out from the saved rota, who is out and what people have said, so another manager can carry on from the same place. The page reads all of that again when someone comes back to it, such as after a phone call. Which repair the manager picked is only remembered in their own browser tab. Once someone says yes to part of it, every manager is shown a repair that keeps that.
 
 **Applying a repair** (`applyRepair()`), in one transaction:
 1. Lock the `teams` row, then the `rota_weeks` rows in date order.
@@ -449,6 +469,10 @@ create table responses (
   shift_id uuid not null,
   response text not null check (response in ('yes', 'no', 'no_answer')),
   responded_at timestamptz not null default now(),
+  -- A shift of their own that they come off in return. The yes is for both together.
+  gives_up_shift_id uuid,
+  check (gives_up_shift_id is null or (response = 'yes' and gives_up_shift_id <> shift_id)),
+  foreign key (team_id, gives_up_shift_id) references shifts(team_id, id) on delete cascade,
   primary key (incident_id, staff_id, shift_id),
   foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade,
   foreign key (team_id, staff_id) references staff(team_id, id),
@@ -518,10 +542,11 @@ Notes:
 - **Saving** (`changeTeam()`) uses the server's own database login, which skips those rules and can't switch to a limited role. The team comes from the login, never from the request, and every query must include it. Each action needs a test for the wrong team.
 - **A new table** needs a policy and a `select` grant before the app can read it.
 - **One change at a time:** changing shifts, opening hours or the time zone, adding time away, removing someone and every step of finding cover all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
-- **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them. Changing one by hand drops any yes to it, because they agreed to how it was before.
+- **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them. Changing one by hand drops any yes about it, because they agreed to how it was before.
 - **One repair at a time:** a team has one open incident, and anyone else who is out joins it. Someone who is out counts as away everywhere else too, such as when copying a week.
 - **Several skills on one shift:** the search checks one place at a time, so `skillJobs` makes each skill one place's job first. It goes to someone who is staying, then to whoever is out, then to an empty place. Whoever takes over that place must have it. The server works this out again before it saves.
 - **Who is out** only blocks the times they're out. The solver treats them as a last resort for anything else (`lastResorts` in `src/solver/rules.ts`), and the server checks the times again when they answer.
+- **Swapping shifts:** a yes is saved with the shift they'd give up, and the server only changes the rota if that shift is dealt with too. If either shift is changed by hand, or whoever is out can come in after all, both yeses go (`forgetYeses()` in `src/server/repairs.ts`). Nobody is left owing a shift for nothing.
 - **Empty shifts** only join a repair when a manager asks for that. Then they have a row in `wanted_shifts`, which goes if the manager stops looking or fills the shift by hand.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
 - **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.
@@ -606,7 +631,8 @@ Details and sources are in `docs/build-log.md`.
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
-| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
+| Swapping shifts | Against trying every pair on 400 random rotas, and agreed swaps against brute force. Both halves agreed, only one, one person changing their mind, either shift changed by hand |
+| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 
 ## 12. Rules for the coding agent
 

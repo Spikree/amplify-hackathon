@@ -466,3 +466,25 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** the solver still matches one that tries everything, on all the random rotas. All 229 logic and backend tests and 61 browser tests pass, including new ones for each problem.
 
 **Cost:** $0.
+
+## 2027-01-01: Swapping shifts
+
+**What we did:** when someone is out, the manager can now have them swap shifts with whoever covers for them. If Ana can't work on Monday, Ben takes Monday and Ana takes Ben's Sunday, so nobody works an extra shift. It's in the demo too. We used the `aws-amplify` skill to add a column that remembers which shift someone gives up in return. Nothing was deployed and no packages were added.
+
+- "Swap shifts with someone" lists who could swap, and which shift they would trade. It only offers swaps that break no rules and leave no extra gaps.
+- Both people are on the call list, and nothing changes until both have said yes.
+
+**Decisions:**
+
+- A yes to a swap is for both halves. A plain yes to covering isn't enough, because someone could end up working both shifts. If they only said yes to covering, they're asked again.
+- People who haven't said it's OK to ask are in the list too, after those who have, with a note. Here the manager is choosing the person, so it's up to them.
+
+**What went wrong and how we fixed it:**
+
+- After picking a swap there was no way back to the best repair. The list now has a "No swap" choice.
+- Reloading the page forgot which repair the manager had picked. The browser tab now remembers it.
+- If someone could come in after all once a repair was finished, that could wipe a yes in the next one. We found it by reading the code again, and wrote a test that failed before fixing it.
+
+**How we checked it:** the swaps match what we get by trying every pair of shifts on 400 random rotas, and the solver still matches one that tries everything when a swap has been agreed. All 257 logic and backend tests and 63 browser tests pass, including new ones for each problem. We also tried it on a copy of our own test rota.
+
+**Cost:** $0.

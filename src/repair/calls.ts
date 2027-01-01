@@ -20,20 +20,68 @@ export type Arranging = {
   noAnswer: Id[];
 };
 
+/** Whether someone has said yes to exactly this, down to the shift they'd give up for it. */
 export const isIn = (changes: Change[]) => (change: Change) =>
-  changes.some(({ shiftId, to }) => shiftId === change.shiftId && to === change.to);
+  changes.some(
+    ({ shiftId, to, givesUp }) => shiftId === change.shiftId && to === change.to && givesUp === change.givesUp,
+  );
 
-const repairs = ({ plan }: Arranging): Repair[] =>
-  plan ? [plan.result.best, ...plan.result.alternatives] : [];
+/**
+ * Whether some changes go with what someone said yes to. A plain yes can still become a swap, once
+ * they've said yes to that as well.
+ */
+export const fits = (changes: Change[]) => (promise: Change) =>
+  changes.some(
+    ({ shiftId, to, givesUp }) =>
+      shiftId === promise.shiftId && to === promise.to && (!promise.givesUp || givesUp === promise.givesUp),
+  );
 
-export const chosenRepair = (arranging: Arranging): Repair | undefined =>
-  repairs(arranging)[arranging.chosen];
+const repairsIn = ({ result, swaps }: Plan): Repair[] => [result.best, ...result.alternatives, ...swaps];
+
+export const chosenRepair = ({ plan, chosen }: Pick<Arranging, "plan" | "chosen">): Repair | undefined =>
+  plan && repairsIn(plan)[chosen];
 
 /** The repairs to choose from. One that would break a promise isn't offered. */
-export const optionsFor = (arranging: Arranging) =>
-  repairs(arranging).flatMap((repair, index) =>
-    index === arranging.chosen || arranging.agreed.every(isIn(repair.changes)) ? { repair, index } : [],
+export const optionsFor = ({ plan, chosen, agreed }: Arranging) =>
+  (plan ? repairsIn(plan) : []).flatMap((repair, index) =>
+    index === chosen || agreed.every(fits(repair.changes))
+      ? { repair, index, isSwap: tradesIn(repair).length > 0 }
+      : [],
   );
+
+/** What a repair does, so the same one can be found again in a new plan. */
+export const keyOf = ({ changes, uncoveredShiftIds }: Repair) =>
+  [...changes.map(({ shiftId, to }) => `${shiftId}>${to}`), ...uncoveredShiftIds].join();
+
+/** Where that repair is now. If it's no longer possible, this is the best one. */
+export const indexOf = (plan: Plan, key: string | null) =>
+  Math.max(0, repairsIn(plan).findIndex((repair) => keyOf(repair) === key));
+
+/** Two people taking each other's shifts. `cover` is for someone who is out, and `back` is in return. */
+export type Trade = { cover: Change; back: Change };
+
+export const tradesIn = ({ changes }: Repair) =>
+  changes.flatMap((cover): Trade[] => {
+    const back = changes.find(
+      ({ shiftId, from, to, givesUp }) =>
+        from === cover.to &&
+        to === cover.from &&
+        // If they're both out, neither of them gives anything up, and either could come first.
+        (cover.givesUp ? cover.givesUp === shiftId : !givesUp && cover.shiftId < shiftId),
+    );
+    return back ? [{ cover, back }] : [];
+  });
+
+/**
+ * Every promise that's over once some cover isn't needed. If someone was giving up a shift for it,
+ * they keep that, so nobody has to take it from them.
+ */
+export function promisesFor(agreed: Change[], isFor: (change: Change) => boolean) {
+  const over = agreed.filter(isFor);
+  for (const { givesUp } of over)
+    over.push(...agreed.filter((change) => change.shiftId === givesUp && !over.includes(change)));
+  return over;
+}
 
 /** Someone who comes off a shift that nobody else takes, to have time for another one. */
 export type GivenUp = { shiftId: Id; staffId: Id };
@@ -51,6 +99,8 @@ export type Call = {
   changes: Change[];
   /** The part they haven't said yes to. */
   toAsk: Change[];
+  /** Shifts they've already said they'll work, even if they haven't heard about a swap yet. */
+  saidYes: Change[];
   /** They didn't answer before. */
   tryAgain: boolean;
 };
@@ -63,10 +113,12 @@ export function callList(arranging: Arranging, startOf: (shiftId: Id) => number)
   const agreed = isIn(arranging.agreed);
   return [...new Set(changes.map(({ to }) => to))].map((staffId) => {
     const own = changes.filter(({ to }) => to === staffId);
+    const promised = arranging.agreed.flatMap(({ shiftId, to }) => (to === staffId ? shiftId : []));
     return {
       staffId,
       changes: own,
       toAsk: own.filter((change) => !agreed(change)),
+      saidYes: own.filter(({ shiftId }) => promised.includes(shiftId)),
       tryAgain: arranging.noAnswer.includes(staffId),
     };
   });

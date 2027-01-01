@@ -1,7 +1,7 @@
 import { dayAt, mondayOf } from "@/rota/time";
 import { asShift, asStaff, groupBy, settingsOf, shiftKey, type RotaShift, type RotaTeam } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
-import type { Id, Range, SolveInput } from "@/solver/types";
+import type { Change, Id, Range, SolveInput } from "@/solver/types";
 
 /** What's saved about finding cover: who is out, what people said, and what happened. Pure logic. */
 
@@ -11,7 +11,9 @@ export type Absence = { id: Id; staffId: Id; range: Range };
 export type Wanted = { shiftId: Id; skillIds: Id[]; range: Range };
 /** A shift that nobody covered, and who was out. */
 export type LeftEmpty = { shiftId: Id; staffId: Id };
-export type Answer = { staffId: Id; shiftId: Id; reply: Reply };
+/** A shift someone is asked to work, and one of their own that they'd come off in return. */
+export type Asked = Pick<Change, "shiftId" | "givesUp">;
+export type Answer = { staffId: Id; shiftId: Id; reply: Reply; givesUp?: Id | null };
 
 /** Everything that goes in the permanent log. */
 export type StepKind =
@@ -76,9 +78,10 @@ export const whoIsOut = (shifts: (Range & { id: Id; staffId: Id | null })[], abs
   );
 
 /** The answers once someone has said something new. What they said about other shifts still stands. */
-export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply: Reply): Answer[] => [
-  ...answers.filter((answer) => answer.staffId !== staffId || !shiftIds.includes(answer.shiftId)),
-  ...shiftIds.map((shiftId) => ({ staffId, shiftId, reply })),
+export const withAnswer = (answers: Answer[], staffId: Id, asked: Asked[], reply: Reply): Answer[] => [
+  ...answers.filter((answer) => answer.staffId !== staffId || !asked.some(({ shiftId }) => shiftId === answer.shiftId)),
+  // Only a yes is about what they'd give up too.
+  ...asked.map(({ shiftId, givesUp }) => ({ staffId, shiftId, reply, givesUp: reply === "yes" ? givesUp : null })),
 ];
 
 /**
@@ -144,11 +147,12 @@ export function solverInput({
     lastResortIds: team.staff.flatMap(({ id, canAsk }) =>
       canAsk && latest.get(id) !== "no_answer" ? [] : id,
     ),
-    lockedChanges: answers.flatMap(({ staffId, shiftId, reply }) => {
+    lockedChanges: answers.flatMap(({ staffId, shiftId, reply, givesUp }) => {
       const from = owner.get(shiftId);
       // Nothing to change if the shift has gone, is already theirs, or can stay empty.
       const needed = from ? from !== staffId : wanted.some((shift) => shift.shiftId === shiftId);
-      return reply === "yes" && from !== undefined && needed ? { shiftId, from, to: staffId } : [];
+      if (reply !== "yes" || from === undefined || !needed) return [];
+      return { shiftId, from, to: staffId, givesUp: givesUp && owner.get(givesUp) === staffId ? givesUp : undefined };
     }),
     maxChainLength: 3,
     timeLimitMs: 10_000,

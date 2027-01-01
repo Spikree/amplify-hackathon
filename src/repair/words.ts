@@ -1,6 +1,6 @@
 import { groupBy, inHours, list, restWords } from "@/rota/week";
 import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
-import type { GivenUp } from "./calls";
+import { tradesIn, type GivenUp } from "./calls";
 
 /**
  * Says what a repair needs, in plain words. The solver only gives facts, and these are the same
@@ -88,22 +88,43 @@ export const fixWords = ({ score: { peopleChanged, uncovered } }: Repair) =>
     uncovered > 0 ? `${count(uncovered, "shift")} still open.` : "Every shift covered."
   }`;
 
+const takesTheirs = ({ nameOf, shiftName }: Voice, { shiftId, to }: Change) =>
+  `${nameOf(to)} takes their ${shiftName(shiftId)}.`;
+
 /** What to ask one person to do, and who takes the shifts they'd give up. */
-export const askFor = (
-  { nameOf, shiftName, shiftNames }: Voice,
-  asked: Change[],
-  all: Change[],
-  staffId: Id,
-  givenUp: GivenUp[] = [],
-) => [
-  ...shiftNames(asked.map(({ shiftId }) => shiftId)).map((name) => `Work ${name}.`),
-  ...all
-    .filter(({ from }) => from === staffId)
-    .map(({ shiftId, to }) => `${nameOf(to)} takes their ${shiftName(shiftId)}.`),
+export const askFor = (voice: Voice, asked: Change[], all: Change[], staffId: Id, givenUp: GivenUp[] = []) => [
+  ...voice.shiftNames(asked.map(({ shiftId }) => shiftId)).map((name) => `Work ${name}.`),
+  ...all.filter(({ from }) => from === staffId).map((change) => takesTheirs(voice, change)),
   ...givenUp
     .filter((shift) => shift.staffId === staffId)
-    .map(({ shiftId }) => `They come off ${shiftName(shiftId)}, and nobody takes it.`),
+    .map(({ shiftId }) => `They come off ${voice.shiftName(shiftId)}, and nobody takes it.`),
 ];
+
+/** A swap to choose: who covers, and which of their shifts they don't have to work. */
+export function swapWords(voice: Voice, repair: Repair) {
+  const trades = tradesIn(repair);
+  const namesOf = (staffIds: Id[]) => list([...new Set(staffIds)].map(voice.nameOf));
+  const askedIds = trades.map(({ cover }) => cover.to);
+  const swapping = trades.flatMap(({ cover, back }) => [cover.to, back.to]);
+  const others = repair.changes.flatMap(({ to }) => (swapping.includes(to) ? [] : to));
+  /** With other shifts to cover too, it says which one is being swapped. */
+  const isAll = repair.changes.length + repair.uncoveredShiftIds.length === 2 * trades.length;
+  return {
+    askedIds,
+    name: namesOf(askedIds),
+    /** Whoever works a shift in return. */
+    returning: trades.map(({ back }) => voice.nameOf(back.to)),
+    /** For once it's chosen. */
+    title: `${namesOf(swapping)} swap shifts.`,
+    lines: [
+      ...trades.flatMap(({ cover, back }) => [
+        isAll ? [] : `Covers ${voice.shiftName(cover.shiftId)}.`,
+        takesTheirs(voice, back),
+      ]),
+      others.length ? `Also needs ${namesOf(others)}.` : [],
+    ].flat(),
+  };
+}
 
 /** What to check before a repair leaves someone's own shift empty. */
 export function giveUpWords({ nameOf, shiftName, shiftNames }: Voice, givenUp: GivenUp[], changes: Change[]) {
@@ -114,7 +135,7 @@ export function giveUpWords({ nameOf, shiftName, shiftNames }: Voice, givenUp: G
       givenUp.length === 1 ? `Take ${names} off ${shiftName(givenUp[0].shiftId)}?` : `Leave ${count(givenUp.length, "more shift")} empty?`,
     lines: people.map((staffId) => {
       const own = (of: { shiftId: Id }[]) => list(shiftNames(of.map(({ shiftId }) => shiftId)));
-      return `${nameOf(staffId)} can’t do both, so to cover ${own(changes.filter(({ to }) => to === staffId))} they’d come off ${own(givenUp.filter((shift) => shift.staffId === staffId))}. Nobody can take that, so it would be empty.`;
+      return `To cover ${own(changes.filter(({ to }) => to === staffId))}, ${nameOf(staffId)} comes off ${own(givenUp.filter((shift) => shift.staffId === staffId))}. Nobody can take that, so it would be empty.`;
     }),
   };
 }
@@ -141,6 +162,7 @@ export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string 
 const inTheWay: Record<RuleCode, (voice: Voice, blocker: Blocker) => string> = {
   ABSENT: () => "Out",
   EXCLUDED: () => "Said no",
+  GIVEN_UP: () => "Coming off it",
   MISSING_SKILL: ({ lacks }, { skillIds = [] }) => lacks(skillIds),
   UNAVAILABLE: () => "Away then",
   OVERLAP: () => "Already working then",

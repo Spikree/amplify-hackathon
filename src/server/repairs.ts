@@ -15,7 +15,7 @@ type SavedIncident = {
   wanted_shifts: {
     shifts: { id: string; skill_id: string; shift_extra_skills: { skill_id: string }[]; during: string };
   }[];
-  responses: { staff_id: string; shift_id: string; response: Reply }[];
+  responses: { staff_id: string; shift_id: string; response: Reply; gives_up_shift_id: string | null }[];
 };
 type SavedEvent = {
   incident_id: string;
@@ -40,7 +40,7 @@ const asAbsence = ({ id, staff_id, during }: SavedAbsence) => ({
 export async function getOpenRepair(): Promise<OpenRepair | null> {
   const [open] = await readIncidents({
     select:
-      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during,shift_extra_skills(skill_id))),responses(staff_id,shift_id,response)",
+      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during,shift_extra_skills(skill_id))),responses(staff_id,shift_id,response,gives_up_shift_id)",
     closed_at: "is.null",
     "absences.cancelled_at": "is.null",
     "absences.order": "during,id",
@@ -57,10 +57,11 @@ export async function getOpenRepair(): Promise<OpenRepair | null> {
     wanted: open.wanted_shifts
       .map(({ shifts: { id, during, ...needs } }) => ({ shiftId: id, skillIds: skillsOf(needs), range: parseRange(during) }))
       .sort((a, b) => a.range.start - b.range.start || (a.shiftId < b.shiftId ? -1 : 1)),
-    answers: open.responses.map(({ staff_id, shift_id, response }) => ({
+    answers: open.responses.map(({ staff_id, shift_id, response, gives_up_shift_id }) => ({
       staffId: staff_id,
       shiftId: shift_id,
       reply: response,
+      givesUp: gives_up_shift_id,
     })),
     covers: Object.fromEntries(covers.map(({ staff_id, covers }) => [staff_id, covers])),
   };
@@ -136,17 +137,49 @@ export const record = (
     [teamId, incidentId, JSON.stringify(steps)],
   );
 
-/** Nobody is needed for this person's shifts any more, apart from any they're still out for. */
-export const forgetCoverFor = (db: Db, teamId: string, incidentId: string, staffId: string) =>
+/** Whether whoever is on a shift is out for it. In the query around it, `r` is the answer and `place` the assignment. */
+const isOut = `exists (
+  select 1 from absences o where o.incident_id = r.incident_id and o.staff_id = place.staff_id
+    and o.during && place.during and o.cancelled_at is null
+)`;
+
+/**
+ * Drops every yes about these shifts, whether it was to work one or to give one up. If someone was
+ * giving up a shift to cover one of these, they keep it, so nobody is needed for that any more.
+ */
+export const forgetYeses = (db: Db, teamId: string, shiftIds: string[]) =>
   db.query(
-    `delete from responses r using assignments a
+    `with recursive yeses as (
+       select r.incident_id, r.shift_id, r.gives_up_shift_id from responses r
+       join incidents i on i.id = r.incident_id and i.closed_at is null
+       where r.team_id = $1 and r.response = 'yes'
+     ), over as (
+       select * from yeses where shift_id = any($2) or gives_up_shift_id = any($2)
+       union
+       select r.* from yeses r join over on over.gives_up_shift_id = r.shift_id
+       where not exists (select 1 from assignments place where place.shift_id = r.shift_id and ${isOut})
+     )
+     delete from responses r using over
+     where r.incident_id = over.incident_id and r.shift_id = over.shift_id and r.response = 'yes'`,
+    [teamId, shiftIds],
+  );
+
+/**
+ * For someone who can come in after all. Nobody is needed for their shifts, unless they're still
+ * out for one or are giving it up. They don't have to work anyone else's in return either.
+ */
+export async function forgetCoverFor(db: Db, teamId: string, incidentId: string, staffId: string) {
+  const { rows } = await db.query(
+    `select r.shift_id as "shiftId" from responses r
+     join incidents i on i.id = r.incident_id and i.closed_at is null
+     join assignments place on place.shift_id = r.shift_id
      where r.team_id = $1 and r.incident_id = $2 and r.response = 'yes'
-       and a.shift_id = r.shift_id and a.staff_id = $3 and not exists (
-         select 1 from absences o where o.incident_id = $2 and o.staff_id = $3
-           and o.cancelled_at is null and o.during && a.during
-       )`,
+       and (place.staff_id = $3 or r.staff_id = $3) and not ${isOut}
+       and not exists (select 1 from responses g where g.incident_id = $2 and g.gives_up_shift_id = r.shift_id)`,
     [teamId, incidentId, staffId],
   );
+  await forgetYeses(db, teamId, rows.map(({ shiftId }) => shiftId));
+}
 
 /** Stops looking for cover once nobody is out and no empty shift needs anyone. */
 export const closeIfDone = (db: Db, teamId: string) =>

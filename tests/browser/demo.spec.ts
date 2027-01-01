@@ -77,6 +77,10 @@ test("doesn't wait for an old search after undo", async ({ page }) => {
   }
   await page.getByText("Alex’s out on Monday").click();
   await expect(page.getByRole("heading", { name: "Fixed if 1 person says yes" })).toBeVisible({ timeout: 4000 });
+  // Alex is only out on Monday, so they could swap.
+  await page.getByText(/^Swap shifts with someone/).click();
+  await page.getByRole("group", { name: "Choose a swap" }).getByRole("radio").last().check();
+  await expect(page.getByText(/ and Alex swap shifts\.$/)).toBeVisible();
 });
 
 test("finds weak spots, plays one on a copy, and leaves the rota alone, with no network", async ({ page, context }) => {

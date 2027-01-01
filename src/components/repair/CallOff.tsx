@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cancelOut, stopLooking } from "@/lib/repairs";
+import { promisesFor } from "@/repair/calls";
 import type { Absence, LeftEmpty, Wanted } from "@/repair/saved";
 import { count, type Voice } from "@/repair/words";
 import { rangeWords } from "@/rota/time";
@@ -133,7 +134,7 @@ export function CallOff({
     );
   // Once there's nothing else to cover, nobody is needed at all.
   const isLast = all.length === 1 && all[0].ids.every((id) => picked.ids.includes(id));
-  const letDown = promised.flatMap((change) => (isLast || picked.isFor(change) ? nameOf(change.to) : []));
+  const letDown = promisesFor(promised, (change) => isLast || picked.isFor(change)).map(({ to }) => nameOf(to));
   return (
     <ConfirmDialog
       title={picked.title}

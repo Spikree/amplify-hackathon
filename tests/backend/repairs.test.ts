@@ -119,26 +119,39 @@ type Monday = Awaited<ReturnType<typeof monday>>;
 const incident = async () => (await getOpenRepair())!;
 const out = (staffId: string, shiftId: string, length: actions.OutInput["length"] = "shift") =>
   actions.markOut({ staffId, shiftId, length });
-const say = async (reply: actions.AnswerInput["reply"], staffId: string, ...shiftIds: string[]) =>
-  actions.saveAnswer({ incidentId: (await incident()).id, staffId, shiftIds, reply });
+/** What someone says about some shifts. With a swap, each can have a shift they'd give up for it. */
+const say = async (
+  reply: actions.AnswerInput["reply"],
+  staffId: string,
+  ...shifts: (string | actions.AnswerInput["asked"][number])[]
+) =>
+  actions.saveAnswer({
+    incidentId: (await incident()).id,
+    staffId,
+    asked: shifts.map((shift) => (typeof shift === "string" ? { shiftId: shift } : shift)),
+    reply,
+  });
 const saidSoFar = async () =>
   (await incident()).answers.map(({ staffId, shiftId, reply }) => [staffId, shiftId, reply]);
 const whoIsOn = async (week: string) =>
   Object.fromEntries((await getRota(week)).shifts.map(({ id, staffId }) => [id, staffId]));
 const version = async (week: string) => (await getRota(week)).versions[week];
 
-/** Marks Ana as out, and has Ben and Cal agree to swap. Gives back the repair, ready to apply. */
+/** Ben opens up for Ana if Cal takes the till. */
+const benIfCal = ({ open, till }: Pick<Monday, "open" | "till">) => [
+  { shiftId: open, staffId: mine.ben, givesUp: till },
+  { shiftId: till, staffId: mine.cal },
+];
+
+/** Marks Ana as out, and has Ben and Cal say yes. Gives back the repair, ready to apply. */
 async function agreedSwap({ week, open, till }: Monday): Promise<actions.RepairInput> {
   expect(await out(mine.ana, open)).toEqual(ok);
-  expect(await say("yes", mine.ben, open)).toEqual(ok);
+  expect(await say("yes", mine.ben, { shiftId: open, givesUp: till })).toEqual(ok);
   expect(await say("yes", mine.cal, till)).toEqual(ok);
   return {
     id: crypto.randomUUID(),
     incidentId: (await incident()).id,
-    changes: [
-      { shiftId: open, staffId: mine.ben },
-      { shiftId: till, staffId: mine.cal },
-    ],
+    changes: benIfCal({ open, till }),
     uncovered: [],
     versions: [{ week, version: await version(week) }],
     provenBest: true,
@@ -231,19 +244,7 @@ test("someone who is out can still cover at another time", async () => {
   expect(await say("yes", mine.ana, sunday)).toEqual(ok);
   expect(await say("yes", mine.ana, till)).toMatchObject({ message: "Ana is out then, so they can’t cover." });
   expect(await out(mine.ana, open, "day")).toEqual(ok);
-  expect(await say("yes", mine.ben, open)).toEqual(ok);
-  expect(await say("yes", mine.cal, till)).toEqual(ok);
-  expect(await saidSoFar()).toContainEqual([mine.ana, sunday, "yes"]);
-  const swap = {
-    id: crypto.randomUUID(),
-    incidentId: (await incident()).id,
-    changes: [[open, mine.ben], [till, mine.cal], [sunday, mine.ana]].map(([shiftId, staffId]) => ({ shiftId, staffId })),
-    uncovered: [],
-    versions: [{ week, version: await version(week) }],
-    provenBest: false,
-  };
-  expect(await actions.applyRepair(swap)).toEqual(ok);
-  expect(await whoIsOn(week)).toEqual({ [open]: mine.ben, [till]: mine.cal, [sunday]: mine.ana });
+  expect(await saidSoFar()).toEqual([[mine.ana, sunday, "yes"]]);
 });
 
 test("someone can only be out for a shift of their own that hasn't started", async () => {
@@ -386,12 +387,159 @@ test("a yes is for one exact shift, so changing it by hand means asking again", 
   const repair = await agreedSwap(cafe);
   const place = (await placeOf(cafe.week, cafe.till))!;
   await changeShifts({ week: cafe.week, changes: [{ before: place, after: { ...place, to: place.to + 60 } }] });
-  expect(await saidSoFar()).toEqual([[mine.ben, cafe.open, "yes"]]);
+  // Cal said yes to different hours, and Ben said yes to giving up different ones.
+  expect(await saidSoFar()).toEqual([]);
   expect(await actions.applyRepair(repair)).toMatchObject(no);
   const now = [{ week: cafe.week, version: await version(cafe.week) }];
   expect(await actions.applyRepair({ ...repair, versions: now })).toMatchObject({
     message: expect.stringContaining("Not everyone has said yes"),
   });
+});
+
+// ---------- Swapping shifts ----------
+
+/** Ana has the keys on Monday and Ben has them on Thursday. Ana is out on Monday, so they could swap. */
+async function couldSwap() {
+  const week = freshWeek();
+  const keys = { skillIds: [mine.keys] };
+  const [monday, thursday] = await add(week, { ...keys, staffId: mine.ana }, { ...keys, staffId: mine.ben, day: 3 });
+  expect(await out(mine.ana, monday)).toEqual(ok);
+  const cover = { shiftId: monday, givesUp: thursday };
+  const both = [{ ...cover, staffId: mine.ben }, { shiftId: thursday, staffId: mine.ana }];
+  const apply = async (changes: actions.RepairInput["changes"], uncovered: string[] = []) =>
+    actions.applyRepair({
+      id: crypto.randomUUID(),
+      incidentId: (await incident()).id,
+      changes,
+      uncovered,
+      versions: [{ week, version: await version(week) }],
+      provenBest: true,
+    });
+  return { week, monday, thursday, cover, both, apply };
+}
+const notEveryone = { message: expect.stringContaining("Not everyone has said yes") };
+
+test("two people swap shifts, once they've both agreed to it", async () => {
+  const { week, monday, thursday, cover, both, apply } = await couldSwap();
+  expect(await say("yes", mine.ben, cover)).toEqual(ok);
+  expect((await incident()).answers).toEqual([
+    { staffId: mine.ben, shiftId: monday, reply: "yes", givesUp: thursday },
+  ]);
+  // Ben agreed to swap, so they can't be left with both.
+  expect(await apply([{ shiftId: monday, staffId: mine.ben }])).toMatchObject(no);
+  expect(await apply([both[0]])).toMatchObject(no);
+  expect(await apply(both)).toMatchObject(notEveryone);
+  expect(await say("yes", mine.ana, thursday)).toEqual(ok);
+  expect(await apply(both)).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [monday]: mine.ben, [thursday]: mine.ana });
+  expect(await getOpenRepair()).toBeNull();
+});
+
+test("a yes to covering isn't a yes to swapping, until they say so", async () => {
+  const { week, monday, thursday, cover, both, apply } = await couldSwap();
+  await say("yes", mine.ben, monday);
+  await say("yes", mine.ana, thursday);
+  expect(await apply(both)).toMatchObject(notEveryone);
+  expect(await say("yes", mine.ben, cover)).toEqual(ok);
+  expect(await saidSoFar()).toHaveLength(2);
+  expect(await apply(both)).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [monday]: mine.ben, [thursday]: mine.ana });
+  // Saying no doesn't give anything up.
+  const again = await couldSwap();
+  await say("yes", mine.ben, again.cover);
+  expect(await say("no", mine.ben, again.cover)).toEqual(ok);
+  expect((await incident()).answers).toMatchObject([{ reply: "no", givesUp: null }]);
+});
+
+test("someone can only give up a shift of their own that hasn't started", async () => {
+  const { week, monday, thursday } = await couldSwap();
+  const [friday, saturday] = await add(week, { staffId: mine.cal, day: 4 }, { staffId: null, day: 5 });
+  for (const givesUp of [friday, saturday, monday, crypto.randomUUID()])
+    expect([givesUp, await say("yes", mine.ben, { shiftId: monday, givesUp })]).toMatchObject([givesUp, no]);
+  // Or one shift for two others.
+  const twice = [monday, saturday].map((shiftId) => ({ shiftId, givesUp: thursday }));
+  expect(await say("yes", mine.ben, ...twice)).toMatchObject(no);
+  await inTransaction(async (db) => {
+    for (const table of ["shifts where id", "assignments where shift_id"]) {
+      const [name, where] = table.split(" where ");
+      await db.query(`update ${name} set during = tstzrange(now() - interval '1 hour', now() + interval '1 hour') where ${where} = $1`, [thursday]);
+    }
+  });
+  expect(await say("yes", mine.ben, { shiftId: monday, givesUp: thursday })).toMatchObject({ message: expect.stringContaining("started") });
+  expect(await saidSoFar()).toEqual([]);
+});
+
+test("a swap is off if either shift is changed by hand", async () => {
+  for (const which of ["monday", "thursday"] as const)
+    for (const remove of [false, true]) {
+      const { week, cover, ...shifts } = await couldSwap();
+      await say("yes", mine.ben, cover);
+      await say("yes", mine.ana, shifts.thursday);
+      const [spare] = await add(week, { staffId: null, day: 5 });
+      await actions.wantCover([spare]);
+      await say("yes", mine.cal, spare);
+      const before = (await placeOf(week, shifts[which]))!;
+      expect(await changeShifts({ week, changes: [{ before, after: remove ? null : { ...before, to: before.to - 60 } }] })).toEqual(ok);
+      expect([which, remove, await saidSoFar()]).toEqual([which, remove, [[mine.cal, spare, "yes"]]]);
+      await actions.stopLooking([spare]);
+      await actions.cancelOut((await incident()).out.map(({ id }) => id));
+    }
+});
+
+test("nobody owes a shift in return once cover isn't needed", async () => {
+  const { week, cover, thursday } = await couldSwap();
+  const [tuesday, spare] = await add(week, { staffId: mine.cal, day: 1 }, { staffId: null, day: 5 });
+  const [ana] = (await incident()).out;
+  // Cal is out on Tuesday too, and Ana says they can do that one.
+  await out(mine.cal, tuesday);
+  const forCal = [mine.ana, tuesday, "yes"];
+  await say("yes", mine.ana, tuesday, thursday);
+  await say("yes", mine.ben, cover);
+  expect(await actions.cancelOut([ana.id])).toEqual(ok);
+  expect(await saidSoFar()).toEqual([forCal]);
+
+  // The same when Ben hasn't answered yet.
+  await out(mine.ana, cover.shiftId);
+  await say("yes", mine.ana, thursday);
+  await actions.cancelOut([(await incident()).out.find(({ staffId }) => staffId === mine.ana)!.id]);
+  expect(await saidSoFar()).toEqual([forCal]);
+
+  // Or for an empty shift that can stay empty.
+  await actions.wantCover([spare]);
+  await say("yes", mine.ben, { shiftId: spare, givesUp: thursday });
+  await say("yes", mine.ana, thursday);
+  expect(await actions.stopLooking([spare])).toEqual(ok);
+  expect(await saidSoFar()).toEqual([forCal]);
+});
+
+test("coming back in after one repair leaves what was agreed for the next one alone", async () => {
+  const { week, monday, thursday } = await couldSwap();
+  const [tuesday] = await add(week, { staffId: mine.cal, day: 1 });
+  await out(mine.cal, tuesday);
+  await say("yes", mine.ben, monday);
+  await say("yes", mine.ana, tuesday);
+  const first = await incident();
+  const changes = [{ shiftId: monday, staffId: mine.ben }, { shiftId: tuesday, staffId: mine.ana }];
+  const versions = [{ week, version: await version(week) }];
+  const repair = { id: crypto.randomUUID(), incidentId: first.id, changes, uncovered: [], versions, provenBest: true };
+  expect(await actions.applyRepair(repair)).toEqual(ok);
+
+  // Now Ben is out on Thursday, and Ana would do that instead of the Tuesday they took on.
+  await out(mine.ben, thursday);
+  await say("yes", mine.ana, { shiftId: thursday, givesUp: tuesday });
+  const [ana] = first.out.filter(({ staffId }) => staffId === mine.ana);
+  expect(await actions.cancelOut([ana.id])).toEqual(ok);
+  expect(await saidSoFar()).toEqual([[mine.ana, thursday, "yes"]]);
+});
+
+test("a shift someone gave up can be left empty, and isn't theirs to come back to", async () => {
+  const { week, monday, thursday, cover, both, apply } = await couldSwap();
+  await say("yes", mine.ben, cover);
+  const { id } = await incident();
+  expect(await apply([both[0]], [thursday])).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [monday]: mine.ben, [thursday]: null });
+  expect(await getLeftEmpty([id])).toEqual([]);
+  expect((await getPastRepairs())[0].steps.at(-1)).toMatchObject({ kind: "left_empty", staffId: null, shiftIds: [thursday] });
 });
 
 // ---------- Changing the rota ----------
@@ -487,15 +635,12 @@ test("leaves a shift empty when nobody can cover it", async () => {
   const cafe = await monday();
   const [late] = await add(cafe.week, { staffId: mine.ana, skillIds: [mine.keys], day: 1 });
   await out(mine.ana, cafe.open, "week");
-  await say("yes", mine.ben, cafe.open);
+  await say("yes", mine.ben, { shiftId: cafe.open, givesUp: cafe.till });
   await say("yes", mine.cal, cafe.till);
   const repair = {
     id: crypto.randomUUID(),
     incidentId: (await incident()).id,
-    changes: [
-      { shiftId: cafe.open, staffId: mine.ben },
-      { shiftId: cafe.till, staffId: mine.cal },
-    ],
+    changes: benIfCal(cafe),
     uncovered: [] as string[],
     versions: [{ week: cafe.week, version: await version(cafe.week) }],
     provenBest: false,
@@ -783,10 +928,17 @@ test("removing someone takes them out of the repair", async () => {
     return (await team()).staff.find(({ display_name }) => display_name === name)!.id;
   };
   const [dev, eve] = [await person("Dev"), await person("Eve")];
-  const [shift, second] = await add(week, { staffId: dev, day: 2 }, { staffId: mine.ana, day: 3 });
+  const [shift, second, eves] = await add(
+    week,
+    { staffId: dev, day: 2 },
+    { staffId: mine.ana, day: 3 },
+    { staffId: eve, day: 4 },
+  );
   await out(dev, shift);
   await out(mine.ana, second);
-  await say("yes", eve, shift);
+  // Dev and Eve were going to swap.
+  await say("yes", eve, { shiftId: shift, givesUp: eves });
+  await say("yes", dev, eves);
   expect(await removePerson(eve)).toEqual(ok);
   expect(await saidSoFar()).toEqual([]);
   expect(await removePerson(dev)).toEqual(ok);
@@ -824,14 +976,14 @@ test("won't read or touch another team's repair", async () => {
   await changeShifts({ week, changes: [spare, unwanted].map((id) => ({ before: null, after: { id, ...empty } })) });
   expect(await actions.wantCover([spare])).toEqual(ok);
   const { id: incidentId, out: [absence] } = await incident();
-  await say("yes", theirs.ben, open);
+  await say("yes", theirs.ben, { shiftId: open, givesUp: till });
   await say("yes", theirs.cal, till);
   const everything = async () => [await getRota(week), await getOpenRepair(), await getPastRepairs(), await team()];
   const before = await everything();
   const repair = {
     id: crypto.randomUUID(),
     incidentId,
-    changes: [{ shiftId: open, staffId: theirs.ben }, { shiftId: till, staffId: theirs.cal }],
+    changes: [{ shiftId: open, staffId: theirs.ben, givesUp: till }, { shiftId: till, staffId: theirs.cal }],
     uncovered: [],
     versions: [{ week, version: 1 }],
     provenBest: true,
@@ -845,7 +997,7 @@ test("won't read or touch another team's repair", async () => {
     actions.cancelOut([absence.id]),
     actions.wantCover([unwanted]),
     actions.stopLooking([spare]),
-    actions.saveAnswer({ incidentId, staffId: theirs.ben, shiftIds: [till], reply: "no" }),
+    actions.saveAnswer({ incidentId, staffId: theirs.ben, asked: [{ shiftId: till }], reply: "no" }),
     actions.takeBack({ incidentId, staffId: theirs.ben, reply: "yes" }),
     actions.startAgain(incidentId),
     actions.applyRepair(repair),
@@ -858,6 +1010,7 @@ test("won't read or touch another team's repair", async () => {
   for (const attempt of attempts()) expect(await attempt).toMatchObject(no);
   expect(await say("yes", theirs.ben, cafe.open)).toMatchObject(no);
   expect(await say("yes", mine.ben, till)).toMatchObject(no);
+  expect(await say("yes", mine.ben, { shiftId: cafe.open, givesUp: till })).toMatchObject(no);
   expect(await actions.applyRepair({ ...repair, incidentId: own.id })).toMatchObject(no);
   expect(await actions.applyRepair({ ...repair, incidentId: own.id, changes: [], uncovered: [open] })).toMatchObject(no);
   expect(await incident()).toEqual(own);
@@ -901,7 +1054,7 @@ test("refuses anything that isn't what it asked for", async () => {
   const { incidentId } = repair;
   const before = [await getRota(cafe.week), await getOpenRepair()];
   const uuid = crypto.randomUUID();
-  const answer = { incidentId, staffId: mine.ben, shiftIds: [cafe.open], reply: "yes" as const };
+  const answer = { incidentId, staffId: mine.ben, asked: [{ shiftId: cafe.open }], reply: "yes" as const };
   for (const bad of ["", null, undefined, 7, {}, [], ["x"], "x".repeat(300), "'; drop table shifts; --", uuid] as never[]) {
     const calls = [
       actions.markOut(bad),
@@ -910,8 +1063,9 @@ test("refuses anything that isn't what it asked for", async () => {
       ),
       ...[actions.cancelOut, actions.wantCover, actions.stopLooking].flatMap((action) => [action(bad), action([bad])]),
       actions.saveAnswer(bad),
-      ...["incidentId", "staffId", "shiftIds", "reply"].map((field) => actions.saveAnswer({ ...answer, [field]: bad })),
-      actions.saveAnswer({ ...answer, shiftIds: [cafe.open, bad] }),
+      ...["incidentId", "staffId", "asked", "reply"].map((field) => actions.saveAnswer({ ...answer, [field]: bad })),
+      actions.saveAnswer({ ...answer, asked: [{ shiftId: cafe.open }, bad] }),
+      actions.saveAnswer({ ...answer, asked: [{ shiftId: bad }] }),
       actions.takeBack(bad),
       ...["incidentId", "staffId", "reply"].map((field) =>
         actions.takeBack({ incidentId, staffId: mine.ben, reply: "yes", [field]: bad }),
@@ -924,6 +1078,13 @@ test("refuses anything that isn't what it asked for", async () => {
       actions.applyRepair({ ...repair, changes: [bad] }),
       actions.applyRepair({ ...repair, changes: [{ shiftId: bad, staffId: mine.ben }] }),
       actions.applyRepair({ ...repair, changes: [{ shiftId: cafe.open, staffId: bad }] }),
+      // Leaving out what's given up is allowed. Anything else has to be a shift.
+      ...(bad === undefined
+        ? []
+        : [
+            actions.saveAnswer({ ...answer, asked: [{ shiftId: cafe.open, givesUp: bad }] }),
+            actions.applyRepair({ ...repair, changes: [{ ...repair.changes[0], givesUp: bad }, repair.changes[1]] }),
+          ]),
       actions.applyRepair({ ...repair, versions: [{ week: bad, version: 1 }] }),
       actions.applyRepair({ ...repair, versions: [{ week: cafe.week, version: bad }] }),
     ];
@@ -941,7 +1102,7 @@ test("sends everyone without a login to log in", async () => {
     () => actions.cancelOut([uuid]),
     () => actions.wantCover([uuid]),
     () => actions.stopLooking([uuid]),
-    () => actions.saveAnswer({ incidentId: uuid, staffId: uuid, shiftIds: [uuid], reply: "yes" }),
+    () => actions.saveAnswer({ incidentId: uuid, staffId: uuid, asked: [{ shiftId: uuid }], reply: "yes" }),
     () => actions.takeBack({ incidentId: uuid, staffId: uuid, reply: "yes" }),
     () => actions.startAgain(uuid),
     () => actions.applyRepair({ id: uuid, incidentId: uuid, changes: [], uncovered: [], versions: [], provenBest: true }),

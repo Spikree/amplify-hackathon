@@ -36,6 +36,8 @@ export function pairRule(a: Range, b: Range, minRestMinutes: number): RuleCode |
 /** Reasons someone can't take a shift that no swap could fix. */
 export function fixedRules(staff: Staff, shift: Shift, input: SolveInput): RuleCode[] {
   const found: RuleCode[] = [];
+  if (input.lockedChanges.some(({ to, givesUp }) => to === staff.id && givesUp === shift.id))
+    found.push("GIVEN_UP");
   // A yes still counts once the shift has started, or if they said no to a different one.
   if (!agreedTo(input, shift.id).some(({ to }) => to === staff.id)) {
     if (hasStarted(shift, input.now)) found.push("ALREADY_STARTED");
@@ -90,12 +92,20 @@ export function openings(input: SolveInput) {
   };
 }
 
+/** Every shift a repair has to deal with: the openings, and any that people have agreed to give up. */
+export const toCover = (input: SolveInput): Id[] => [
+  ...new Set([...openings(input).shiftIds, ...input.lockedChanges.flatMap(({ givesUp }) => givesUp ?? [])]),
+];
+
 /**
  * People who only get a shift when nobody else can take it. Whoever is out is one of them: they
  * might manage a shift at another time.
  */
 export const lastResorts = (input: SolveInput) =>
   new Set([...input.lastResortIds, ...openings(input).staffIds]);
+
+/** Rules about one repair, which say nothing about the rota. */
+const aboutRepairs: RuleCode[] = ["ALREADY_STARTED", "ABSENT", "EXCLUDED", "GIVEN_UP"];
 
 /** Rules the rota breaks already. They are shown, but never stop a repair. */
 export function rotaWarnings(input: SolveInput): Blocker[] {
@@ -106,7 +116,7 @@ export function rotaWarnings(input: SolveInput): Blocker[] {
       .flatMap(({ shiftId }) => byId.get(shiftId) ?? []);
     return own.flatMap((shift) =>
       gainRules(staff, shift, own.filter((other) => other !== shift), input)
-        .filter((rule) => rule !== "ALREADY_STARTED" && rule !== "ABSENT" && rule !== "EXCLUDED")
+        .filter((rule) => !aboutRepairs.includes(rule))
         .map((rule) => ({ staffId: staff.id, shiftId: shift.id, rule })),
     );
   });

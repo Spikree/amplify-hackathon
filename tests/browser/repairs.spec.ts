@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { backendUrl } from "../local-backend";
-import { addShifts, fillHours, nextWeek, saved, start } from "./cornerCafe";
+import { addShifts, addSunday, fillHours, nextWeek, saved, start } from "./cornerCafe";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
 
@@ -172,9 +172,54 @@ test("finds someone for an empty shift, or stops looking", async ({ page, isMobi
   await expect(monday).not.toContainText("Nobody yet");
 });
 
+test("turns a yes into a swap, and keeps it after a reload until they've both agreed", async ({ page, isMobile }) => {
+  const email = await start(page);
+  addShifts(email);
+  addSunday(email);
+  const dialog = page.getByRole("dialog");
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  await page.getByRole("button", { name: "Someone’s out" }).click();
+  await dialog.getByRole("button", { name: /^Ana/ }).click();
+  await saved(page, () => dialog.getByRole("button", { name: "Find cover" }).click());
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 1 person says yes" })).toBeVisible();
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+
+  // Ben would do both. Ana is only out on Monday, so they could do Ben's Sunday in return.
+  await panel(page).getByText(/^Swap shifts with someone \(1\)/).click();
+  const swap = panel(page).getByRole("radio", { name: "Ben Ana takes their Till on Sunday, 9am to 5pm." });
+  await swap.check();
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 2 people say yes" })).toBeVisible();
+  await expect(panel(page).getByText("Ben and Ana swap shifts.")).toBeVisible();
+  await expect(panel(page).getByText("Already said yes to Till on Monday, 9am to 5pm.")).toBeVisible();
+  await expect(page.getByText("Ana works Till on Sunday, 9am to 5pm, instead of Ben.")).toBeVisible();
+  await noSideways(page);
+
+  // There's a way back, and Ben's yes to covering still counts.
+  await panel(page).getByRole("radio", { name: "No swap" }).check();
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "true");
+  await swap.check();
+
+  const change = panel(page).getByRole("button", { name: "Change the rota" });
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "false");
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+  await expect(change).toHaveAttribute("aria-disabled", "true");
+  await page.reload();
+  await expect(panel(page).getByText("Ben and Ana swap shifts.")).toBeVisible();
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "true");
+  await saved(page, () => said(page, "Ana", "Said yes").click());
+  await saved(page, () => change.click());
+  await expect(page.getByText("Rota changed. That’s all covered.")).toBeVisible();
+  const on = (day: string) => page.getByRole("button", { name: new RegExp(`^(Warning)?(Keys and )?Till on ${day}, 9am to 5pm`) });
+  await expect(on("Monday")).toContainText("Ben");
+  if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Sun" }).click();
+  await expect(on("Sunday")).toContainText("Ana");
+  await expect(on("Sunday")).not.toContainText("Ben");
+});
+
 test("asks before it takes someone off their own shift, and adding someone fills the gap", async ({ page, isMobile }) => {
   const email = await start(page);
   addShifts(email);
+  addSunday(email);
   fillHours(email);
   const dialog = page.getByRole("dialog");
   const findCover = async (length: string) => {

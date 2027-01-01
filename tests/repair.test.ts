@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { askedAbout, callList, chosenRepair, givenUpIn, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
-import { skillJobs, solverInput, whoIsOut, type Answer } from "@/repair/saved";
+import {
+  askedAbout,
+  callList,
+  chosenRepair,
+  givenUpIn,
+  indexOf,
+  keyOf,
+  optionsFor,
+  promisesFor,
+  readyToApply,
+  tradesIn,
+  type Arranging,
+} from "@/repair/calls";
+import { skillJobs, solverInput, whoIsOut, withAnswer, type Answer } from "@/repair/saved";
 import { aboutWords, changeWords, needWords, resultWords, stepWords, teamVoice } from "@/repair/team";
-import { askFor, duration, giveUpWords, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import {
+  askFor,
+  duration,
+  giveUpWords,
+  inOrder,
+  swapWords,
+  together,
+  whyNobody,
+  whyThem,
+  type Voice,
+} from "@/repair/words";
 import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
 import { plan } from "@/solver/plan";
 import { openings } from "@/solver/rules";
@@ -17,13 +39,19 @@ const repair = (...changes: Change[]): Repair => ({
   reasons: [],
 });
 
+/** Two people swap: `to` covers for Ana, who works `back` in return. */
+const swapOf = (shiftId: Id, to: Id, back: Id): Change[] => [
+  { ...change(shiftId, to), givesUp: back },
+  change(back, "ana", to),
+];
+
 describe("who to call", () => {
-  const starts: Record<Id, number> = { late: 3, early: 1, noon: 2 };
+  const starts: Record<Id, number> = { late: 3, early: 1, noon: 2, "cal's": 4, "ben's": 5 };
   const startOf = (id: Id) => starts[id];
   const best = repair(change("late", "ben"), change("early", "cal"), change("noon", "ben"));
   const other = repair(change("late", "ben"), change("early", "ben"), change("noon", "ben"));
   const arranging = (over: Partial<Arranging> = {}): Arranging => ({
-    plan: { result: { best, alternatives: [other], provenBest: true, blockers: [], lockedConflict: false } },
+    plan: { result: { best, alternatives: [other], provenBest: true, blockers: [], lockedConflict: false }, swaps: [] },
     planning: false,
     chosen: 0,
     agreed: [],
@@ -48,10 +76,50 @@ describe("who to call", () => {
 
   it("only offers repairs that keep every promise", () => {
     expect(optionsFor(arranging()).map(({ index }) => index)).toEqual([0, 1]);
-    expect(optionsFor(arranging({ agreed: [change("early", "cal")] }))).toEqual([{ repair: best, index: 0 }]);
+    expect(optionsFor(arranging({ agreed: [change("early", "cal")] }))).toEqual([{ repair: best, index: 0, isSwap: false }]);
     const second = arranging({ chosen: 1, agreed: [change("early", "ben")] });
-    expect(optionsFor(second)).toEqual([{ repair: other, index: 1 }]);
+    expect(optionsFor(second)).toEqual([{ repair: other, index: 1, isSwap: false }]);
     expect(chosenRepair(second)).toBe(other);
+  });
+
+  it("can turn a yes into a swap, but has to ask them again", () => {
+    const swaps = [repair(...swapOf("early", "cal", "cal's")), repair(...swapOf("early", "ben", "ben's"))];
+    const swapping = (over: Partial<Arranging>) => {
+      const made = arranging(over);
+      return { ...made, plan: { ...made.plan!, swaps } };
+    };
+    const left = (agreed: Change[]) => optionsFor(swapping({ agreed })).map(({ index }) => index);
+    expect(optionsFor(swapping({})).map(({ isSwap }) => isSwap)).toEqual([false, false, true, true]);
+    // The best repair can be a swap too.
+    const needed = { ...arranging().plan!.result, best: swaps[0] };
+    expect(optionsFor(arranging({ plan: { result: needed, swaps: [] } }))[0].isSwap).toBe(true);
+    // Cal has said they'll cover. They haven't heard that Ana could work one of theirs.
+    const promised = swapping({ agreed: [change("early", "cal")], chosen: 2 });
+    expect(left(promised.agreed)).toEqual([0, 2]);
+    const [cal, ana] = callList(promised, startOf);
+    expect(cal).toMatchObject({ staffId: "cal", toAsk: cal.changes, saidYes: cal.changes });
+    expect(ana).toMatchObject({ staffId: "ana", toAsk: [change("cal's", "ana", "cal")], saidYes: [] });
+    expect(readyToApply(swapping({ chosen: 2, agreed: [change("early", "cal"), change("cal's", "ana", "cal")] }))).toBe(false);
+    // A yes to the swap isn't a yes to covering and keeping their own shift.
+    expect(left([swaps[0].changes[0]])).toEqual([0, 2]);
+    expect(readyToApply(swapping({ chosen: 2, agreed: swaps[0].changes }))).toBe(true);
+    expect(readyToApply(swapping({ chosen: 0, agreed: [swaps[0].changes[0], ...best.changes.slice(2)] }))).toBe(false);
+  });
+
+  it("finds the one that was picked again in a new plan", () => {
+    const { plan } = arranging();
+    expect(indexOf(plan!, keyOf(other))).toBe(1);
+    expect(indexOf(plan!, null)).toBe(0);
+    expect(indexOf({ ...plan!, result: { ...plan!.result, alternatives: [] } }, keyOf(other))).toBe(0);
+    expect(keyOf({ ...other, uncoveredShiftIds: ["noon"] })).not.toBe(keyOf(other));
+  });
+
+  it("knows who's let down when cover isn't needed after all", () => {
+    const [cover, back] = swapOf("early", "ben", "ben's");
+    const agreed = [back, cover, change("noon", "cal")];
+    expect(promisesFor(agreed, ({ shiftId }) => shiftId === "early")).toEqual([cover, back]);
+    expect(promisesFor(agreed, ({ shiftId }) => shiftId === "noon")).toEqual([change("noon", "cal")]);
+    expect(promisesFor(agreed, () => true)).toHaveLength(3);
   });
 
   it("is ready only when everyone in it has said yes", () => {
@@ -125,6 +193,34 @@ describe("what the solver is asked", () => {
       [said("ben", "yes"), said("ben", "yes", "gone"), said("ana", "yes", "tue")],
     );
     expect(lockedChanges).toEqual([change("mon", "ben")]);
+  });
+
+  it("remembers what someone would give up, while it's still theirs", () => {
+    const own = { ...shifts[1], id: "fri", staffId: "ben", ...range(105, 113) };
+    const people = [person("ana"), person("ben")];
+    const asking = (staffId: Id | null, givesUp = "fri") =>
+      solverInput({
+        team: team(...people),
+        shifts: [...shifts, { ...own, staffId }],
+        repair: {
+          out: [{ id: "a", staffId: "ana", range: range(9, 17) }],
+          wanted: [],
+          answers: withAnswer([], "ben", [{ shiftId: "mon", givesUp }], "yes"),
+          covers: {},
+        },
+        now: at(0),
+      }).lockedChanges;
+    expect(asking("ben")).toEqual([{ ...change("mon", "ben"), givesUp: "fri" }]);
+    expect(asking("ana")).toEqual([change("mon", "ben")]);
+    expect(asking(null)).toEqual([change("mon", "ben")]);
+  });
+
+  it("keeps only the newest answer about each shift", () => {
+    const first = withAnswer([], "ben", [{ shiftId: "mon", givesUp: "fri" }, { shiftId: "tue" }], "yes");
+    expect(first).toMatchObject([{ shiftId: "mon", reply: "yes", givesUp: "fri" }, { shiftId: "tue", reply: "yes" }]);
+    const second = withAnswer(first, "ben", [{ shiftId: "mon", givesUp: "fri" }], "no");
+    expect(second).toEqual([first[1], { staffId: "ben", shiftId: "mon", reply: "no", givesUp: null }]);
+    expect(withAnswer(first, "cal", [{ shiftId: "mon" }], "no")).toHaveLength(3);
   });
 
   it("makes each skill a shift needs one person's job", () => {
@@ -300,7 +396,7 @@ describe("words", () => {
     expect(giveUpWords(voice, givenUp, moves.changes)).toEqual({
       title: `Take BEN off ${voice.shiftName("tue")}?`,
       lines: [
-        `BEN can’t do both, so to cover ${voice.shiftName("mon")} they’d come off ${voice.shiftName("tue")}. Nobody can take that, so it would be empty.`,
+        `To cover ${voice.shiftName("mon")}, BEN comes off ${voice.shiftName("tue")}. Nobody can take that, so it would be empty.`,
       ],
     });
     expect(askFor(voice, moves.changes, moves.changes, "ben", givenUp)).toEqual([
@@ -308,6 +404,32 @@ describe("words", () => {
       `They come off ${voice.shiftName("tue")}, and nobody takes it.`,
     ]);
     expect(askFor(voice, moves.changes, moves.changes, "ben")).toHaveLength(1);
+  });
+
+  it("says what a swap would be", () => {
+    const swap = swapOf("mon", "ben", "tue");
+    expect(tradesIn(repair(...swap))).toEqual([{ cover: swap[0], back: swap[1] }]);
+    expect(swapWords(voice, repair(...swap))).toEqual({
+      askedIds: ["ben"],
+      name: "BEN",
+      returning: ["ANA"],
+      title: "BEN and ANA swap shifts.",
+      lines: [`ANA takes their ${voice.shiftName("tue")}.`],
+    });
+    // With more to cover, it says which shift they're swapping, and who else is needed.
+    expect(swapWords(voice, repair(change("wed", "cal"), ...swap)).lines).toEqual([
+      `Covers ${voice.shiftName("mon")}.`,
+      `ANA takes their ${voice.shiftName("tue")}.`,
+      "Also needs CAL.",
+    ]);
+    // Two people who are each out for one shift can work each other's.
+    expect(tradesIn(repair(change("mon", "ben"), change("tue", "ana", "ben")))).toHaveLength(1);
+    // Covering for someone who covers for someone else isn't a swap.
+    expect(tradesIn(repair({ ...change("mon", "ben"), givesUp: "tue" }, change("tue", "cal", "ben")))).toEqual([]);
+    expect(askFor(voice, [swap[0]], swap, "ben")).toEqual([
+      `Work ${voice.shiftName("mon")}.`,
+      `ANA takes their ${voice.shiftName("tue")}.`,
+    ]);
   });
 
   it("says why someone was picked, and why nobody can", () => {

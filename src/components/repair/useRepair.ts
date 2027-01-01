@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, us
 import { toast } from "sonner";
 import { tryChange } from "@/components/team/useSave";
 import { applyRepair, saveAnswer, startAgain, takeBack } from "@/lib/repairs";
-import { askedAbout, callList, chosenRepair, isIn, type Arranging } from "@/repair/calls";
+import { askedAbout, callList, chosenRepair, fits, indexOf, isIn, keyOf, type Arranging } from "@/repair/calls";
 import { solverInput, withAnswer, type Answer, type OpenRepair, type Reply } from "@/repair/saved";
 import { count } from "@/repair/words";
 import type { RotaShift, RotaTeam } from "@/rota/week";
@@ -76,15 +76,17 @@ export function useRepair({
   }, [input, opened]);
 
   const [found, setFound] = useState<Found>();
-  const changes = (found && chosenRepair({ ...found, agreed, planning: false, noAnswer: [] })?.changes) ?? [];
+  const changes = (found && chosenRepair(found)?.changes) ?? [];
   /** A yes doesn't need a new repair, unless it's to something else or it was undone. */
   const stale =
     !found ||
     found.question !== question ||
-    !found.agreed.every(isIn(agreed)) ||
-    !agreed.every((change) => isIn(found.agreed)(change) || isIn(changes)(change)) ||
+    !found.agreed.every(fits(agreed)) ||
+    !agreed.every((change) => isIn(found.agreed)(change) || fits(changes)(change)) ||
     changes.some((change) => isLate(change.shiftId) && !isIn(agreed)(change));
 
+  /** Where this tab keeps the repair the manager picked, so a reload or a new search finds it again. */
+  const picked = `picked ${repair.id}`;
   const solver = useRef<ReturnType<typeof createSolver>>(undefined);
   useEffect(() => {
     const made = createSolver();
@@ -92,7 +94,9 @@ export function useRepair({
     return made.close;
   }, []);
   const ask = useEffectEvent(() =>
-    solver.current?.ask(input, (plan, refining) => setFound({ question, agreed, plan, refining, chosen: 0 })),
+    solver.current?.ask(input, (plan, refining) =>
+      setFound({ question, agreed, plan, refining, chosen: indexOf(plan, sessionStorage.getItem(picked)) }),
+    ),
   );
   const promises = JSON.stringify(agreed);
   useEffect(() => {
@@ -129,7 +133,7 @@ export function useRepair({
         applyRepair({
           id,
           incidentId: repair.id,
-          changes: chosen.changes.map(({ shiftId, to }) => ({ shiftId, staffId: to })),
+          changes: chosen.changes.map(({ shiftId, to, givesUp }) => ({ shiftId, staffId: to, givesUp })),
           uncovered: chosen.uncoveredShiftIds,
           versions: Object.entries(versions).map(([week, version]) => ({ week, version })),
           provenBest,
@@ -151,23 +155,32 @@ export function useRepair({
   }
 
   const act: Act = (action) => {
-    if (action.type === "choose") return settle(action.index);
+    if (action.type === "choose") {
+      const pick = chosenRepair({ plan: found?.plan, chosen: action.index });
+      if (pick && action.index) sessionStorage.setItem(picked, keyOf(pick));
+      else sessionStorage.removeItem(picked);
+      return settle(action.index);
+    }
     settle();
     if (action.type === "reply") {
       const { staffId, reply } = action;
       const call = calls.find((call) => call.staffId === staffId);
       if (!call) return;
-      const shiftIds = askedAbout(call).map(({ shiftId }) => shiftId);
+      const asked = askedAbout(call).map(({ shiftId, givesUp }) => ({ shiftId, givesUp }));
+      // Without them, it's back to whatever is best now.
+      if (reply !== "yes") sessionStorage.removeItem(picked);
       return send(
-        () => saveAnswer({ incidentId: repair.id, staffId, shiftIds, reply }),
-        (answers) => withAnswer(answers, staffId, shiftIds, reply),
+        () => saveAnswer({ incidentId: repair.id, staffId, asked, reply }),
+        (answers) => withAnswer(answers, staffId, asked, reply),
       );
     }
-    if (action.type === "drop_promises")
+    if (action.type === "drop_promises") {
+      sessionStorage.removeItem(picked);
       return send(
         () => startAgain(repair.id),
         (answers) => answers.filter(({ reply }) => reply !== "yes"),
       );
+    }
     const chosen = chosenRepair(arranging);
     if (chosen) apply(chosen, arranging.plan!.result.provenBest);
   };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Names } from "@/components/team/ShowMore";
 import {
@@ -22,7 +22,16 @@ import {
   type GivenUp,
 } from "@/repair/calls";
 import type { Reply } from "@/repair/saved";
-import { askFor, count, giveUpWords, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import {
+  askFor,
+  count,
+  giveUpWords,
+  swapWords,
+  together,
+  whyNobody,
+  whyThem,
+  type Voice,
+} from "@/repair/words";
 import { list } from "@/rota/week";
 import type { Id, Repair } from "@/solver/types";
 
@@ -65,6 +74,26 @@ export function RepairPanel({
 
   const { provenBest, blockers } = plan.result;
   const options = optionsFor(arranging);
+  /** The best one is in both lists, so there's always a way back to it. */
+  const ways = options.filter(({ index, isSwap }) => index === 0 || !isSwap);
+  const swaps = options.filter(({ index, isSwap }) => index === 0 || isSwap);
+  const isSwap = options.some((option) => option.index === chosen && option.isSwap);
+  /** How many more there are in a list than what's chosen now, or the best one. */
+  const more = (list: typeof options) => {
+    const current = list.some(({ index }) => index === chosen) ? chosen : 0;
+    return list.filter(({ index }) => index !== current).length;
+  };
+  /** Who is swapping, and how good this repair is. */
+  const about = [
+    isSwap && swapWords(voice, repair).title,
+    chosen > 0
+      ? !isSwap && "Another way to do it."
+      : provenBest
+        ? "The least disruptive repair there is."
+        : arranging.refining
+          ? "The best found so far. Still checking for a better one."
+          : "The best found so far. There may be a better one.",
+  ];
   const waiting = calls.filter(({ toAsk }) => toAsk.length).length;
   const ready = readyToApply(arranging) && !busy;
   const open = repair.uncoveredShiftIds;
@@ -84,6 +113,11 @@ export function RepairPanel({
   /** What choosing it would cost, so it's clear before it's chosen. */
   const emptiedBy = (other: Repair) =>
     list(voice.shiftNames(givenUpIn(other, comesOff).map(({ shiftId }) => shiftId)));
+  const leavesEmpty = (other: Repair) =>
+    emptiedBy(other) && <span className="block text-sm text-destructive">Leaves {emptiedBy(other)} empty</span>;
+  const choose = (index: number) => act({ type: "choose", index });
+  /** Whoever is out, and so would be the one to work a shift in return. */
+  const returning = [...new Set(swaps.flatMap(({ repair }) => swapWords(voice, repair).returning))];
 
   return (
     // Only fades if a new repair takes long enough to notice.
@@ -101,17 +135,7 @@ export function RepairPanel({
                 ? "This covers part of it"
                 : `Fixed if ${people === 1 ? "1 person says" : `${people} people say`} yes`}
         </h2>
-        {people > 0 && (
-          <p className="pt-1 text-muted-foreground">
-            {chosen > 0
-              ? "Another way to do it."
-              : provenBest
-                ? "The least disruptive repair there is."
-                : arranging.refining
-                  ? "The best found so far. Still checking for a better one."
-                  : "The best found so far. There may be a better one."}
-          </p>
-        )}
+        {people > 0 && <p className="pt-1 text-muted-foreground">{about.filter(Boolean).join(" ")}</p>}
       </div>
 
       {plan.withoutPromises && (
@@ -148,7 +172,7 @@ export function RepairPanel({
       {calls.length > 0 && (
         <div>
           <h3 className="font-semibold">Who to call</h3>
-          {!calls.every(({ staffId }) => contactOf(staffId).canAsk) && (
+          {chosen <= plan.result.alternatives.length && !calls.every(({ staffId }) => contactOf(staffId).canAsk) && (
             <p className="pt-1 leading-snug text-muted-foreground">
               We only suggest people who haven’t said it’s OK to ask when nobody else can cover.
             </p>
@@ -190,34 +214,61 @@ export function RepairPanel({
         </p>
       </div>
 
-      {options.length > 1 && (
+      {more(swaps) > 0 && (
         <details className="border-t pt-4">
           <summary className="cursor-pointer rounded-lg py-1 font-semibold">
-            Other ways to fix it ({options.length - 1})
+            Swap shifts with someone{options[0].index === 0 && options[0].isSwap && " else"} ({more(swaps)})
+            <span className="block pl-4 text-sm leading-snug font-normal text-muted-foreground">
+              {returning.length > 1 ? "Whoever is out" : returning[0]} works one of theirs in return.
+            </span>
+          </summary>
+          <fieldset>
+            <legend className="sr-only">Choose a swap</legend>
+            <div className="grid gap-2 pt-3">
+              {swaps.map((swap) => {
+                const { repair, index } = swap;
+                if (!swap.isSwap)
+                  return (
+                    <Choice key={index} name="swap" checked={!isSwap} onChoose={() => choose(index)}>
+                      No swap
+                    </Choice>
+                  );
+                const { name, lines, askedIds } = swapWords(voice, repair);
+                return (
+                  <Choice key={index} name="swap" checked={chosen === index} onChoose={() => choose(index)}>
+                    {name}
+                    {index === 0 && <strong className="font-semibold"> (best)</strong>}
+                    {lines.map((line) => (
+                      <span key={line} className="block text-sm text-muted-foreground">
+                        {line}
+                      </span>
+                    ))}
+                    {!askedIds.every((staffId) => contactOf(staffId).canAsk) && (
+                      <span className="block text-sm font-medium">Hasn’t said it’s OK to ask.</span>
+                    )}
+                    {leavesEmpty(repair)}
+                  </Choice>
+                );
+              })}
+            </div>
+          </fieldset>
+        </details>
+      )}
+
+      {more(ways) > 0 && (
+        <details className="border-t pt-4">
+          <summary className="cursor-pointer rounded-lg py-1 font-semibold">
+            Other ways to fix it ({more(ways)})
           </summary>
           <fieldset>
             <legend className="sr-only">Choose a repair</legend>
             <div className="grid gap-2 pt-3">
-              {options.map(({ repair, index }) => (
-                <label
-                  key={index}
-                  className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-transparent bg-background px-4 py-2 leading-tight transition-colors hover:border-foreground has-checked:border-foreground"
-                >
-                  <input
-                    type="radio"
-                    name="option"
-                    checked={chosen === index}
-                    onChange={() => act({ type: "choose", index })}
-                    className="size-5 shrink-0 accent-foreground"
-                  />
-                  <span className="min-w-0 wrap-anywhere">
-                    {namesIn(repair)}
-                    {index === 0 && <strong className="font-semibold"> (best)</strong>}
-                    {emptiedBy(repair) && (
-                      <span className="block text-sm text-destructive">Leaves {emptiedBy(repair)} empty</span>
-                    )}
-                  </span>
-                </label>
+              {ways.map(({ repair, index }) => (
+                <Choice key={index} name="option" checked={chosen === index} onChoose={() => choose(index)}>
+                  {namesIn(repair)}
+                  {index === 0 && <strong className="font-semibold"> (best)</strong>}
+                  {leavesEmpty(repair)}
+                </Choice>
               ))}
             </div>
           </fieldset>
@@ -249,6 +300,32 @@ export function RepairPanel({
   );
 }
 
+/** One of several ways to go. */
+function Choice({
+  name,
+  checked,
+  onChoose,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  onChoose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-transparent bg-background px-4 py-2 leading-tight transition-colors hover:border-foreground has-checked:border-foreground">
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onChoose}
+        className="size-5 shrink-0 accent-foreground"
+      />
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </label>
+  );
+}
+
 const replies: { reply: Reply; label: string }[] = [
   { reply: "yes", label: "Said yes" },
   { reply: "no", label: "Said no" },
@@ -270,10 +347,11 @@ function CallCard({
   contact: Contact;
   onReply: (reply: Reply) => void;
 }) {
-  const { staffId, changes, toAsk, tryAgain } = call;
+  const { staffId, toAsk, saidYes, tryAgain } = call;
   const name = voice.nameOf(staffId);
   const agreed = !toAsk.length;
-  const earlier = agreed ? [] : changes.filter((change) => !toAsk.includes(change));
+  const earlier = agreed ? [] : saidYes;
+  const asked = askedAbout(call).filter((change) => !earlier.includes(change));
   const link = "min-w-0 rounded py-1 font-medium wrap-anywhere underline underline-offset-4 hover:decoration-2";
   return (
     <li className="rounded-2xl bg-background p-4">
@@ -302,7 +380,7 @@ function CallCard({
           </span>
         </p>
       )}
-      {askFor(voice, askedAbout(call), repair.changes, staffId, givenUp).map((line) => (
+      {askFor(voice, asked, repair.changes, staffId, givenUp).map((line) => (
         <p key={line} className="leading-snug wrap-anywhere">
           {line}
         </p>

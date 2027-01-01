@@ -70,15 +70,22 @@ export function addShifts(email: string) {
   ]);
 }
 
-/** Ben can only work eight hours, which is Till on Sunday of next week. Cal can only work one. */
+/** Ben has no hours to spare on top of their Sunday, and Cal can only work one. */
 export function fillHours(email: string) {
+  execFileSync("aws", [
+    "amplifygen3", "local", "db", "query",
+    `update staff set max_week_minutes = case display_name when 'Ben' then 480 else 60 end
+     from team_managers m join auth."user" u on u.id = m.user_id
+     where u.email = '${email}' and staff.team_id = m.team_id and display_name in ('Ben', 'Cal')`,
+  ]);
+}
+
+/** Ben is on Till on Sunday of next week, 9am to 5pm. Call it after `addShifts`. */
+export function addSunday(email: string) {
   execFileSync("aws", [
     "amplifygen3", "local", "db", "query",
     `with t as (
        select m.team_id as id from team_managers m join auth."user" u on u.id = m.user_id where u.email = '${email}'
-     ), less as (
-       update staff set max_week_minutes = case display_name when 'Ben' then 480 else 60 end
-       from t where team_id = t.id and display_name in ('Ben', 'Cal')
      ), made as (
        insert into shifts (team_id, rota_week_id, skill_id, during)
        select t.id, w.id, k.id, tstzrange(

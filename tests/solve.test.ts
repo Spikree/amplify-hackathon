@@ -79,6 +79,34 @@ describe("against brute force", () => {
       if (truth) expect({ seed, score: best.score }).toEqual({ seed, score: truth.score });
     }
   });
+
+  it("agrees when someone has said which shift they'd give up", () => {
+    let kept = 0;
+    for (const seed of seeds) {
+      const rota = randomRota(seed);
+      const next = random(seed);
+      const pick = <T,>(items: T[]) => items[Math.floor(next() * items.length)];
+      const opened = openings(rota).shiftIds;
+      const own = rota.assignments.filter(({ shiftId }) => !opened.includes(shiftId));
+      if (!opened.length || !own.length) continue;
+      const [shiftId, theirs] = [pick(opened), pick(own)];
+      const from = rota.assignments.find((assignment) => assignment.shiftId === shiftId)!.staffId;
+      const agreed = { shiftId, from, to: theirs.staffId, givesUp: theirs.shiftId };
+      const locked = { ...rota, lockedChanges: [agreed] };
+      const { best, lockedConflict } = solve(locked, noClock);
+      const truth = bruteForce(locked);
+      expect({ seed, lockedConflict }).toEqual({ seed, lockedConflict: truth === undefined });
+      if (!truth) continue;
+      kept++;
+      const key = best.changes.map(({ shiftId, to }) => `${shiftId}>${to}`).join();
+      expect({ seed, score: best.score, key }).toEqual({ seed, ...truth });
+      expect(best.changes).toContainEqual(agreed);
+      // Whatever happens to it, they don't get it back.
+      expect(best.changes).not.toContainEqual(expect.objectContaining({ shiftId: agreed.givesUp, to: agreed.to }));
+      expect([...best.changes.map(({ shiftId }) => shiftId), ...best.uncoveredShiftIds]).toContain(agreed.givesUp);
+    }
+    expect(kept).toBeGreaterThan(80);
+  });
 });
 
 /** Everything wrong with a repair, checked from scratch. */
@@ -102,8 +130,8 @@ function faultsIn({ changes, uncoveredShiftIds }: Repair, rota: SolveInput) {
       return [
         ...broken.map((rule) => `${to} on ${shiftId}: ${rule}`),
         ...(from === (before.get(shiftId) ?? null) ? [] : [`${shiftId} wasn't ${from}'s`]),
-        // Nobody loses a shift without gaining another, unless they're the one who's out.
-        ...(from && !opened.shiftIds.includes(shiftId) && !changes.some((other) => other.to === from)
+        // Nobody loses a shift, unless they're out or it's what they give up for another.
+        ...(from && !opened.shiftIds.includes(shiftId) && !changes.some((other) => other.to === from && other.givesUp === shiftId)
           ? [`${from} lost ${shiftId} for nothing`]
           : []),
       ];
@@ -188,7 +216,7 @@ describe("solve", () => {
     const { best, provenBest } = solve(chain, noClock);
     expect(best.changes).toEqual([
       { shiftId: "late", from: "jo", to: "charlie" },
-      { shiftId: "open", from: "sam", to: "jo" },
+      { shiftId: "open", from: "sam", to: "jo", givesUp: "late" },
     ]);
     expect(best.uncoveredShiftIds).toEqual([]);
     expect(provenBest).toBe(true);
@@ -409,7 +437,7 @@ describe("last resorts", () => {
     });
     const { best } = solve(week, noClock);
     expect(best.changes).toEqual([
-      { shiftId: "fri", from: "sam", to: "jo" },
+      { shiftId: "fri", from: "sam", to: "jo", givesUp: "sun" },
       { shiftId: "sun", from: "jo", to: "sam" },
     ]);
     expect(best.score).toMatchObject({ uncovered: 0, lastResorts: 1, peopleChanged: 2 });

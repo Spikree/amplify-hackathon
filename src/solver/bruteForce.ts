@@ -1,4 +1,4 @@
-import { gainRules, isVolunteer, lastResorts, minutes, openings, pairRule } from "./rules";
+import { gainRules, isVolunteer, lastResorts, minutes, pairRule, toCover } from "./rules";
 import type { Id, Score, Shift, SolveInput } from "./types";
 
 /**
@@ -9,10 +9,10 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   const { shifts, staff, maxChainLength, lockedChanges } = input;
   const before = new Map<Id, Id | null>(shifts.map(({ id }) => [id, null]));
   for (const { shiftId, staffId } of input.assignments) before.set(shiftId, staffId);
-  const opened = openings(input);
+  const opened = toCover(input);
   const resorts = lastResorts(input);
   const movable = shifts.filter(
-    ({ id, start }) => opened.shiftIds.includes(id) || (before.get(id) && start > input.now),
+    ({ id, start }) => opened.includes(id) || (before.get(id) && start > input.now),
   );
   const after = new Map(before);
   let best: { score: Score; key: string } | undefined;
@@ -20,7 +20,7 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   function judge() {
     const gains = movable.filter(({ id }) => after.get(id) && after.get(id) !== before.get(id));
     const lost = movable.filter(
-      ({ id }) => !opened.shiftIds.includes(id) && after.get(id) !== before.get(id),
+      ({ id }) => !opened.includes(id) && after.get(id) !== before.get(id),
     );
     if (!lockedChanges.every(({ shiftId, to }) => after.get(shiftId) === to)) return;
     if (!chainsHold(gains, lost)) return;
@@ -49,8 +49,9 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
 
   /** Every lost shift must be given up for a different gained one, in chains that end at an opening. */
   function chainsHold(gains: Shift[], lost: Shift[]) {
-    const depth = new Map<Id, number>(opened.shiftIds.map((id) => [id, 1]));
-    const used = new Set<Id>();
+    const depth = new Map<Id, number>(opened.map((id) => [id, 1]));
+    // Whoever said what they'd give up for a shift gives up nothing more for it.
+    const used = new Set<Id>(lockedChanges.flatMap(({ shiftId, givesUp }) => (givesUp ? shiftId : [])));
     function match(remaining: Shift[]): boolean {
       if (remaining.length === 0) return true;
       return remaining.some((shift) =>
@@ -75,8 +76,8 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   function assign(index: number) {
     if (index === movable.length) return judge();
     for (const owner of [null, ...staff.map(({ id }) => id)]) {
-      // Whoever is out can't stay on it.
-      if (owner && owner === before.get(movable[index].id) && opened.shiftIds.includes(movable[index].id))
+      // Whoever is out, or has given it up, can't stay on it.
+      if (owner && owner === before.get(movable[index].id) && opened.includes(movable[index].id))
         continue;
       after.set(movable[index].id, owner);
       assign(index + 1);

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { WeekChart, type Swap } from "@/components/rota/WeekChart";
 import { Button } from "@/components/ui/button";
-import { chosenRepair, givenUpIn } from "@/repair/calls";
+import { chosenRepair, givenUpIn, isIn } from "@/repair/calls";
 import { whoIsOut, type Absence, type LeftEmpty, type OpenRepair } from "@/repair/saved";
 import { answersSoFar, changeWords, needWords, replyWords, teamVoice } from "@/repair/team";
 import { fixWords, inOrder, together } from "@/repair/words";
@@ -77,13 +77,13 @@ export function RepairWeek({
   const wasOn = (id: Id) => byId.get(id)?.staffId ?? outs.get(id)?.[0].staffId ?? null;
   const swaps = new Map<Id, Swap>(opened.map((id) => [id, { was: nameIfAny(wasOn(id)), open: true }]));
   steps.forEach((same, i) =>
-    same.forEach(({ shiftId, from, to }) =>
-      swaps.set(shiftId, {
-        was: nameIfAny(from),
-        now: nameOf(to),
+    same.forEach((change) =>
+      swaps.set(change.shiftId, {
+        was: nameIfAny(change.from),
+        now: nameOf(change.to),
         step: i + 1,
-        open: opened.includes(shiftId),
-        agreed: arranging.agreed.some((change) => change.shiftId === shiftId && change.to === to),
+        open: opened.includes(change.shiftId),
+        agreed: isIn(arranging.agreed)(change),
       }),
     ),
   );

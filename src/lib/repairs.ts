@@ -1,11 +1,11 @@
 "use server";
 
 import { z } from "zod";
-import { solverInput, type Answer, type Reply } from "@/repair/saved";
+import { solverInput, type Answer, type Asked, type Reply } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { RotaPerson, RotaShift } from "@/rota/week";
 import type { Db } from "@/server/db";
-import { closeIfDone, forgetCoverFor, record } from "@/server/repairs";
+import { closeIfDone, forgetCoverFor, forgetYeses, record } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 import { findFault, type Fault } from "@/solver/check";
@@ -36,7 +36,23 @@ const outDetails = z.object(
 );
 
 /** Used by: saveAnswer. */
-const answerDetails = z.object({ incidentId: id, staffId: id, shiftIds: someIds, reply }, gone);
+const answerDetails = z.object(
+  {
+    incidentId: id,
+    staffId: id,
+    asked: z
+      .array(z.object({ shiftId: id, givesUp: id.optional() }, gone), gone)
+      .min(1, gone)
+      .max(MOST, gone)
+      // Each shift is there once, either to work or to give up.
+      .refine((asked) => {
+        const all = asked.flatMap(({ shiftId, givesUp }) => [shiftId, givesUp ?? []].flat());
+        return new Set(all).size === all.length;
+      }, gone),
+    reply,
+  },
+  gone,
+);
 
 /** Used by: takeBack. */
 const wrongAnswer = z.object({ incidentId: id, staffId: id, reply }, gone);
@@ -46,7 +62,9 @@ const repairDetails = z.object(
   {
     id,
     incidentId: id,
-    changes: z.array(z.object({ shiftId: id, staffId: id }, gone), gone).max(MOST, gone),
+    changes: z
+      .array(z.object({ shiftId: id, staffId: id, givesUp: id.optional() }, gone), gone)
+      .max(MOST, gone),
     uncovered: ids,
     versions: z
       .array(z.object({ week: z.string(gone).max(10, gone), version: z.int(gone) }, gone), gone)
@@ -108,8 +126,8 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
     about,
   );
   const { rows: answers } = await db.query(
-    `select staff_id as "staffId", shift_id as "shiftId", response as reply from responses
-     where team_id = $1 and incident_id = $2`,
+    `select staff_id as "staffId", shift_id as "shiftId", response as reply, gives_up_shift_id as "givesUp"
+     from responses where team_id = $1 and incident_id = $2`,
     about,
   );
   const places = [...shiftIds, ...wanted.map(({ shiftId }) => shiftId as Id)];
@@ -259,10 +277,6 @@ async function putBack(db: Db, teamId: string, absenceIds: Id[]) {
      ), changed as (
        update rota_weeks set version = version + 1
        where team_id = $1 and id in (select rota_week_id from free)
-     ), unneeded as (
-       delete from responses r using incidents i
-       where i.team_id = $1 and i.closed_at is null and r.incident_id = i.id and r.response = 'yes'
-         and r.shift_id in (select id from free)
      ), back as (
        insert into assignments (shift_id, team_id, staff_id, during)
        select id, $1, staff_id, during from free
@@ -270,6 +284,7 @@ async function putBack(db: Db, teamId: string, absenceIds: Id[]) {
      select id as "shiftId", staff_id as "staffId", incident_id as "incidentId" from free`,
     [teamId, absenceIds],
   );
+  await forgetYeses(db, teamId, rows.map(({ shiftId }) => shiftId));
   return rows as { shiftId: Id; staffId: Id; incidentId: Id }[];
 }
 
@@ -349,11 +364,7 @@ export async function stopLooking(shiftIds: string[]): Promise<SaveResult> {
       );
       if (rows.length !== unwanted.length) throw new Refusal(gone);
       const [{ incidentId }] = rows;
-      await db.query(
-        `delete from responses
-         where team_id = $1 and incident_id = $2 and response = 'yes' and shift_id = any($3)`,
-        [teamId, incidentId, unwanted],
-      );
+      await forgetYeses(db, teamId, unwanted);
       await record(db, teamId, incidentId, unwanted.map((shiftId) => ({ kind: "not_wanted", shiftId })));
       await closeIfDone(db, teamId);
     });
@@ -365,15 +376,16 @@ export async function stopLooking(shiftIds: string[]): Promise<SaveResult> {
 export type AnswerInput = {
   incidentId: string;
   staffId: string;
-  /** The shifts they were asked about. */
-  shiftIds: string[];
+  /** The shifts they were asked about, each with any shift of their own they'd come off in return. */
+  asked: Asked[];
   reply: Reply;
 };
 
 /** Saves what someone said about some shifts. What they said about any others still stands. */
 export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
   return save(() => {
-    const { incidentId, staffId, shiftIds, reply } = check(answerDetails, input);
+    const { incidentId, staffId, asked, reply } = check(answerDetails, input);
+    const shiftIds = asked.map(({ shiftId }) => shiftId);
     return changeTeam(async (db, teamId) => {
       await lockTeam(db, teamId);
       await mustBeOpen(db, teamId, incidentId);
@@ -403,13 +415,22 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
           [teamId, incidentId, shiftIds, staffId],
         );
         if (taken[0]) throw new Refusal(`${taken[0].name} has already said yes to that shift.`);
+        const givenUp = asked.flatMap(({ givesUp }) => givesUp ?? []);
+        const { rows: own } = await db.query(
+          `select lower(during) <= now() as started from assignments
+           where team_id = $1 and staff_id = $2 and shift_id = any($3)`,
+          [teamId, staffId, givenUp],
+        );
+        if (own.length !== givenUp.length) throw new Refusal(changed);
+        if (own.some((shift) => shift.started)) throw new Refusal(started);
       }
       await db.query(
-        `insert into responses (team_id, incident_id, staff_id, shift_id, response)
-         select $1, $2, $3, unnest($4::uuid[]), $5
-         on conflict (incident_id, staff_id, shift_id)
-         do update set response = excluded.response, responded_at = now()`,
-        [teamId, incidentId, staffId, shiftIds, reply],
+        `insert into responses (team_id, incident_id, staff_id, shift_id, response, gives_up_shift_id)
+         select $1, $2, $3, "shiftId", $5::text, case when $5::text = 'yes' then "givesUp" end
+         from jsonb_to_recordset($4) as asked ("shiftId" uuid, "givesUp" uuid)
+         on conflict (incident_id, staff_id, shift_id) do update set
+           response = excluded.response, gives_up_shift_id = excluded.gives_up_shift_id, responded_at = now()`,
+        [teamId, incidentId, staffId, JSON.stringify(asked), reply],
       );
       await record(
         db,
@@ -422,7 +443,7 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
 }
 
 /** Forgets one kind of answer from someone, for when the wrong button was pressed. */
-export async function takeBack(input: Omit<AnswerInput, "shiftIds">): Promise<SaveResult> {
+export async function takeBack(input: Omit<AnswerInput, "asked">): Promise<SaveResult> {
   return save(() => {
     const { incidentId, staffId, reply } = check(wrongAnswer, input);
     return changeTeam(async (db, teamId) => {
@@ -461,7 +482,8 @@ export type RepairInput = {
   /** Made by the browser, so sending the same repair twice only changes the rota once. */
   id: string;
   incidentId: string;
-  changes: { shiftId: string; staffId: string }[];
+  /** `givesUp` is a shift they come off in return, which they have to have agreed to. */
+  changes: { shiftId: string; staffId: string; givesUp?: string }[];
   /** Shifts that will be left empty. The manager has to have seen these. */
   uncovered: string[];
   /** Which version of each week this was worked out from. */
@@ -504,10 +526,11 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
         moved,
       );
       const owner = new Map(now.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
-      const steps = changes.map(({ shiftId, staffId }) => ({
+      const steps = changes.map(({ shiftId, staffId, givesUp }) => ({
         shiftId,
         from: owner.get(shiftId) ?? null,
         to: staffId,
+        givesUp,
       }));
       const fault = findFault(now, steps, uncovered);
       if (fault) throw new Refusal(faults[fault]);

@@ -28,7 +28,7 @@ const rota = input({
 });
 const swap: Change[] = [
   { shiftId: "day", from: "jo", to: "ben" },
-  { shiftId: "open", from: "sam", to: "jo" },
+  { shiftId: "open", from: "sam", to: "jo", givesUp: "day" },
 ];
 const check = (over: Partial<SolveInput> = {}, changes = swap, uncovered: Id[] = ["late"]) =>
   findFault({ ...rota, lockedChanges: changes, ...over }, changes, uncovered);
@@ -85,6 +85,21 @@ describe("checking a repair before it's saved", () => {
     expect(check({ lockedChanges: [] })).toBe("NOT_AGREED");
     expect(check({ lockedChanges: [swap[0]] })).toBe("NOT_AGREED");
     expect(check({ lockedChanges: [swap[0], { ...swap[1], to: "ben" }] })).toBe("NOT_AGREED");
+  });
+
+  it("never takes someone off a shift they didn't agree to give up", () => {
+    const plain = { ...swap[1], givesUp: undefined };
+    // Jo said yes to opening up, and nothing about their own shift.
+    expect(check({ lockedChanges: [swap[0], plain] })).toBe("NOT_AGREED");
+    expect(check({}, [swap[0], plain])).toBe("OUT_OF_DATE");
+    expect(check({ lockedChanges: [plain] }, [plain], ["late", "day"])).toBe("OUT_OF_DATE");
+    // Jo agreed to swap, so they can't be left with both.
+    expect(check({ lockedChanges: [swap[1]] }, [plain], ["late"])).toBe("OUT_OF_DATE");
+    expect(check({}, [swap[1]], ["late"])).toBe("OUT_OF_DATE");
+    expect(check({}, [swap[1]], ["late", "day"])).toBeUndefined();
+    // It has to be a shift of their own.
+    const another = { ...swap[1], givesUp: "cal's" };
+    expect(check({ lockedChanges: [another] }, [another], ["late", "cal's"])).toBe("OUT_OF_DATE");
   });
 
   it("refuses it if it would break a rule now", () => {

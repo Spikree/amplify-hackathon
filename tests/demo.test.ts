@@ -8,7 +8,7 @@ import {
   type Action,
   type History,
 } from "@/demo/session";
-import { chosenRepair, optionsFor, readyToApply } from "@/repair/calls";
+import { chosenRepair, fits, optionsFor, readyToApply } from "@/repair/calls";
 import { plan } from "@/solver/plan";
 import { rotaWarnings } from "@/solver/rules";
 import { noClock } from "./helpers";
@@ -108,7 +108,7 @@ describe("calling people", () => {
           expect(chosenRepair(incident!)).toBe(repair);
           // The other ways that are left all keep that promise.
           for (const other of optionsFor(incident!))
-            expect(other.repair.changes).toEqual(expect.arrayContaining(incident!.agreed));
+            expect(incident!.agreed.every(fits(other.repair.changes))).toBe(true);
         }
     }
   });

@@ -1,4 +1,4 @@
-import { gainRules, openings } from "./rules";
+import { gainRules, toCover } from "./rules";
 import type { Change, Id, SolveInput } from "./types";
 
 /** Why a repair can't be used. */
@@ -18,24 +18,25 @@ export function findFault(input: SolveInput, changes: Change[], uncovered: Id[])
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const people = new Map(input.staff.map((person) => [person.id, person]));
   const owner = new Map(input.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
-  const opened = openings(input);
+  const opened = toCover(input);
   const moved = [...changes.map(({ shiftId }) => shiftId), ...uncovered];
 
   const upToDate =
     new Set(moved).size === moved.length &&
-    opened.shiftIds.every((id) => moved.includes(id)) &&
-    moved.every(
-      (id) =>
-        shifts.has(id) &&
-        (opened.shiftIds.includes(id) ||
-          // Nobody loses a shift without gaining another.
-          changes.some(({ to }) => to === owner.get(id))),
-    ) &&
-    changes.every(({ shiftId, from }) => (owner.get(shiftId) ?? null) === from);
+    opened.every((id) => moved.includes(id)) &&
+    // Nobody loses a shift, unless it's what they give up for another.
+    moved.every((id) => shifts.has(id) && (opened.includes(id) || changes.some(({ givesUp }) => givesUp === id))) &&
+    changes.every(
+      ({ shiftId, from, to, givesUp }) =>
+        (owner.get(shiftId) ?? null) === from &&
+        (!givesUp || (moved.includes(givesUp) && owner.get(givesUp) === to)),
+    );
   if (!upToDate) return "OUT_OF_DATE";
 
-  const agreed = ({ shiftId, to }: Change) =>
-    input.lockedChanges.some((change) => change.shiftId === shiftId && change.to === to);
+  const agreed = ({ shiftId, to, givesUp }: Change) =>
+    input.lockedChanges.some(
+      (change) => change.shiftId === shiftId && change.to === to && change.givesUp === givesUp,
+    );
   if (!changes.every(agreed)) return "NOT_AGREED";
 
   for (const id of uncovered) owner.delete(id);

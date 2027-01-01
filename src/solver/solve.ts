@@ -7,8 +7,8 @@ import {
   lastResorts,
   minutes,
   missingSkills,
-  openings,
   pairRule,
+  toCover,
 } from "./rules";
 import { shareOut, type Offer } from "./shareOut";
 import type { Blocker, Change, Id, Repair, Score, Shift, SolveInput, SolveResult } from "./types";
@@ -50,9 +50,9 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     const s = shiftAt.get(shiftId);
     if (s !== undefined) original[s] = staffId;
   }
-  const opened = openings(input);
+  const opened = toCover(input);
   const resorts = lastResorts(input);
-  const isOpening = new Set(opened.shiftIds);
+  const isOpening = new Set(opened);
   const owner = original.map((id, s) =>
     id === null || isOpening.has(shifts[s].id) ? -1 : (personAt.get(id) ?? -1),
   );
@@ -60,6 +60,10 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
   owner.forEach((p, s) => p >= 0 && held[p].push(s));
   const locks = new Map(
     input.lockedChanges.map(({ shiftId, to }) => [shiftAt.get(shiftId) ?? -1, personAt.get(to) ?? -1]),
+  );
+  /** What people said they'd give up for a shift. Nothing more can be taken from them for it. */
+  const givenUpFor = new Map(
+    input.lockedChanges.flatMap(({ shiftId, givesUp }) => (givesUp ? [[shiftAt.get(shiftId), givesUp]] : [])),
   );
 
   // Everything that never changes during the search is worked out once.
@@ -104,7 +108,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
 
   // ---------- Where the search has got to ----------
 
-  const open = opened.shiftIds.map((id) => shiftAt.get(id)!);
+  const open = opened.map((id) => shiftAt.get(id)!);
   const steps: Step[] = [];
   let swaps = 0;
   /** Minutes each person can still work in each week. */
@@ -222,7 +226,12 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     for (const [s, p] of locks) if (owner[s] !== p) return;
     const changes = steps
       .toSorted((a, b) => a.s - b.s)
-      .map(({ s, p }): Change => ({ shiftId: shifts[s].id, from: original[s], to: staff[p].id }));
+      .map(({ s, p, freed }): Change => ({
+        shiftId: shifts[s].id,
+        from: original[s],
+        to: staff[p].id,
+        givesUp: freed >= 0 ? shifts[freed].id : givenUpFor.get(s),
+      }));
     const found: Found = {
       cost: [...cost],
       key: changes.map(({ shiftId, to }) => `${shiftId}>${to}`).join(),
@@ -482,7 +491,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     const tooLong = spare[p][week] < length[s];
     // Hours only need freeing now, unless the same person may still pick up another open shift.
     const freeable =
-      depth[s] >= input.maxChainLength
+      depth[s] >= input.maxChainLength || givenUpFor.has(s)
         ? []
         : held[p].filter(
             (other) =>
@@ -558,7 +567,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     if (stillHeld.length > swapsLeft || elapsedMs() > input.timeLimitMs * 0.2) return;
     const spares = stillHeld.length < swapsLeft;
     for (const s of [...open]) {
-      if (depth[s] >= input.maxChainLength) continue;
+      if (depth[s] >= input.maxChainLength || givenUpFor.has(s)) continue;
       for (const p of spares ? candidates[s] : new Set(stillHeld.map((other) => owner[other]))) {
         if (!canTake[s][p] || (locks.get(s) ?? p) !== p || p === givenUpBy[s]) continue;
         for (const other of held[p].filter((o) => !gained[o] && !started[o])) {
@@ -592,10 +601,10 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
 
   const lockedConflict = best === undefined;
   const winner: Found = best ?? {
-    cost: [opened.shiftIds.length, 0, 0, 0, 0, 0],
+    cost: [opened.length, 0, 0, 0, 0, 0],
     key: "",
     changes: [],
-    uncovered: [...opened.shiftIds].sort(),
+    uncovered: opened.toSorted(),
     steps: [],
   };
   const repair = ({ cost, changes, uncovered }: Found): Repair => ({

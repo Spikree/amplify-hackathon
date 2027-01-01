@@ -48,7 +48,7 @@ The data must include:
 - **Week chart:** days down the side, time across the top. People working the same hours share a block, with a name tag each. While a repair is showing, unchanged days fold away. On phones, show one day at a time.
 - **Mark someone as out:** tap the person, choose the shift, day or week.
 - **Repair:** affected shifts turn red, then the new person slides in. Number each change, and say it in words. Respect the reduced-motion setting.
-- **Repair panel:** the best option, up to 2 alternatives, reasons, people affected.
+- **Repair panel:** the best option, up to 2 alternatives, ways to swap shifts, reasons, people affected.
 - **Cause chaos:** makes 3 people unavailable at once.
 - **Volunteer toggle**, **undo** and **reset**.
 
@@ -92,6 +92,14 @@ Each repair lists who to call, soonest shift first, with a `tel:` link and three
 - A yes given before the shift starts still counts after it has started.
 - **The rota changes only when everyone in the repair has said yes.**
 - A "no" never affects future ranking.
+
+### Swapping shifts
+Whoever is out might be able to work at another time. So the manager can have them swap with the person who covers for them: that person takes the shift, and whoever is out takes one of theirs in return, in the same week. Nobody works an extra shift.
+
+- Up to 5 swaps are offered, next to the other repairs. They break no rules, and leave no more gaps than the best repair.
+- Everyone who could swap is listed once before anyone is listed twice. Whoever the best repair would ask comes first. People who haven't said it's OK to ask come after those who have, with a note.
+- Both people have to say yes. Saying yes to a swap never means working both shifts.
+- Someone who only said yes to covering is asked again before it becomes a swap.
 
 ### Timeline
 Every action is recorded with its time, plus **time to cover**: from marking someone as out to the repair being applied. Never record why someone is off.
