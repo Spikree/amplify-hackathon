@@ -48,7 +48,7 @@ async function Start() {
           You’ve been invited to run{" "}
           <strong className="font-semibold wrap-anywhere">{invite.team}</strong>.{" "}
           <Link
-            href={`/join/${token}`}
+            href={`/join#${token}`}
             className="rounded font-semibold underline underline-offset-4"
           >
             Open your invite

@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   },
   // Invites and staff links are secret, so other sites must never be told the address.
   headers: async () =>
-    ["/join/:token", "/me"].map((source) => ({
+    ["/join", "/me"].map((source) => ({
       source,
       headers: [{ key: "Referrer-Policy", value: "same-origin" }],
     })),

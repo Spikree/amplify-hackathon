@@ -55,7 +55,7 @@ export function ManagersTable({
         <Button
           disabled={busy}
           onClick={() =>
-            save(createInvite, ({ token }) => setLink(`${window.location.origin}/join/${token}`))
+            save(createInvite, ({ token }) => setLink(`${window.location.origin}/join#${token}`))
           }
         >
           <UserPlus /> Invite manager

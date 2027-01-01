@@ -593,7 +593,7 @@ Everything a manager does is a Server Action:
 | `src/lib/rota.ts` | Shifts, copying a week, opening hours and time away |
 | `src/lib/repairs.ts` | Mark someone as out or back in, look for someone for an empty shift, save or undo an answer, start again, change the rota |
 
-`getMyShifts()` in `src/lib/me.ts` is the only one for someone with no login. It's what a staff link opens, and it only reads.
+Two of them read something for anyone who has a link, with no login. `getMyShifts()` in `src/lib/me.ts` is what a staff link opens. `openInvite()` in `src/lib/team.ts` gives the name of the team an invite is for. Joining still needs a login.
 
 One route is still to come:
 
@@ -610,9 +610,8 @@ Every action and route validates its input with a schema, and finds the team fro
 - Signing up and asking for a reset give the same answer whether or not the email has an account.
 - **To do before real teams use it:** limit login tries ourselves. Amplify counts tries per address, and sees our server as one address.
 - Staff links use 32 random bytes. Store only the hash.
-- **A staff link is `/me#secret`, not `/me/secret`.** Amplify's access log keeps the address of each page, but browsers never send the part after the `#`. The page sends it in the body of a request instead. Apps that fetch a page to preview a link don't get it either.
+- **A staff link is `/me#secret`, not `/me/secret`, and an invite for a manager is `/join#secret`.** Amplify's access log keeps the address of each page, but browsers never send the part after the `#`. The page sends it in the body of a request instead. Apps that fetch a page to preview a link don't get it either.
 - `/me` and `/join` send `Referrer-Policy: same-origin`, so other sites never learn the address. `no-referrer` can make a browser hide where a form came from, and Next.js would then refuse it.
-- **To do before production:** an invite for a manager is still `/join/secret`, so the access log could keep it. Each one works once, for 7 days.
 - Phone numbers go only to managers of that team.
 - Never put names or phone numbers in application logs or the event log.
 - Secrets go in with `aws amplifygen3 var set`. Never in git or `amplify.jsonc`.

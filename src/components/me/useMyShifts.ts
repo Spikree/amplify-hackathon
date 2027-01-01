@@ -1,14 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { useLinkToken } from "@/components/useLinkToken";
 import { getMyShifts, type MyShifts } from "@/lib/me";
 
 /** How often an open page looks for changes, and how long for, so a forgotten tab stops asking. */
 const EVERY = 60_000;
 const FOR = 30 * EVERY;
-
-const onHash = (changed: () => void) => {
-  window.addEventListener("hashchange", changed);
-  return () => window.removeEventListener("hashchange", changed);
-};
 
 export type Seen = {
   /** Kept if a later look fails, so they can still read it without a signal. */
@@ -21,7 +17,7 @@ export type Seen = {
 
 /** The shifts for the link this page was opened with. It looks again whenever they come back to it. */
 export function useMyShifts() {
-  const token = useSyncExternalStore(onHash, () => window.location.hash.slice(1), () => undefined);
+  const token = useLinkToken();
   const [seen, setSeen] = useState<Seen & { token?: string }>({});
   const [tries, setTries] = useState(0);
 

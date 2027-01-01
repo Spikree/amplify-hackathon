@@ -3,11 +3,20 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireManager } from "@/server/auth";
+import { getManager, requireManager } from "@/server/auth";
 import { inTransaction } from "@/server/db";
 import { leaveRepairs } from "@/server/repairs";
 import { check, gone, hours, id, mustFind, Refusal, save, text, type SaveResult } from "@/server/save";
-import { changeTeam, hashLink, INVITE_COOKIE, linkToken, lockTeam, newLinkToken } from "@/server/team";
+import {
+  changeTeam,
+  findInvite,
+  getTeam,
+  hashLink,
+  INVITE_COOKIE,
+  linkToken,
+  lockTeam,
+  newLinkToken,
+} from "@/server/team";
 
 /** Everything the team pages can change, except the rota and opening hours (see rota.ts). */
 
@@ -337,6 +346,24 @@ export async function removeManager(userId: string): Promise<SaveResult> {
       ]);
     });
   });
+}
+
+export type OpenInvite = {
+  /** The team it's for, or null if it was used, cancelled or has expired. */
+  team: string | null;
+  /** Who is logged in here, if anyone. */
+  email: string | null;
+  /** The team they already run, if the invite works and they have one. */
+  runs: string | null;
+};
+
+/** What someone sees when they open an invite. They might not have an account yet. */
+export async function openInvite(token: string): Promise<OpenInvite> {
+  // Anything that can't be a link never reaches the database.
+  const { success } = linkToken.safeParse(token);
+  const [invite, manager] = await Promise.all([success ? findInvite(token) : null, getManager()]);
+  const own = invite && manager ? await getTeam() : null;
+  return { team: invite?.team ?? null, email: manager?.email ?? null, runs: own?.name ?? null };
 }
 
 /** Keeps an invite in this browser while its owner signs up or logs in. */

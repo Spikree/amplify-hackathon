@@ -262,6 +262,30 @@ test("invites work once, and a team always keeps a manager", async () => {
   expect(await actions.joinTeam(late)).toMatchObject({ ok: false });
 });
 
+test("opening an invite says who it's for, and nothing about the team to anyone without it", async () => {
+  const { token } = (await actions.createInvite()) as { token: string };
+  const closed = { team: null, runs: null };
+  as(nobody);
+  expect(await actions.openInvite(token)).toEqual({ team: "Corner Cafe", email: null, runs: null });
+  for (const bad of ["", "a".repeat(43), `${token}a`, "' or true --", null, { token }] as string[])
+    expect(await actions.openInvite(bad)).toEqual({ ...closed, email: null });
+  // Sam has an account but no team. Priya already runs one.
+  as(sam);
+  expect(await actions.openInvite(token)).toEqual({
+    team: "Corner Cafe",
+    email: expect.stringContaining("@"),
+    runs: null,
+  });
+  as(priya);
+  expect(await actions.openInvite(token)).toMatchObject({ team: "Corner Cafe", runs: "Warehouse" });
+  expect(await actions.openInvite("nonsense")).toMatchObject(closed);
+  // Looking doesn't use it up, but cancelling it does.
+  as(alex);
+  for (const { id } of (await team()).team_invites) await actions.cancelInvite(id);
+  as(nobody);
+  expect(await actions.openInvite(token)).toMatchObject(closed);
+});
+
 test("two managers removing each other at once still leaves one", async () => {
   const result = await actions.createInvite();
   as(sam);

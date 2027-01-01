@@ -82,9 +82,16 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
   await open(page, "Managers");
   await press(page, "Invite manager");
   const link = await page.getByLabel("Invite link").inputValue();
+  const secret = new URL(link).hash.slice(1);
+  expect(secret).toHaveLength(43);
 
   // Someone new, in their own browser, with no account yet.
   const other = await (await browser.newContext({ baseURL: new URL(link).origin })).newPage();
+  const told: string[] = [];
+  other.on("request", (request) => {
+    const { referer = "" } = request.headers();
+    if (`${request.url().split("#")[0]} ${referer}`.includes(secret)) told.push(request.url());
+  });
   const email = newEmail();
   await other.goto(link);
   await expect(other.getByRole("heading", { name: "Help run Corner Cafe" })).toBeVisible();
@@ -101,6 +108,8 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
   await expect(other).toHaveURL("/app");
   await other.goto("/app/managers");
   await expect(other.getByRole("row", { name: /Priya/ })).toContainText("You");
+  // The secret was never in an address the server sees.
+  expect(told).toEqual([]);
 
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This invite doesn’t work any more" })).toBeVisible();
