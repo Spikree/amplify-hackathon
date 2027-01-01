@@ -423,7 +423,7 @@ test("two people swap shifts, once they've both agreed to it", async () => {
   const { week, monday, thursday, cover, both, apply } = await couldSwap();
   expect(await say("yes", mine.ben, cover)).toEqual(ok);
   expect((await incident()).answers).toEqual([
-    { staffId: mine.ben, shiftId: monday, reply: "yes", givesUp: thursday },
+    { staffId: mine.ben, shiftId: monday, reply: "yes", givesUp: thursday, overLimits: false },
   ]);
   // Ben agreed to swap, so they can't be left with both.
   expect(await apply([{ shiftId: monday, staffId: mine.ben }])).toMatchObject(no);
@@ -540,6 +540,62 @@ test("a shift someone gave up can be left empty, and isn't theirs to come back t
   expect(await whoIsOn(week)).toEqual({ [monday]: mine.ben, [thursday]: null });
   expect(await getLeftEmpty([id])).toEqual([]);
   expect((await getPastRepairs())[0].steps.at(-1)).toMatchObject({ kind: "left_empty", staffId: null, shiftIds: [thursday] });
+});
+
+// ---------- Going past someone's limits ----------
+
+test("someone can cover past their limits, but only if they agreed to exactly that", async () => {
+  const week = freshWeek();
+  // Ben works the afternoon, so they'd have no rest in between.
+  const [morning, afternoon] = await add(week, { staffId: mine.ana, to: 780 }, { staffId: mine.ben, from: 780 });
+  await out(mine.ana, morning);
+  const { id } = await incident();
+  const apply = async (overLimits?: boolean) =>
+    actions.applyRepair({
+      id: crypto.randomUUID(),
+      incidentId: id,
+      changes: [{ shiftId: morning, staffId: mine.ben, overLimits }],
+      uncovered: [],
+      versions: [{ week, version: await version(week) }],
+      provenBest: true,
+    });
+  await say("yes", mine.ben, morning);
+  expect(await apply()).toMatchObject(no);
+  expect(await apply(true)).toMatchObject(notEveryone);
+  expect(await say("yes", mine.ben, { shiftId: morning, overLimits: true })).toEqual(ok);
+  expect((await incident()).answers).toMatchObject([{ shiftId: morning, reply: "yes", givesUp: null, overLimits: true }]);
+  expect(await apply()).toMatchObject(notEveryone);
+  // A no isn't an agreement, and nobody goes past a limit for a shift they're swapping.
+  await say("no", mine.ben, { shiftId: morning, overLimits: true });
+  expect((await incident()).answers).toMatchObject([{ reply: "no", overLimits: false }]);
+  expect(await say("yes", mine.ben, { shiftId: morning, givesUp: afternoon, overLimits: true })).toMatchObject(no);
+  await say("yes", mine.ben, { shiftId: morning, overLimits: true });
+  expect(await apply(true)).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [morning]: mine.ben, [afternoon]: mine.ben });
+});
+
+test("agreeing to go past a limit never gets round the other rules", async () => {
+  const week = freshWeek();
+  const [keys, till] = await add(week, { staffId: mine.ana, skillIds: [mine.keys] }, { staffId: mine.ana, day: 2 });
+  await out(mine.ana, keys);
+  await out(mine.ana, till);
+  const { id } = await incident();
+  await say("yes", mine.cal, { shiftId: keys, overLimits: true }, { shiftId: till, overLimits: true });
+  const apply = async (shiftId: string, left: string) =>
+    actions.applyRepair({
+      id: crypto.randomUUID(),
+      incidentId: id,
+      changes: [{ shiftId, staffId: mine.cal, overLimits: true }],
+      uncovered: [left],
+      versions: [{ week, version: await version(week) }],
+      provenBest: true,
+    });
+  // Cal doesn't have keys, and is away on Wednesday.
+  expect(await apply(keys, till)).toMatchObject(no);
+  const wednesday = addDays(week, 2);
+  expect(await addTimeAway({ staffId: mine.cal, from: wednesday, to: wednesday })).toMatchObject(ok);
+  expect(await apply(till, keys)).toMatchObject(no);
+  expect(Object.values(await whoIsOn(week))).toEqual([mine.ana, mine.ana]);
 });
 
 // ---------- Changing the rota ----------

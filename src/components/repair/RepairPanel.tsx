@@ -26,6 +26,7 @@ import {
   askFor,
   count,
   giveUpWords,
+  limitWords,
   swapWords,
   together,
   whyNobody,
@@ -75,8 +76,11 @@ export function RepairPanel({
   const { provenBest, blockers } = plan.result;
   const options = optionsFor(arranging);
   /** The best one is in both lists, so there's always a way back to it. */
-  const ways = options.filter(({ index, isSwap }) => index === 0 || !isSwap);
+  const ways = options.filter(({ index, isSwap, isDirect }) => index === 0 || (!isSwap && !isDirect));
   const swaps = options.filter(({ index, isSwap }) => index === 0 || isSwap);
+  /** For when it's easier to ask fewer people, even if it goes past a limit. */
+  const directs = options.filter(({ index, isDirect }) => index === 0 || isDirect);
+  const isDirect = options.some((option) => option.index === chosen && option.isDirect);
   const isSwap = options.some((option) => option.index === chosen && option.isSwap);
   /** How many more there are in a list than what's chosen now, or the best one. */
   const more = (list: typeof options) => {
@@ -87,7 +91,9 @@ export function RepairPanel({
   const about = [
     isSwap && swapWords(voice, repair).title,
     chosen > 0
-      ? !isSwap && "Another way to do it."
+      ? isDirect
+        ? "Everyone keeps their own shifts."
+        : !isSwap && "Another way to do it."
       : provenBest
         ? "The least disruptive repair there is."
         : arranging.refining
@@ -115,6 +121,13 @@ export function RepairPanel({
     list(voice.shiftNames(givenUpIn(other, comesOff).map(({ shiftId }) => shiftId)));
   const leavesEmpty = (other: Repair) =>
     emptiedBy(other) && <span className="block text-sm text-destructive">Leaves {emptiedBy(other)} empty</span>;
+  /** Each limit it goes past. With more than one person, it says whose. */
+  const pastLimits = ({ changes, reasons }: Repair) => {
+    const people = [...new Set(changes.map(({ to }) => to))];
+    return people.flatMap((id) =>
+      limitWords(voice, reasons, id).map((line) => (people.length > 1 ? `${voice.nameOf(id)}: ${line}` : line)),
+    );
+  };
   const choose = (index: number) => act({ type: "choose", index });
   /** Whoever is out, and so would be the one to work a shift in return. */
   const returning = [...new Set(swaps.flatMap(({ repair }) => swapWords(voice, repair).returning))];
@@ -150,6 +163,36 @@ export function RepairPanel({
             Start again
           </Button>
         </div>
+      )}
+
+      {more(directs) > 0 && (
+        <fieldset>
+          <legend className="font-semibold">Choose how to fix it</legend>
+          <div className="grid gap-2 pt-2">
+            {directs.map(({ repair: other, index }) => (
+              <Choice key={index} name="direct" checked={chosen === index} onChoose={() => choose(index)}>
+                {index > 0
+                  ? `Just ask ${namesIn(other)}`
+                  : other.score.peopleChanged
+                    ? `Ask ${count(other.score.peopleChanged, "person", "people")}`
+                    : "Leave it open"}
+                {(index > 0 ? pastLimits(other) : other.score.peopleChanged ? ["Keeps to every limit."] : []).map((line) => (
+                  <span key={line} className="block text-sm text-muted-foreground">
+                    {line}
+                  </span>
+                ))}
+                {index > 0 && !other.changes.every(({ to }) => contactOf(to).canAsk) && (
+                  <span className="block text-sm font-medium">Hasn’t said it’s OK to ask.</span>
+                )}
+                {other.uncoveredShiftIds.length > 0 && other.score.peopleChanged > 0 && (
+                  <span className="block text-sm text-destructive">
+                    Leaves {list(voice.shiftNames(other.uncoveredShiftIds))} empty
+                  </span>
+                )}
+              </Choice>
+            ))}
+          </div>
+        </fieldset>
       )}
 
       {gaps.map((same) => (
@@ -382,6 +425,11 @@ function CallCard({
       )}
       {askFor(voice, asked, repair.changes, staffId, givenUp).map((line) => (
         <p key={line} className="leading-snug wrap-anywhere">
+          {line}
+        </p>
+      ))}
+      {limitWords(voice, repair.reasons, staffId).map((line) => (
+        <p key={line} className="leading-snug font-medium wrap-anywhere">
           {line}
         </p>
       ))}

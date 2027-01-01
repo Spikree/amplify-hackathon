@@ -11,9 +11,9 @@ export type Absence = { id: Id; staffId: Id; range: Range };
 export type Wanted = { shiftId: Id; skillIds: Id[]; range: Range };
 /** A shift that nobody covered, and who was out. */
 export type LeftEmpty = { shiftId: Id; staffId: Id };
-/** A shift someone is asked to work, and one of their own that they'd come off in return. */
-export type Asked = Pick<Change, "shiftId" | "givesUp">;
-export type Answer = { staffId: Id; shiftId: Id; reply: Reply; givesUp?: Id | null };
+/** A shift someone is asked to work, and one of their own they'd come off, or whether it goes past their limits. */
+export type Asked = Pick<Change, "shiftId" | "givesUp" | "overLimits">;
+export type Answer = { staffId: Id; shiftId: Id; reply: Reply; givesUp?: Id | null; overLimits?: boolean };
 
 /** Everything that goes in the permanent log. */
 export type StepKind =
@@ -80,8 +80,14 @@ export const whoIsOut = (shifts: (Range & { id: Id; staffId: Id | null })[], abs
 /** The answers once someone has said something new. What they said about other shifts still stands. */
 export const withAnswer = (answers: Answer[], staffId: Id, asked: Asked[], reply: Reply): Answer[] => [
   ...answers.filter((answer) => answer.staffId !== staffId || !asked.some(({ shiftId }) => shiftId === answer.shiftId)),
-  // Only a yes is about what they'd give up too.
-  ...asked.map(({ shiftId, givesUp }) => ({ staffId, shiftId, reply, givesUp: reply === "yes" ? givesUp : null })),
+  // Only a yes is about what they'd give up or go past too.
+  ...asked.map(({ shiftId, givesUp, overLimits }) => ({
+    staffId,
+    shiftId,
+    reply,
+    givesUp: reply === "yes" ? givesUp : null,
+    overLimits: reply === "yes" && overLimits,
+  })),
 ];
 
 /**
@@ -147,12 +153,18 @@ export function solverInput({
     lastResortIds: team.staff.flatMap(({ id, canAsk }) =>
       canAsk && latest.get(id) !== "no_answer" ? [] : id,
     ),
-    lockedChanges: answers.flatMap(({ staffId, shiftId, reply, givesUp }) => {
+    lockedChanges: answers.flatMap(({ staffId, shiftId, reply, givesUp, overLimits }) => {
       const from = owner.get(shiftId);
       // Nothing to change if the shift has gone, is already theirs, or can stay empty.
       const needed = from ? from !== staffId : wanted.some((shift) => shift.shiftId === shiftId);
       if (reply !== "yes" || from === undefined || !needed) return [];
-      return { shiftId, from, to: staffId, givesUp: givesUp && owner.get(givesUp) === staffId ? givesUp : undefined };
+      return {
+        shiftId,
+        from,
+        to: staffId,
+        givesUp: givesUp && owner.get(givesUp) === staffId ? givesUp : undefined,
+        overLimits: overLimits || undefined,
+      };
     }),
     maxChainLength: 3,
     timeLimitMs: 10_000,

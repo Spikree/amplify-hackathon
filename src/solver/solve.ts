@@ -3,10 +3,12 @@ import {
   fixedRules,
   gainRules,
   isFixed,
+  isOverLimits,
   isVolunteer,
   lastResorts,
   minutes,
   missingSkills,
+  overlaps,
   pairRule,
   toCover,
 } from "./rules";
@@ -35,11 +37,86 @@ const compareFound = (a: Found, b: Found) =>
   compareCost(a.cost, b.cost) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 /**
- * Finds the least disruptive repair. First it shares the shifts out among people who can simply
+ * Finds the least disruptive repair, and keeps everything people have agreed to. If someone agreed
+ * to go past their limits, they're treated as working that shift already. A limit the rota breaks
+ * before the search starts never stops a repair.
+ */
+export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
+  const opened = toCover(input).sort();
+  const agreed = input.lockedChanges.filter(
+    (change) => isOverLimits(input, change) && opened.includes(change.shiftId),
+  );
+  if (!agreed.length) return search(input, elapsedMs);
+  const nothing: Repair = { changes: [], uncoveredShiftIds: opened, score: scoreOf([], opened, input), reasons: [] };
+  const conflict = {
+    best: nothing,
+    alternatives: [],
+    provenBest: true,
+    blockers: findBlockers({ changes: [], uncovered: opened }, input),
+    lockedConflict: true,
+  };
+  if (!agreed.every((change) => canKeep(change, input))) return conflict;
+  const ids = new Set(agreed.map(({ shiftId }) => shiftId));
+  const settled: SolveInput = {
+    ...input,
+    assignments: [
+      ...input.assignments.filter(({ shiftId }) => !ids.has(shiftId)),
+      ...agreed.map(({ shiftId, to }) => ({ shiftId, staffId: to })),
+    ],
+    // Whoever was on those is still out.
+    lastResortIds: [...lastResorts(input)],
+  };
+  const result = search(settled, elapsedMs);
+  const whole = ({ changes, uncoveredShiftIds }: Repair): Repair => {
+    const all = [...agreed, ...changes].sort((a, b) => (a.shiftId < b.shiftId ? -1 : 1));
+    return {
+      changes: all,
+      uncoveredShiftIds,
+      score: scoreOf(all, uncoveredShiftIds, input),
+      reasons: explain(all, uncoveredShiftIds, input),
+    };
+  };
+  if (result.lockedConflict) return conflict;
+  return { ...result, best: whole(result.best), alternatives: result.alternatives.map(whole) };
+}
+
+/** Nobody can be in two places, or work a shift they can't do, whatever they agreed to. */
+function canKeep({ shiftId, to }: Change, input: SolveInput) {
+  const shift = input.shifts.find(({ id }) => id === shiftId);
+  const person = input.staff.find(({ id }) => id === to);
+  if (!shift || !person || fixedRules(person, shift, input).length) return false;
+  const moved = new Map(input.lockedChanges.map((change) => [change.shiftId, change.to]));
+  const gone = toCover(input);
+  return input.shifts.every(({ id, ...other }) => {
+    const owner = input.assignments.find((assignment) => assignment.shiftId === id)?.staffId;
+    const isTheirs = moved.has(id) ? moved.get(id) === to : owner === to && !gone.includes(id);
+    return id === shiftId || !isTheirs || !overlaps(other, shift);
+  });
+}
+
+function scoreOf(changes: Change[], uncovered: Id[], input: SolveInput): Score {
+  const resorts = lastResorts(input);
+  const gains = changes.map(({ shiftId, to }) => ({
+    shift: input.shifts.find(({ id }) => id === shiftId)!,
+    person: input.staff.find(({ id }) => id === to)!,
+  }));
+  const people = new Set(gains.map(({ person }) => person));
+  return {
+    uncovered: uncovered.length,
+    lastResorts: gains.filter(({ person }) => resorts.has(person.id)).length,
+    peopleChanged: people.size,
+    nonVolunteers: new Set(gains.flatMap(({ shift, person }) => (isVolunteer(person, shift) ? [] : person))).size,
+    recentCovers: [...people].reduce((sum, { recentCovers }) => sum + recentCovers, 0),
+    minutesMoved: gains.reduce((sum, { shift }) => sum + minutes(shift), 0),
+  };
+}
+
+/**
+ * First it shares the shifts out among people who can simply
  * take them. Then it looks for swaps that do better, by depth-first search with branch and bound.
  * The timer is passed in, so the solver never reads a clock itself.
  */
-export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
+function search(input: SolveInput, elapsedMs: () => number): SolveResult {
   const staff = [...input.staff].sort((a, b) => (a.id < b.id ? -1 : 1));
   const shifts = [...input.shifts].sort((a, b) => (a.id < b.id ? -1 : 1));
   const personAt = new Map(staff.map(({ id }, i) => [id, i]));
@@ -454,7 +531,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
   let deadline = input.timeLimitMs;
   let outOfTime = false;
 
-  function search() {
+  function explore() {
     if (outOfTime || hopeless()) return;
     if (looks++ % 256 === 0 && elapsedMs() > deadline) {
       outOfTime = true;
@@ -473,7 +550,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
       if (p !== givenUpBy[s] && (lock === undefined || lock === p)) give(s, p);
     if (lock === undefined) {
       leave(s);
-      search();
+      explore();
       undoLeave();
     }
     open.splice(next, 0, s);
@@ -501,10 +578,10 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
           );
     gain(s, p);
     // A clash is best freed by the first shift in the chain, so it's never left for later there.
-    if (clashing.length === 0 ? canRecover(p, week) : depth[s] > 1 && open.length > 0) search();
+    if (clashing.length === 0 ? canRecover(p, week) : depth[s] > 1 && open.length > 0) explore();
     for (const other of freeable) {
       giveUp(other);
-      if (canRecover(p, week)) search();
+      if (canRecover(p, week)) explore();
       undoGiveUp();
     }
     undoGain();
@@ -530,7 +607,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     looks = 0;
     for (mostPeople = Math.max(1, cost[PEOPLE] + stillToGain); ; mostPeople++) {
       cutShort = false;
-      search();
+      explore();
       if (outOfTime) return false;
       if (!cutShort || mostPeople >= staff.length) return true;
       // Anything not seen yet needs more people, so it can only win by leaving fewer gaps.
@@ -638,7 +715,7 @@ const toScore = ([uncovered, lastResorts, peopleChanged, nonVolunteers, recentCo
 });
 
 /** Why each person can't simply take a shift that stays uncovered: the first rule in the way. */
-function findBlockers({ changes, uncovered }: Found, input: SolveInput): Blocker[] {
+function findBlockers({ changes, uncovered }: Pick<Found, "changes" | "uncovered">, input: SolveInput): Blocker[] {
   const owner = new Map(input.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
   for (const { shiftId, to } of changes) owner.set(shiftId, to);
   return uncovered.flatMap((shiftId) => {

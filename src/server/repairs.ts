@@ -15,7 +15,7 @@ type SavedIncident = {
   wanted_shifts: {
     shifts: { id: string; skill_id: string; shift_extra_skills: { skill_id: string }[]; during: string };
   }[];
-  responses: { staff_id: string; shift_id: string; response: Reply; gives_up_shift_id: string | null }[];
+  responses: { staff_id: string; shift_id: string; response: Reply; gives_up_shift_id: string | null; over_limits: boolean }[];
 };
 type SavedEvent = {
   incident_id: string;
@@ -40,7 +40,7 @@ const asAbsence = ({ id, staff_id, during }: SavedAbsence) => ({
 export async function getOpenRepair(): Promise<OpenRepair | null> {
   const [open] = await readIncidents({
     select:
-      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during,shift_extra_skills(skill_id))),responses(staff_id,shift_id,response,gives_up_shift_id)",
+      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during,shift_extra_skills(skill_id))),responses(staff_id,shift_id,response,gives_up_shift_id,over_limits)",
     closed_at: "is.null",
     "absences.cancelled_at": "is.null",
     "absences.order": "during,id",
@@ -57,11 +57,12 @@ export async function getOpenRepair(): Promise<OpenRepair | null> {
     wanted: open.wanted_shifts
       .map(({ shifts: { id, during, ...needs } }) => ({ shiftId: id, skillIds: skillsOf(needs), range: parseRange(during) }))
       .sort((a, b) => a.range.start - b.range.start || (a.shiftId < b.shiftId ? -1 : 1)),
-    answers: open.responses.map(({ staff_id, shift_id, response, gives_up_shift_id }) => ({
+    answers: open.responses.map(({ staff_id, shift_id, response, gives_up_shift_id, over_limits }) => ({
       staffId: staff_id,
       shiftId: shift_id,
       reply: response,
       givesUp: gives_up_shift_id,
+      overLimits: over_limits,
     })),
     covers: Object.fromEntries(covers.map(({ staff_id, covers }) => [staff_id, covers])),
   };

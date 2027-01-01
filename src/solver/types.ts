@@ -30,6 +30,8 @@ export type Change = {
   to: Id;
   /** A shift of their own that they come off in return. */
   givesUp?: Id;
+  /** It's over their weekly hours or leaves them less rest. The manager chose that, and they know. */
+  overLimits?: boolean;
 };
 
 export type SolveInput = {
@@ -74,7 +76,7 @@ export type Score = {
   minutesMoved: number;
 };
 
-export type ReasonCode = "SKILL" | "VOLUNTEERED" | "FREE" | "SWAP" | "REST" | "HOURS";
+export type ReasonCode = "SKILL" | "VOLUNTEERED" | "FREE" | "SWAP" | "REST" | "RIGHT_BEFORE" | "RIGHT_AFTER" | "HOURS";
 export type Reason = { staffId: Id; code: ReasonCode; values: Record<string, string | number> };
 
 export type Repair = {

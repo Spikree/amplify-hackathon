@@ -41,14 +41,16 @@ const answerDetails = z.object(
     incidentId: id,
     staffId: id,
     asked: z
-      .array(z.object({ shiftId: id, givesUp: id.optional() }, gone), gone)
+      .array(z.object({ shiftId: id, givesUp: id.optional(), overLimits: z.boolean(gone).optional() }, gone), gone)
       .min(1, gone)
       .max(MOST, gone)
       // Each shift is there once, either to work or to give up.
       .refine((asked) => {
         const all = asked.flatMap(({ shiftId, givesUp }) => [shiftId, givesUp ?? []].flat());
         return new Set(all).size === all.length;
-      }, gone),
+      }, gone)
+      // Whoever goes past their limits keeps their own shifts.
+      .refine((asked) => asked.every(({ givesUp, overLimits }) => !givesUp || !overLimits), gone),
     reply,
   },
   gone,
@@ -63,7 +65,10 @@ const repairDetails = z.object(
     id,
     incidentId: id,
     changes: z
-      .array(z.object({ shiftId: id, staffId: id, givesUp: id.optional() }, gone), gone)
+      .array(
+        z.object({ shiftId: id, staffId: id, givesUp: id.optional(), overLimits: z.boolean(gone).optional() }, gone),
+        gone,
+      )
       .max(MOST, gone),
     uncovered: ids,
     versions: z
@@ -126,7 +131,8 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
     about,
   );
   const { rows: answers } = await db.query(
-    `select staff_id as "staffId", shift_id as "shiftId", response as reply, gives_up_shift_id as "givesUp"
+    `select staff_id as "staffId", shift_id as "shiftId", response as reply,
+       gives_up_shift_id as "givesUp", over_limits as "overLimits"
      from responses where team_id = $1 and incident_id = $2`,
     about,
   );
@@ -376,7 +382,7 @@ export async function stopLooking(shiftIds: string[]): Promise<SaveResult> {
 export type AnswerInput = {
   incidentId: string;
   staffId: string;
-  /** The shifts they were asked about, each with any shift of their own they'd come off in return. */
+  /** The shifts they were asked about, each with what they'd give up or go past for it. */
   asked: Asked[];
   reply: Reply;
 };
@@ -425,11 +431,13 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
         if (own.some((shift) => shift.started)) throw new Refusal(started);
       }
       await db.query(
-        `insert into responses (team_id, incident_id, staff_id, shift_id, response, gives_up_shift_id)
-         select $1, $2, $3, "shiftId", $5::text, case when $5::text = 'yes' then "givesUp" end
-         from jsonb_to_recordset($4) as asked ("shiftId" uuid, "givesUp" uuid)
+        `insert into responses (team_id, incident_id, staff_id, shift_id, response, gives_up_shift_id, over_limits)
+         select $1, $2, $3, "shiftId", $5::text, case when $5::text = 'yes' then "givesUp" end,
+           $5::text = 'yes' and coalesce("overLimits", false)
+         from jsonb_to_recordset($4) as asked ("shiftId" uuid, "givesUp" uuid, "overLimits" boolean)
          on conflict (incident_id, staff_id, shift_id) do update set
-           response = excluded.response, gives_up_shift_id = excluded.gives_up_shift_id, responded_at = now()`,
+           response = excluded.response, gives_up_shift_id = excluded.gives_up_shift_id,
+           over_limits = excluded.over_limits, responded_at = now()`,
         [teamId, incidentId, staffId, JSON.stringify(asked), reply],
       );
       await record(
@@ -482,8 +490,8 @@ export type RepairInput = {
   /** Made by the browser, so sending the same repair twice only changes the rota once. */
   id: string;
   incidentId: string;
-  /** `givesUp` is a shift they come off in return, which they have to have agreed to. */
-  changes: { shiftId: string; staffId: string; givesUp?: string }[];
+  /** They have to have agreed to giving up a shift in return, or to going past their limits. */
+  changes: { shiftId: string; staffId: string; givesUp?: string; overLimits?: boolean }[];
   /** Shifts that will be left empty. The manager has to have seen these. */
   uncovered: string[];
   /** Which version of each week this was worked out from. */
@@ -526,11 +534,12 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
         moved,
       );
       const owner = new Map(now.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
-      const steps = changes.map(({ shiftId, staffId, givesUp }) => ({
+      const steps = changes.map(({ shiftId, staffId, givesUp, overLimits }) => ({
         shiftId,
         from: owner.get(shiftId) ?? null,
         to: staffId,
         givesUp,
+        overLimits,
       }));
       const fault = findFault(now, steps, uncovered);
       if (fault) throw new Refusal(faults[fault]);

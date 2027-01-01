@@ -216,6 +216,40 @@ test("turns a yes into a swap, and keeps it after a reload until they've both ag
   await expect(on("Sunday")).not.toContainText("Ben");
 });
 
+test("can ask just one person instead, even if it goes past their hours", async ({ page, isMobile }) => {
+  const email = await start(page);
+  addShifts(email);
+  addSunday(email);
+  fillHours(email);
+  const dialog = page.getByRole("dialog");
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  await page.getByRole("button", { name: "Someone’s out" }).click();
+  await dialog.getByRole("button", { name: /^Ana/ }).click();
+  await saved(page, () => dialog.getByRole("button", { name: "Find cover" }).click());
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 2 people say yes" })).toBeVisible();
+
+  const one = panel(page).getByRole("group", { name: "Choose how to fix it" });
+  await expect(one.getByRole("radio", { name: "Ask 2 people Keeps to every limit." })).toBeChecked();
+  await expect(one.getByRole("radio", { name: /^Just ask Cal It’s 7 hours over their 1 that week\. Hasn’t said it’s OK to ask\.$/ })).toBeVisible();
+  await one.getByRole("radio", { name: "Just ask Ben It’s 8 hours over their 8 that week." }).check();
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 1 person says yes" })).toBeVisible();
+  await expect(panel(page).getByText("Everyone keeps their own shifts.")).toBeVisible();
+  await expect(panel(page).getByRole("listitem").getByText("It’s 8 hours over their 8 that week.")).toBeVisible();
+  await noSideways(page);
+
+  // Their yes still counts after a reload, and nobody else needs asking.
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+  await page.reload();
+  await expect(said(page, "Ben", "Said yes")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel(page).getByText("Everyone has said yes.")).toBeVisible();
+  await saved(page, () => panel(page).getByRole("button", { name: "Change the rota" }).click());
+  await expect(page.getByText("Rota changed. That’s all covered.")).toBeVisible();
+  const on = (day: string) => page.getByRole("button", { name: new RegExp(`^(Warning)?(Keys and )?Till on ${day}, 9am to 5pm`) });
+  await expect(on("Monday")).toContainText("Ben");
+  if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Sun" }).click();
+  await expect(on("Sunday")).toContainText("Ben");
+});
+
 test("asks before it takes someone off their own shift, and adding someone fills the gap", async ({ page, isMobile }) => {
   const email = await start(page);
   addShifts(email);

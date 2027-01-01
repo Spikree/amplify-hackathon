@@ -18,6 +18,7 @@ import {
   askFor,
   duration,
   giveUpWords,
+  limitWords,
   inOrder,
   swapWords,
   together,
@@ -51,7 +52,7 @@ describe("who to call", () => {
   const best = repair(change("late", "ben"), change("early", "cal"), change("noon", "ben"));
   const other = repair(change("late", "ben"), change("early", "ben"), change("noon", "ben"));
   const arranging = (over: Partial<Arranging> = {}): Arranging => ({
-    plan: { result: { best, alternatives: [other], provenBest: true, blockers: [], lockedConflict: false }, swaps: [] },
+    plan: { result: { best, alternatives: [other], provenBest: true, blockers: [], lockedConflict: false }, swaps: [], direct: [] },
     planning: false,
     chosen: 0,
     agreed: [],
@@ -76,9 +77,9 @@ describe("who to call", () => {
 
   it("only offers repairs that keep every promise", () => {
     expect(optionsFor(arranging()).map(({ index }) => index)).toEqual([0, 1]);
-    expect(optionsFor(arranging({ agreed: [change("early", "cal")] }))).toEqual([{ repair: best, index: 0, isSwap: false }]);
+    expect(optionsFor(arranging({ agreed: [change("early", "cal")] }))).toEqual([{ repair: best, index: 0, isSwap: false, isDirect: false }]);
     const second = arranging({ chosen: 1, agreed: [change("early", "ben")] });
-    expect(optionsFor(second)).toEqual([{ repair: other, index: 1, isSwap: false }]);
+    expect(optionsFor(second)).toEqual([{ repair: other, index: 1, isSwap: false, isDirect: false }]);
     expect(chosenRepair(second)).toBe(other);
   });
 
@@ -92,7 +93,7 @@ describe("who to call", () => {
     expect(optionsFor(swapping({})).map(({ isSwap }) => isSwap)).toEqual([false, false, true, true]);
     // The best repair can be a swap too.
     const needed = { ...arranging().plan!.result, best: swaps[0] };
-    expect(optionsFor(arranging({ plan: { result: needed, swaps: [] } }))[0].isSwap).toBe(true);
+    expect(optionsFor(arranging({ plan: { result: needed, swaps: [], direct: [] } }))[0].isSwap).toBe(true);
     // Cal has said they'll cover. They haven't heard that Ana could work one of theirs.
     const promised = swapping({ agreed: [change("early", "cal")], chosen: 2 });
     expect(left(promised.agreed)).toEqual([0, 2]);
@@ -219,7 +220,7 @@ describe("what the solver is asked", () => {
     const first = withAnswer([], "ben", [{ shiftId: "mon", givesUp: "fri" }, { shiftId: "tue" }], "yes");
     expect(first).toMatchObject([{ shiftId: "mon", reply: "yes", givesUp: "fri" }, { shiftId: "tue", reply: "yes" }]);
     const second = withAnswer(first, "ben", [{ shiftId: "mon", givesUp: "fri" }], "no");
-    expect(second).toEqual([first[1], { staffId: "ben", shiftId: "mon", reply: "no", givesUp: null }]);
+    expect(second).toEqual([first[1], { staffId: "ben", shiftId: "mon", reply: "no", givesUp: null, overLimits: false }]);
     expect(withAnswer(first, "cal", [{ shiftId: "mon" }], "no")).toHaveLength(3);
   });
 
@@ -443,6 +444,19 @@ describe("words", () => {
     expect(whyThem(voice, reasons, "ben")).toBe(
       "Has Till. Free then. At least 11 hours’ rest either side. 16 of 40 hours that week.",
     );
+    // Anything past a limit is said on its own, and only once.
+    const past: Reason[] = [
+      { staffId: "ben", code: "RIGHT_BEFORE", values: { shiftId: "mon", other: "tue" } },
+      { staffId: "ben", code: "REST", values: { shiftId: "mon", minutes: 300 } },
+      { staffId: "ben", code: "HOURS", values: { minutes: 2535, max: 2400 } },
+    ];
+    expect(limitWords(voice, past, "ben")).toEqual([
+      `It’s right before their ${voice.shiftName("tue")}.`,
+      "They’d only have 5 hours between shifts.",
+      "It’s 2.3 hours over their 40 that week.",
+    ]);
+    expect(whyThem(voice, [reasons[0], ...past], "ben")).toBe("Has Till. Free then.");
+    expect([limitWords(voice, reasons, "ben"), limitWords(voice, past, "cal")]).toEqual([[], []]);
     const blocker = (staffId: Id, rule: "REST" | "MISSING_SKILL" | "ALREADY_STARTED", shiftId = "mon") => ({
       staffId,
       rule,

@@ -1,4 +1,4 @@
-import { groupBy, inHours, list, restWords } from "@/rota/week";
+import { groupBy, hourCount, inHours, list, restWords } from "@/rota/week";
 import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
 import { tradesIn, type GivenUp } from "./calls";
 
@@ -140,10 +140,31 @@ export function giveUpWords({ nameOf, shiftName, shiftNames }: Voice, givenUp: G
   };
 }
 
+/** The solver's facts about one person. */
+const factsAbout = (reasons: Reason[], staffId: Id) => (code: Reason["code"]) =>
+  reasons.flatMap((reason) => (reason.staffId === staffId && reason.code === code ? [reason.values] : []));
+
+/** What covering would cost someone, if it goes past their limits. It's empty if it doesn't. */
+export function limitWords({ shiftName, minRestMinutes }: Voice, reasons: Reason[], staffId: Id): string[] {
+  const facts = factsAbout(reasons, staffId);
+  const rest = Math.min(...facts("REST").map(({ minutes }) => Number(minutes)));
+  const over = facts("HOURS")
+    .filter(({ minutes, max }) => Number(minutes) > Number(max))
+    .sort((a, b) => Number(b.minutes) - Number(a.minutes))
+    .slice(0, 1);
+  return [
+    ...facts("RIGHT_BEFORE").map(({ other }) => `It’s right before their ${shiftName(String(other))}.`),
+    ...facts("RIGHT_AFTER").map(({ other }) => `It’s right after their ${shiftName(String(other))}.`),
+    ...(rest < minRestMinutes ? [`They’d only have ${hourCount(rest)} between shifts.`] : []),
+    ...over.map(
+      ({ minutes, max }) => `It’s ${hourCount(Number(minutes) - Number(max))} over their ${inHours(Number(max))} that week.`,
+    ),
+  ];
+}
+
 /** Why this person was picked, in words taken straight from the solver's facts. */
-export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string {
-  const facts = (code: Reason["code"]) =>
-    reasons.flatMap((reason) => (reason.staffId === staffId && reason.code === code ? [reason.values] : []));
+export function whyThem({ has, minRestMinutes }: Voice, reasons: Reason[], staffId: Id): string {
+  const facts = factsAbout(reasons, staffId);
   const skills = has([...new Set(facts("SKILL").map(({ skillId }) => String(skillId)))]);
   const rest = facts("REST").map(({ minutes }) => Number(minutes));
   // If it's more than one week, the fullest one matters most.
@@ -152,8 +173,9 @@ export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string 
     `${skills[0].toUpperCase()}${skills.slice(1)}.`,
     facts("VOLUNTEERED").length > 0 && "Up for extra shifts.",
     !facts("SWAP").length && "Free then.",
-    rest.length > 0 && `At least ${restWords(Math.min(...rest))} rest either side.`,
-    hours && `${inHours(Number(hours.minutes))} of ${inHours(Number(hours.max))} hours that week.`,
+    // `limitWords` says it if it's a problem.
+    Math.min(...rest) >= minRestMinutes && rest.length > 0 && `At least ${restWords(Math.min(...rest))} rest either side.`,
+    hours && Number(hours.minutes) <= Number(hours.max) && `${inHours(Number(hours.minutes))} of ${inHours(Number(hours.max))} hours that week.`,
   ]
     .filter(Boolean)
     .join(" ");

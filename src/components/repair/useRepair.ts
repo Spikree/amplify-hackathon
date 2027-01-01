@@ -133,7 +133,7 @@ export function useRepair({
         applyRepair({
           id,
           incidentId: repair.id,
-          changes: chosen.changes.map(({ shiftId, to, givesUp }) => ({ shiftId, staffId: to, givesUp })),
+          changes: chosen.changes.map(({ to, shiftId, givesUp, overLimits }) => ({ staffId: to, shiftId, givesUp, overLimits })),
           uncovered: chosen.uncoveredShiftIds,
           versions: Object.entries(versions).map(([week, version]) => ({ week, version })),
           provenBest,
@@ -166,7 +166,7 @@ export function useRepair({
       const { staffId, reply } = action;
       const call = calls.find((call) => call.staffId === staffId);
       if (!call) return;
-      const asked = askedAbout(call).map(({ shiftId, givesUp }) => ({ shiftId, givesUp }));
+      const asked = askedAbout(call).map(({ shiftId, givesUp, overLimits }) => ({ shiftId, givesUp, overLimits }));
       // Without them, it's back to whatever is best now.
       if (reply !== "yes") sessionStorage.removeItem(picked);
       return send(

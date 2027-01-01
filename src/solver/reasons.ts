@@ -17,7 +17,11 @@ export function explain(changes: Change[], uncovered: Id[], input: SolveInput): 
       code,
       values: { shiftId, ...values },
     });
-    const rest = Math.min(...others.map((other) => gapBetween(shift, other)));
+    /** Shifts on either side with no break, which make it one longer day. */
+    const joined = changes.some((change) => change.to === to && change.overLimits)
+      ? others.filter((other) => gapBetween(shift, other) === 0)
+      : [];
+    const rest = Math.min(...others.filter((other) => !joined.includes(other)).map((other) => gapBetween(shift, other)));
 
     return [
       ...shift.skillIds
@@ -27,6 +31,9 @@ export function explain(changes: Change[], uncovered: Id[], input: SolveInput): 
       ...(givenUp.length > 0
         ? givenUp.map((change) => reason("SWAP", { givesUp: change.shiftId, takenBy: change.to }))
         : [reason("FREE")]),
+      ...joined.map((other) =>
+        reason(shift.end === other.start ? "RIGHT_BEFORE" : "RIGHT_AFTER", { other: other.id }),
+      ),
       ...(Number.isFinite(rest) ? [reason("REST", { minutes: rest })] : []),
       reason("HOURS", {
         minutes: weekMinutes([shift, ...others], shift.weekKey),

@@ -1,4 +1,4 @@
-import { gainRules, toCover } from "./rules";
+import { breaksOnlyLimits, gainRules, isOverLimits, toCover } from "./rules";
 import type { Change, Id, SolveInput } from "./types";
 
 /** Why a repair can't be used. */
@@ -33,19 +33,25 @@ export function findFault(input: SolveInput, changes: Change[], uncovered: Id[])
     );
   if (!upToDate) return "OUT_OF_DATE";
 
-  const agreed = ({ shiftId, to, givesUp }: Change) =>
+  const agreed = ({ shiftId, to, givesUp, overLimits }: Change) =>
     input.lockedChanges.some(
-      (change) => change.shiftId === shiftId && change.to === to && change.givesUp === givesUp,
+      (change) =>
+        change.shiftId === shiftId &&
+        change.to === to &&
+        change.givesUp === givesUp &&
+        !change.overLimits === !overLimits,
     );
   if (!changes.every(agreed)) return "NOT_AGREED";
 
   for (const id of uncovered) owner.delete(id);
   for (const { shiftId, to } of changes) owner.set(shiftId, to);
-  const allowed = changes.every(({ shiftId, to }) => {
+  const allowed = changes.every((change) => {
+    const { shiftId, to } = change;
     const person = people.get(to);
     if (!person) return false;
     const others = input.shifts.filter(({ id }) => id !== shiftId && owner.get(id) === to);
-    return gainRules(person, shifts.get(shiftId)!, others, input).length === 0;
+    const broken = gainRules(person, shifts.get(shiftId)!, others, input);
+    return broken.length === 0 || (isOverLimits(input, change) && breaksOnlyLimits(broken));
   });
   if (!allowed) return "BREAKS_A_RULE";
 }

@@ -35,7 +35,7 @@ Not using AppSync, DynamoDB, SNS, Step Functions, WebSockets or polling. Only th
 ```text
 src/
   solver/        pure logic: no React, database, clock or network
-    types.ts  rules.ts  shareOut.ts  solve.ts  trades.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
+    types.ts  rules.ts  shareOut.ts  solve.ts  trades.ts  direct.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
   rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
     time.ts  week.ts  edit.ts
   repair/        pure logic for finding cover: who to call, what to say, and what to ask the solver
@@ -75,8 +75,11 @@ export type Staff = {
 export type Shift = Range & { id: Id; skillIds: Id[]; mustHave?: Id[]; weekKey: string };
 
 export type Assignment = { shiftId: Id; staffId: Id };
-/** `givesUp` is a shift of their own that they come off in return. */
-export type Change = { shiftId: Id; from: Id | null; to: Id; givesUp?: Id };
+/**
+ * `givesUp` is a shift of their own that they come off in return. `overLimits` means it's over their
+ * weekly hours or leaves them less rest, and the manager chose that.
+ */
+export type Change = { shiftId: Id; from: Id | null; to: Id; givesUp?: Id; overLimits?: boolean };
 
 export type SolveInput = {
   now: number;
@@ -135,11 +138,13 @@ export type Plan = {
   result: SolveResult;
   /** At most 5 more repairs, where someone who is out swaps shifts with whoever covers for them. */
   swaps: Repair[];
+  /** At most 3 ways to leave everyone's own shifts alone. Some go past a limit. */
+  direct: Repair[];
   /** A better repair that means dropping something already agreed. */
   withoutPromises?: SolveResult;
 };
 
-/** Everything the page offers. It calls `solve()`, then looks for swaps. */
+/** Everything the page offers. It calls `solve()`, then looks for the other ways. */
 export function plan(input: SolveInput, elapsedMs: () => number): Plan;
 ```
 
@@ -179,6 +184,16 @@ Details that matter:
 - Use real instants for rest and hours, so clock changes are handled correctly.
 
 `bruteForce.ts` tries every allowed assignment for tiny rotas and is used only in tests. It must use the same chain limits, and share the rule checks but **not** the search code.
+
+### Just asking one person
+
+`direct.ts` only looks when the best repair moves someone's own shift or leaves a gap.
+
+1. Solve it with nobody giving anything up (`maxChainLength` 1).
+2. For the first shift nobody is free for, list everyone who could take it if only rest and weekly hours were in the way. Sort them by who it suits best.
+3. For each one, lock that change with `overLimits` and solve the rest the same way, until nothing is left that someone could take.
+
+A shift someone agreed to past their limits counts as theirs before the search starts, because a limit the rota already breaks never stops a repair. So the search itself didn't change. They keep their own shifts for it, and every other rule is still checked (`isOverLimits()` in `src/solver/rules.ts`).
 
 ### Swapping shifts
 
@@ -473,6 +488,9 @@ create table responses (
   gives_up_shift_id uuid,
   check (gives_up_shift_id is null or (response = 'yes' and gives_up_shift_id <> shift_id)),
   foreign key (team_id, gives_up_shift_id) references shifts(team_id, id) on delete cascade,
+  -- They agreed even though it's over their weekly hours or leaves them less rest.
+  over_limits boolean not null default false,
+  check (not over_limits or (response = 'yes' and gives_up_shift_id is null)),
   primary key (incident_id, staff_id, shift_id),
   foreign key (team_id, incident_id) references incidents(team_id, id) on delete cascade,
   foreign key (team_id, staff_id) references staff(team_id, id),
@@ -546,6 +564,7 @@ Notes:
 - **One repair at a time:** a team has one open incident, and anyone else who is out joins it. Someone who is out counts as away everywhere else too, such as when copying a week.
 - **Several skills on one shift:** the search checks one place at a time, so `skillJobs` makes each skill one place's job first. It goes to someone who is staying, then to whoever is out, then to an empty place. Whoever takes over that place must have it. The server works this out again before it saves.
 - **Who is out** only blocks the times they're out. The solver treats them as a last resort for anything else (`lastResorts` in `src/solver/rules.ts`), and the server checks the times again when they answer.
+- **Going past someone's limits:** the yes says so (`over_limits`). The server refuses the repair if the page doesn't say the same, and still checks every other rule.
 - **Swapping shifts:** a yes is saved with the shift they'd give up, and the server only changes the rota if that shift is dealt with too. If either shift is changed by hand, or whoever is out can come in after all, both yeses go (`forgetYeses()` in `src/server/repairs.ts`). Nobody is left owing a shift for nothing.
 - **Empty shifts** only join a repair when a manager asks for that. Then they have a row in `wanted_shifts`, which goes if the manager stops looking or fills the shift by hand.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
@@ -631,6 +650,7 @@ Details and sources are in `docs/build-log.md`.
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
 | Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
 | Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
+| Just asking one person | Agreed exceptions against brute force on 300 random rotas, every offer on 400 passes the server's check, the other rules still hold, a plain yes isn't enough |
 | Swapping shifts | Against trying every pair on 400 random rotas, and agreed swaps against brute force. Both halves agreed, only one, one person changing their mind, either shift changed by hand |
 | Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 

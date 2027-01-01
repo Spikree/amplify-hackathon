@@ -1,4 +1,4 @@
-import { gainRules, isVolunteer, lastResorts, minutes, pairRule, toCover } from "./rules";
+import { breaksOnlyLimits, gainRules, isOverLimits, isVolunteer, lastResorts, minutes, pairRule, toCover } from "./rules";
 import type { Id, Score, Shift, SolveInput } from "./types";
 
 /**
@@ -27,7 +27,9 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
     for (const shift of gains) {
       const person = staff.find(({ id }) => id === after.get(shift.id))!;
       const others = shifts.filter((s) => s !== shift && after.get(s.id) === person.id);
-      if (gainRules(person, shift, others, input).length > 0) return;
+      const broken = gainRules(person, shift, others, input);
+      if (broken.length > 0 && !(isOverLimits(input, { shiftId: shift.id, to: person.id }) && breaksOnlyLimits(broken)))
+        return;
     }
     const people = staff.filter(({ id }) => gains.some((shift) => after.get(shift.id) === id));
     const score: Score = {
@@ -50,8 +52,10 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   /** Every lost shift must be given up for a different gained one, in chains that end at an opening. */
   function chainsHold(gains: Shift[], lost: Shift[]) {
     const depth = new Map<Id, number>(opened.map((id) => [id, 1]));
-    // Whoever said what they'd give up for a shift gives up nothing more for it.
-    const used = new Set<Id>(lockedChanges.flatMap(({ shiftId, givesUp }) => (givesUp ? shiftId : [])));
+    // Whoever said what they'd give up for a shift, or that they'd go past a limit, gives up nothing more for it.
+    const used = new Set<Id>(
+      lockedChanges.flatMap((change) => (change.givesUp || isOverLimits(input, change) ? change.shiftId : [])),
+    );
     function match(remaining: Shift[]): boolean {
       if (remaining.length === 0) return true;
       return remaining.some((shift) =>

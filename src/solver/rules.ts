@@ -1,4 +1,4 @@
-import type { Blocker, Id, Range, RuleCode, Shift, SolveInput, Staff } from "./types";
+import type { Blocker, Change, Id, Range, RuleCode, Shift, SolveInput, Staff } from "./types";
 
 const MINUTE = 60_000;
 
@@ -65,6 +65,15 @@ export function gainRules(
     found.push("MAX_HOURS");
   return found;
 }
+
+/** The rules someone can agree to go past. Nobody can be in two places, or do a job they don't know. */
+const limits: RuleCode[] = ["REST", "MAX_HOURS"];
+export const breaksOnlyLimits = (broken: RuleCode[]) => broken.every((rule) => limits.includes(rule));
+
+/** Whether someone has agreed to this shift, and to going past their limits in this repair. */
+export const isOverLimits = ({ lockedChanges }: SolveInput, { shiftId, to }: Pick<Change, "shiftId" | "to">) =>
+  lockedChanges.some((change) => change.shiftId === shiftId && change.to === to) &&
+  lockedChanges.some((change) => change.to === to && change.overLimits);
 
 export const weekMinutes = (shifts: Shift[], weekKey: string) =>
   shifts.reduce((sum, shift) => sum + (shift.weekKey === weekKey ? minutes(shift) : 0), 0);

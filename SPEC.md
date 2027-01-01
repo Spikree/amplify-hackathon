@@ -48,17 +48,19 @@ The data must include:
 - **Week chart:** days down the side, time across the top. People working the same hours share a block, with a name tag each. While a repair is showing, unchanged days fold away. On phones, show one day at a time.
 - **Mark someone as out:** tap the person, choose the shift, day or week.
 - **Repair:** affected shifts turn red, then the new person slides in. Number each change, and say it in words. Respect the reduced-motion setting.
-- **Repair panel:** the best option, up to 2 alternatives, ways to swap shifts, reasons, people affected.
+- **Repair panel:** the best option, up to 2 alternatives, ways to ask just one person or swap shifts, reasons, people affected.
 - **Cause chaos:** makes 3 people unavailable at once.
 - **Volunteer toggle**, **undo** and **reset**.
 
-### Rules that can never be broken
+### Rules a repair keeps to
 1. The person has at least one of the skills the shift needs, and any skill that nobody else on the shift would bring. With one skill, that means everyone on it has it.
 2. No overlapping shifts.
 3. At least 11 hours between any two of their shifts (a team setting).
 4. Within their maximum hours for the week, Monday to Sunday.
 5. Not during a time they are unavailable or absent.
 6. A shift that has already started cannot be moved.
+
+Rest and weekly hours (3 and 4) can be passed in one case: the manager picks that person, the page says what it goes past, and they say yes to it. See "Just asking one person". The others can never be broken.
 
 These are product rules, not legal advice. Say so in the app.
 
@@ -92,6 +94,15 @@ Each repair lists who to call, soonest shift first, with a `tel:` link and three
 - A yes given before the shift starts still counts after it has started.
 - **The rota changes only when everyone in the repair has said yes.**
 - A "no" never affects future ranking.
+
+### Just asking one person
+Sometimes the best repair needs several people to change shifts, or nobody can cover within the limits. It's often easier to ask one person who keeps their own shifts.
+
+- Up to 3 choices are offered, only when the best repair would move someone's own shift or leave a gap.
+- Each says what it goes past: how far over their weekly hours, how little rest, or which of their shifts it runs straight on from.
+- People who are OK to ask come first. Then those who wouldn't be back too soon after a shift, then whoever goes least over their hours.
+- With several shifts to cover it can take more than one person, but nobody's own shifts change.
+- The best repair that keeps to every limit is still picked at first. Going past one is always the manager's choice.
 
 ### Swapping shifts
 Whoever is out might be able to work at another time. So the manager can have them swap with the person who covers for them: that person takes the shift, and whoever is out takes one of theirs in return, in the same week. Nobody works an extra shift.

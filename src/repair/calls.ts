@@ -20,10 +20,11 @@ export type Arranging = {
   noAnswer: Id[];
 };
 
-/** Whether someone has said yes to exactly this, down to the shift they'd give up for it. */
+/** Whether someone has said yes to exactly this, down to what they'd give up or go past for it. */
 export const isIn = (changes: Change[]) => (change: Change) =>
   changes.some(
-    ({ shiftId, to, givesUp }) => shiftId === change.shiftId && to === change.to && givesUp === change.givesUp,
+    ({ shiftId, to, givesUp, overLimits }) =>
+      shiftId === change.shiftId && to === change.to && givesUp === change.givesUp && !overLimits === !change.overLimits,
   );
 
 /**
@@ -32,11 +33,19 @@ export const isIn = (changes: Change[]) => (change: Change) =>
  */
 export const fits = (changes: Change[]) => (promise: Change) =>
   changes.some(
-    ({ shiftId, to, givesUp }) =>
-      shiftId === promise.shiftId && to === promise.to && (!promise.givesUp || givesUp === promise.givesUp),
+    ({ shiftId, to, givesUp, overLimits }) =>
+      shiftId === promise.shiftId &&
+      to === promise.to &&
+      (!promise.givesUp || givesUp === promise.givesUp) &&
+      (!promise.overLimits || overLimits),
   );
 
-const repairsIn = ({ result, swaps }: Plan): Repair[] => [result.best, ...result.alternatives, ...swaps];
+const repairsIn = ({ result, swaps, direct }: Plan): Repair[] => [
+  result.best,
+  ...result.alternatives,
+  ...swaps,
+  ...direct,
+];
 
 export const chosenRepair = ({ plan, chosen }: Pick<Arranging, "plan" | "chosen">): Repair | undefined =>
   plan && repairsIn(plan)[chosen];
@@ -45,7 +54,7 @@ export const chosenRepair = ({ plan, chosen }: Pick<Arranging, "plan" | "chosen"
 export const optionsFor = ({ plan, chosen, agreed }: Arranging) =>
   (plan ? repairsIn(plan) : []).flatMap((repair, index) =>
     index === chosen || agreed.every(fits(repair.changes))
-      ? { repair, index, isSwap: tradesIn(repair).length > 0 }
+      ? { repair, index, isSwap: tradesIn(repair).length > 0, isDirect: !!plan?.direct.includes(repair) }
       : [],
   );
 

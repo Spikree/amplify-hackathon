@@ -488,3 +488,22 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** the swaps match what we get by trying every pair of shifts on 400 random rotas, and the solver still matches one that tries everything when a swap has been agreed. All 257 logic and backend tests and 63 browser tests pass, including new ones for each problem. We also tried it on a copy of our own test rota.
 
 **Cost:** $0.
+
+## 2027-01-01: Just asking one person
+
+**What we did:** sometimes the best repair asks three people to move their shifts, when it would be easier to ask one. The panel now offers that too: "Just ask Ben". They keep their own shifts, and it says what it would go past, such as 2 hours over their week, or that it runs straight on from another shift. It's in the demo too. We used the `aws-amplify` skill to add a column that remembers when a yes goes past someone's limits. Nothing was deployed and no packages were added.
+
+**Decisions:**
+
+- Only rest and weekly hours can be passed, and only if the manager picks it. Skills, double booking and time away still can't. The best repair within every limit is still picked at first.
+- It's only offered when the best repair would move someone's own shift or leave a gap. Otherwise there's nothing to choose.
+- The yes has to say that it goes past a limit. Otherwise the app would see a broken rule straight afterwards, and refuse its own repair.
+
+**What went wrong and how we fixed it:** tests caught both of these before they reached a screen.
+
+- Two repairs that ask the same person but leave different gaps counted as the same, so the best choice was missing.
+- If a shift was added by hand that clashed with what someone had agreed to, the search took that person off it without saying so. It now says the promises can't all be kept.
+
+**How we checked it:** the solver matches one that tries everything on 300 random rotas where someone has agreed to go past a limit. All 267 logic and backend tests and 65 browser tests pass. We also tried it on a copy of our own test rota, where a repair that needed several people now only needs one.
+
+**Cost:** $0.

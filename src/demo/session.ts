@@ -98,6 +98,7 @@ export const playCase = (session: Session, { case: test, repair, blockers }: Str
     plan: {
       result: { best: repair, alternatives: [], provenBest: true, blockers, lockedConflict: false },
       swaps: [],
+      direct: [],
     },
   },
 });
