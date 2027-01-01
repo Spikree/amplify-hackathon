@@ -125,6 +125,8 @@ test("makes a rota with the mouse", async ({ page, isMobile }) => {
   await saved(page, async () => drag(page, await on(tag(0, "Ben")), await on(shift(page, /^Keys on Tuesday/))));
   await expect(shift(page, /^Till on Monday, 9am to 5pm Ana$/)).toBeVisible();
   await expect(shift(page, "Keys on Tuesday, 10am to 6pm Warning Ben Ana")).toBeVisible();
+  // That might have been the answer to the change before.
+  await expect(page.getByText("Saving…")).toHaveCount(0);
   await page.reload();
   await saved(page, async () => drag(page, await on(tag(1, "Ben")), await on(page.getByRole("heading", { name: "Team" }))));
   await expect(shift(page, "Keys on Tuesday, 10am to 6pm Nobody yet Ana")).toBeVisible();

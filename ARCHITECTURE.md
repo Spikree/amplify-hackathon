@@ -43,9 +43,9 @@ src/
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and import services
-  lib/           Server Actions: auth, team, rota, repairs
-  app/           demo, app, me/[token], api
-  components/    rota/ is the week, repair/ is finding cover on it
+  lib/           Server Actions: auth, team, rota, repairs, me
+  app/           demo, app, me, api
+  components/    rota/ is the week, repair/ is finding cover on it, me/ is the staff link
 migrations/      the database, one file per change
 tests/
 docs/build-log.md
@@ -299,7 +299,9 @@ create table teams (
   min_rest_minutes int not null default 660 check (min_rest_minutes >= 0),
   -- New staff start with this limit. Each person's own is in staff.
   max_week_minutes int not null default 2880 check (max_week_minutes between 0 and 10080),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- How far past this week the staff links show. 0 is only this week.
+  staff_weeks_ahead smallint not null default 1 check (staff_weeks_ahead between 0 and 12)
 );
 
 create table team_managers (
@@ -326,7 +328,10 @@ create table staff (
   max_week_minutes int not null check (max_week_minutes >= 0),
   link_token_hash bytea unique,
   active boolean not null default true,
-  unique (team_id, id)
+  -- Managers can read this, but not the scrambled link.
+  link_made_at timestamptz,
+  unique (team_id, id),
+  constraint link_has_a_date check ((link_token_hash is null) = (link_made_at is null))
 );
 
 create table staff_skills (
@@ -584,15 +589,16 @@ Everything a manager does is a Server Action:
 | File | Does |
 |---|---|
 | `src/lib/auth.ts` | Sign up, log in, log out and reset a password |
-| `src/lib/team.ts` | Teams, skills, staff, managers and invites |
+| `src/lib/team.ts` | Teams, skills, staff, staff links, managers and invites |
 | `src/lib/rota.ts` | Shifts, copying a week, opening hours and time away |
 | `src/lib/repairs.ts` | Mark someone as out or back in, look for someone for an empty shift, save or undo an answer, start again, change the rota |
 
-Two routes are still to come:
+`getMyShifts()` in `src/lib/me.ts` is the only one for someone with no login. It's what a staff link opens, and it only reads.
+
+One route is still to come:
 
 | Route | Does |
 |---|---|
-| `GET` and `PUT /api/me/:token/windows` | Staff volunteer windows |
 | `POST /api/import/photo` | Read a rota photo (stage 3) |
 
 Every action and route validates its input with a schema, and finds the team from the login or link rather than the request. When one refuses, it returns a message to show, and routes add a code.
@@ -603,11 +609,15 @@ Every action and route validates its input with a schema, and finds the team fro
 - The session is in an `HttpOnly` cookie. Every page and action that needs a manager calls `requireManager()`. Layouts don't count, because they aren't run again on each visit.
 - Signing up and asking for a reset give the same answer whether or not the email has an account.
 - **To do before real teams use it:** limit login tries ourselves. Amplify counts tries per address, and sees our server as one address.
-- Staff links use 32 random bytes. Store only the hash. Send `Referrer-Policy: no-referrer`, and keep the link out of logs.
+- Staff links use 32 random bytes. Store only the hash.
+- **A staff link is `/me#secret`, not `/me/secret`.** Amplify's access log keeps the address of each page, but browsers never send the part after the `#`. The page sends it in the body of a request instead. Apps that fetch a page to preview a link don't get it either.
+- `/me` and `/join` send `Referrer-Policy: same-origin`, so other sites never learn the address. `no-referrer` can make a browser hide where a form came from, and Next.js would then refuse it.
+- **To do before production:** an invite for a manager is still `/join/secret`, so the access log could keep it. Each one works once, for 7 days.
 - Phone numbers go only to managers of that team.
 - Never put names or phone numbers in application logs or the event log.
 - Secrets go in with `aws amplifygen3 var set`. Never in git or `amplify.jsonc`.
-- Rate-limit staff links and photo import.
+- Rate-limit photo import.
+- Staff links have no rate limit. They're far too long to guess, they can't change anything, and anything the wrong shape is refused before it reaches the database. Amplify's free firewall can't limit a flood of made-up links; that needs a paid plan.
 
 ## 8. Photo import (stage 3)
 

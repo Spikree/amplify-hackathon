@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
+import { Link2, Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,7 @@ import { PageHeader } from "./PageHeader";
 import { ConfirmDialog } from "./parts";
 import { PersonSheet } from "./PersonSheet";
 import { nameRows, Names, ShowMore } from "./ShowMore";
+import { StaffLink } from "./StaffLink";
 import { absenceWords, awayWords } from "./TimeAway";
 import { asHours } from "./words";
 
@@ -45,6 +46,8 @@ export function StaffTable({ team }: { team: Team }) {
   const [skill, setSkill] = useState("");
   const [open, setOpen] = useState<{ editId?: string } | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
+  const [linking, setLinking] = useState<string>();
+  const forLink = team.staff.find(({ id }) => id === linking);
   /** `left` is how far the menu sits from the name, to open where the row was tapped. */
   const [menu, setMenu] = useState<{ id: string; open: boolean; left?: number } | null>(null);
 
@@ -177,6 +180,9 @@ export function StaffTable({ team }: { team: Team }) {
                                 <DropdownMenuItem onSelect={() => setOpen({ editId: person.id })}>
                                   <Pencil /> Edit
                                 </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => setLinking(person.id)}>
+                                  <Link2 /> Staff link
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                   variant="destructive"
                                   onSelect={() => setRemoving(person)}
@@ -262,6 +268,7 @@ export function StaffTable({ team }: { team: Team }) {
           onClose={() => setOpen(null)}
         />
       )}
+      {forLink && <StaffLink person={forLink} team={team} onClose={() => setLinking(undefined)} />}
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.display_name}?`}

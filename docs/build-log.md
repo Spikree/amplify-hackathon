@@ -524,3 +524,25 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** all 269 logic and backend tests and 67 browser tests pass, including new ones for both problems on a wide screen and a phone.
 
 **Cost:** $0.
+
+## 2027-01-01: Private links for staff
+
+**What we did:** each person on the team can now have a private link that opens their own shifts on their phone, with no account. The manager makes it on the Staff page, then copies or shares it. In Settings, the manager chooses how many weeks staff can see. We used the `aws-amplify` skill to add two columns: when each link was made, and how many weeks to show. Nothing was deployed and no packages were added.
+
+**Decisions:**
+
+- **Staff can only look.** The plan was to let them say when they're up for extra shifts. We took that out: they tell their manager, who puts them on the rota.
+- **They see changes straight away,** even if the manager is still working on that week. The page says it can still change.
+- **The secret part of the link comes after a `#`.** We were going to use `/me/secret`, until we read in the skill's notes that Amplify's access log keeps the address of each page. Browsers never send what comes after a `#`, so it can't end up in a log.
+
+**What went wrong and how we fixed it:**
+
+- While developing, Next.js prints what each server action was given, which would include links, names and phone numbers. We switched that off.
+- The browser tests went past the 30 seconds that macOS gives a hidden Chrome again, so they now run in six parts.
+- A test for dragging failed about one time in six. It reloaded the page while the last change was still saving, because it had seen the answer to the change before. The app was fine: it shows "Saving…", and the browser asks before you leave. The test now waits for that.
+
+**Still to do:** invites for managers have their secret in the address, so they have the same problem. They should change before the site goes live.
+
+**How we checked it:** new tests cover a wrong, replaced or turned-off link, someone who has left, another team, bad input, and that nothing about anyone else is sent. A browser test opens the link in a separate browser, changes the rota, and checks that the page keeps up. It also checks that the secret is never in an address sent to the server. All 276 logic and backend tests and 71 browser tests pass.
+
+**Cost:** $0.

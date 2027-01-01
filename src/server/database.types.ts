@@ -506,6 +506,7 @@ export type Database = {
           display_name: string
           email: string | null
           id: string
+          link_made_at: string | null
           link_token_hash: string | null
           max_week_minutes: number
           phone: string | null
@@ -517,6 +518,7 @@ export type Database = {
           display_name: string
           email?: string | null
           id?: string
+          link_made_at?: string | null
           link_token_hash?: string | null
           max_week_minutes: number
           phone?: string | null
@@ -528,6 +530,7 @@ export type Database = {
           display_name?: string
           email?: string | null
           id?: string
+          link_made_at?: string | null
           link_token_hash?: string | null
           max_week_minutes?: number
           phone?: string | null
@@ -673,6 +676,7 @@ export type Database = {
           max_week_minutes: number
           min_rest_minutes: number
           name: string
+          staff_weeks_ahead: number
           timezone: string
         }
         Insert: {
@@ -681,6 +685,7 @@ export type Database = {
           max_week_minutes?: number
           min_rest_minutes?: number
           name: string
+          staff_weeks_ahead?: number
           timezone?: string
         }
         Update: {
@@ -689,6 +694,7 @@ export type Database = {
           max_week_minutes?: number
           min_rest_minutes?: number
           name?: string
+          staff_weeks_ahead?: number
           timezone?: string
         }
         Relationships: []

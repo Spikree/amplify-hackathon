@@ -7,7 +7,7 @@ import { requireManager } from "@/server/auth";
 import { inTransaction } from "@/server/db";
 import { leaveRepairs } from "@/server/repairs";
 import { check, gone, hours, id, mustFind, Refusal, save, text, type SaveResult } from "@/server/save";
-import { changeTeam, hashInvite, INVITE_COOKIE, lockTeam, newInviteToken } from "@/server/team";
+import { changeTeam, hashLink, INVITE_COOKIE, linkToken, lockTeam, newLinkToken } from "@/server/team";
 
 /** Everything the team pages can change, except the rota and opening hours (see rota.ts). */
 
@@ -22,6 +22,11 @@ const teamDetails = z.object(
       .refine((zone) => Intl.supportedValuesOf("timeZone").includes(zone), "Choose a time zone."),
     restHours: hours(24, "Enter a rest time from 0 to 24 hours."),
     weekHours: hours(168, "Enter weekly hours from 0 to 168."),
+    weeksAhead: z
+      .int("Choose how far ahead staff can see.")
+      .min(0, "Choose how far ahead staff can see.")
+      .max(12, "Staff can see up to 12 weeks ahead.")
+      .optional(),
   },
   "Fill in the team’s details.",
 );
@@ -54,12 +59,16 @@ const personDetails = z
     message: "Enter a phone number using digits, spaces and an optional + at the start.",
   });
 
-/** Used by: joinTeam, rememberInvite. */
-const inviteToken = z.string().regex(/^[\w-]{43}$/);
-
 // ---------- Team ----------
 
-export type TeamInput = { name: string; timezone: string; restHours: number; weekHours: number };
+export type TeamInput = {
+  name: string;
+  timezone: string;
+  restHours: number;
+  weekHours: number;
+  /** How many weeks after this one staff can see with their links. Stays as it is if left out. */
+  weeksAhead?: number;
+};
 
 export async function createTeam(input: TeamInput): Promise<SaveResult> {
   return save(async () => {
@@ -81,7 +90,7 @@ export async function createTeam(input: TeamInput): Promise<SaveResult> {
 
 export async function saveTeam(input: TeamInput): Promise<SaveResult> {
   return save(() => {
-    const { name, timezone, restHours, weekHours } = check(teamDetails, input);
+    const { name, timezone, restHours, weekHours, weeksAhead } = check(teamDetails, input);
     return changeTeam(async (db, teamId) => {
       const { timezone: before } = await lockTeam(db, teamId);
       if (timezone !== before) {
@@ -96,9 +105,10 @@ export async function saveTeam(input: TeamInput): Promise<SaveResult> {
           throw new Refusal("The time zone can’t change now, because your rota already uses it.");
       }
       await db.query(
-        `update teams set name = $2, timezone = $3, min_rest_minutes = $4, max_week_minutes = $5
+        `update teams set name = $2, timezone = $3, min_rest_minutes = $4, max_week_minutes = $5,
+           staff_weeks_ahead = coalesce($6, staff_weeks_ahead)
          where id = $1`,
-        [teamId, name, timezone, restHours, weekHours],
+        [teamId, name, timezone, restHours, weekHours, weeksAhead ?? null],
       );
     });
   });
@@ -206,7 +216,7 @@ export async function removePerson(staffId: string): Promise<SaveResult> {
       mustFind(
         await db.query(
           `update staff set active = false, display_name = 'Removed', phone = null, email = null,
-             contact_agreed_at = null, link_token_hash = null
+             contact_agreed_at = null, link_token_hash = null, link_made_at = null
            where team_id = $1 and id = $2 and active`,
           [teamId, person],
         ),
@@ -232,13 +242,51 @@ export async function removePerson(staffId: string): Promise<SaveResult> {
   });
 }
 
+// ---------- Staff links ----------
+
+/**
+ * Makes someone's private link, which shows them their own shifts (see me.ts). Any link they had
+ * before stops working. Like an invite, it's only ever shown here.
+ */
+export async function makeStaffLink(staffId: string): Promise<{ ok: true; token: string } | { ok: false; message: string }> {
+  const token = newLinkToken();
+  const result = await save(() => {
+    const person = check(id, staffId);
+    return changeTeam(async (db, teamId) =>
+      mustFind(
+        await db.query(
+          `update staff set link_token_hash = $3, link_made_at = now()
+           where team_id = $1 and id = $2 and active`,
+          [teamId, person, hashLink(token)],
+        ),
+      ),
+    );
+  });
+  return result.ok ? { ok: true, token } : result;
+}
+
+export async function turnOffStaffLink(staffId: string): Promise<SaveResult> {
+  return save(() => {
+    const person = check(id, staffId);
+    return changeTeam(async (db, teamId) =>
+      mustFind(
+        await db.query(
+          `update staff set link_token_hash = null, link_made_at = null
+           where team_id = $1 and id = $2 and active`,
+          [teamId, person],
+        ),
+      ),
+    );
+  });
+}
+
 // ---------- Managers and invites ----------
 
 /** The link's secret part is only ever shown here. We keep a scrambled copy. */
 export async function createInvite(): Promise<
   { ok: true; token: string } | { ok: false; message: string }
 > {
-  const token = newInviteToken();
+  const token = newLinkToken();
   const result = await save(() =>
     changeTeam(async (db, teamId, manager) => {
       await db.query("delete from team_invites where team_id = $1 and expires_at <= now()", [
@@ -246,7 +294,7 @@ export async function createInvite(): Promise<
       ]);
       await db.query(
         "insert into team_invites (team_id, token_hash, created_by) values ($1, $2, $3)",
-        [teamId, hashInvite(token), manager.id],
+        [teamId, hashLink(token), manager.id],
       );
     }),
   );
@@ -293,7 +341,7 @@ export async function removeManager(userId: string): Promise<SaveResult> {
 
 /** Keeps an invite in this browser while its owner signs up or logs in. */
 export async function rememberInvite(token: string, next: "signup" | "login") {
-  const { success } = inviteToken.safeParse(token);
+  const { success } = linkToken.safeParse(token);
   if (success)
     (await cookies()).set(INVITE_COOKIE, token, {
       httpOnly: true,
@@ -308,14 +356,14 @@ export async function rememberInvite(token: string, next: "signup" | "login") {
 export async function joinTeam(token: string): Promise<SaveResult> {
   const result = await save(async () => {
     const used = "This invite has expired or has already been used. Ask for a new one.";
-    const { success } = inviteToken.safeParse(token);
+    const { success } = linkToken.safeParse(token);
     if (!success) throw new Refusal(used);
     const manager = await requireManager();
     await inTransaction(async (db) => {
       // Deleting the invite is what makes it work once, even if two people open it together.
       const { rows } = await db.query(
         "delete from team_invites where token_hash = $1 and expires_at > now() returning team_id",
-        [hashInvite(token)],
+        [hashLink(token)],
       );
       if (!rows[0]) throw new Refusal(used);
       await db.query("insert into team_managers (team_id, user_id) values ($1, $2)", [

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { z } from "zod";
 import { getToken, requireManager, type Manager } from "./auth";
 import { sendToBackend } from "./backend";
 import type { Database } from "./database.types";
@@ -17,7 +18,7 @@ type Row<Table extends keyof Tables, Column extends keyof Tables[Table]["Row"]> 
 
 export type Person = Row<
   "staff",
-  "id" | "display_name" | "phone" | "email" | "contact_agreed_at" | "max_week_minutes"
+  "id" | "display_name" | "phone" | "email" | "contact_agreed_at" | "max_week_minutes" | "link_made_at"
 > & {
   staff_skills: Row<"staff_skills", "skill_id">[];
   /** Time away that isn't over yet. */
@@ -27,7 +28,10 @@ export type Person = Row<
 };
 export type Skill = Row<"skills", "id" | "name">;
 export type Invite = Row<"team_invites", "id" | "created_by" | "expires_at">;
-export type Team = Row<"teams", "id" | "name" | "timezone" | "min_rest_minutes" | "max_week_minutes"> & {
+export type Team = Row<
+  "teams",
+  "id" | "name" | "timezone" | "min_rest_minutes" | "max_week_minutes" | "staff_weeks_ahead"
+> & {
   skills: Skill[];
   staff: Person[];
   opening_hours: Row<"opening_hours", "weekday" | "opens" | "closes">[];
@@ -55,9 +59,9 @@ export async function readAsManager<T>(path: string): Promise<T> {
 /** What `getTeam` asks for: the team, with everything that belongs to it. */
 const teamQuery = new URLSearchParams({
   select: [
-    "id,name,timezone,min_rest_minutes,max_week_minutes",
+    "id,name,timezone,min_rest_minutes,max_week_minutes,staff_weeks_ahead",
     "skills(id,name)",
-    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during),absences(id,incident_id,during))",
+    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,link_made_at,staff_skills(skill_id),staff_windows(id,during),absences(id,incident_id,during))",
     "opening_hours(weekday,opens,closes)",
     "team_invites(id,created_by,expires_at)",
   ].join(),
@@ -122,13 +126,15 @@ export async function lockTeam(db: Db, teamId: string): Promise<{ timezone: stri
   return rows[0];
 }
 
-// ---------- Main functions: invites ----------
+// ---------- Main functions: links ----------
+
+/** The secret part of an invite or a staff link. We only ever keep a scrambled copy. */
+export const newLinkToken = () => randomBytes(32).toString("base64url");
+export const hashLink = (token: string) => createHash("sha256").update(token).digest();
+export const linkToken = z.string().regex(/^[\w-]{43}$/);
 
 /** Where the browser keeps an invite while its owner signs up or logs in. */
 export const INVITE_COOKIE = "covered_invite";
-
-export const newInviteToken = () => randomBytes(32).toString("base64url");
-export const hashInvite = (token: string) => createHash("sha256").update(token).digest();
 
 /** The team an invite is for, or null if it was used, cancelled or has expired. */
 export async function findInvite(token: string): Promise<{ team: string } | null> {
@@ -137,7 +143,7 @@ export async function findInvite(token: string): Promise<{ team: string } | null
     db.query(
       `select t.name as team from team_invites i join teams t on t.id = i.team_id
        where i.token_hash = $1 and i.expires_at > now()`,
-      [hashInvite(token)],
+      [hashLink(token)],
     ),
   );
   return rows[0] ?? null;

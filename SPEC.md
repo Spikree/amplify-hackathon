@@ -80,6 +80,8 @@ Only say "least disruptive" when the solver finished its search. If it hit the t
 ### Volunteers
 Staff can say they are up for extra shifts on a day and time. A person counts as a volunteer only if their window contains the whole shift. It is always optional, and not volunteering is never shown or treated as a negative.
 
+This is in the demo only. In the app, staff tell their manager, who puts them on the rota.
+
 ### Calling people
 Each repair lists who to call, soonest shift first, with a `tel:` link and three outcomes:
 
@@ -179,7 +181,10 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Once the rota has changed,** shifts that someone else has taken can only be changed back by hand, because people have been told.
 - **History:** the Overview shows the last 20 times cover was needed, what happened, and how long it took. It never says why someone was off.
 - **Removing someone** empties their upcoming shifts. The time zone can't change once there are shifts or time away.
-- **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
+- **Staff link:** each person can have a private link to a page with their own shifts, with no account. They can't change anything there, or see anyone else's name, shifts or number. If they can't make a shift or want more, they talk to their manager.
+- **How far ahead a staff link shows** is the manager's choice in Settings, from this week only to the next 12 weeks. It starts as this week and next week.
+- **Staff see changes straight away.** There's no separate step to share a week, so the page says the rota can still change. An open page looks for changes every minute, and when they come back to it.
+- **The manager can replace a staff link or turn it off** at any time, and the old one stops working. It's only shown once, because only a scrambled copy is kept.
 - A repair made from an old version of the rota is refused, and the solver runs again.
 - The log is permanent and cannot be edited in the app.
 

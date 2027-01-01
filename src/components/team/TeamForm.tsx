@@ -18,6 +18,7 @@ const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
   const { busy, problem, save } = useSave();
   const zoneId = useId();
+  const aheadId = useId();
   const here = useSyncExternalStore(never, browserZone, () => "Europe/London");
   const zone = team?.timezone ?? (zones.includes(here) ? here : "Europe/London");
 
@@ -32,6 +33,7 @@ export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
           timezone: String(form.get("timezone")),
           restHours: Number(form.get("rest")),
           weekHours: Number(form.get("week")),
+          weeksAhead: team && Number(form.get("ahead")),
         };
         save(
           () => (team ? saveTeam(input) : createTeam(input)),
@@ -69,6 +71,21 @@ export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
             hint="New staff start with this."
           />
         </div>
+        {team && (
+          <Field>
+            <FieldLabel htmlFor={aheadId}>Shifts staff can see</FieldLabel>
+            <NativeSelect id={aheadId} name="ahead" defaultValue={team.staff_weeks_ahead} className="w-full">
+              {Array.from({ length: 13 }, (_, weeks) => (
+                <NativeSelectOption key={weeks} value={weeks}>
+                  {weeks === 0 ? "This week only" : `This week and the next ${weeks === 1 ? "week" : `${weeks} weeks`}`}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <FieldDescription>
+              For anyone with a staff link. They see changes to their own shifts as soon as you make them.
+            </FieldDescription>
+          </Field>
+        )}
         <Problem>{problem}</Problem>
         <div>
           <Button type="submit" disabled={busy}>
