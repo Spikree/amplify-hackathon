@@ -314,6 +314,7 @@ export type Database = {
         Row: {
           gives_up_shift_id: string | null
           incident_id: string
+          over_limits: boolean
           responded_at: string
           response: string
           shift_id: string
@@ -323,6 +324,7 @@ export type Database = {
         Insert: {
           gives_up_shift_id?: string | null
           incident_id: string
+          over_limits?: boolean
           responded_at?: string
           response: string
           shift_id: string
@@ -332,6 +334,7 @@ export type Database = {
         Update: {
           gives_up_shift_id?: string | null
           incident_id?: string
+          over_limits?: boolean
           responded_at?: string
           response?: string
           shift_id?: string
