@@ -221,14 +221,9 @@ test("there's always a way to find cover, even after the suggestions are gone", 
 
   // A time with no shift at all needs to know what the shift is first.
   await page.goto("/app/settings");
-  for (const day of ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])
-    // A change made before the page has finished loading is lost, so wait for the times to go.
-    await expect(async () => {
-      await page.getByRole("combobox", { name: day }).selectOption("Open");
-      await page.getByRole("combobox", { name: day }).selectOption("Closed");
-      await expect(page.getByLabel(`${day}: closes`)).toHaveCount(0, { timeout: 500 });
-    }).toPass();
   await page.getByLabel("Monday: closes").fill("18:00");
+  for (const day of ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])
+    await page.getByRole("combobox", { name: day }).selectOption("Closed");
   await page.getByRole("button", { name: "Save opening hours" }).click();
   await expect(page.getByText("Opening hours saved")).toBeVisible();
   await page.goto(`/app/rota?week=${nextWeek}`);

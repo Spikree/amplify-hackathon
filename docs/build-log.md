@@ -589,3 +589,13 @@ The preview has been online since 31 December, with its own database and logins.
 **What we decided:** we cancelled stage 3, which would have turned a photo of a paper rota into a saved one. Amazon Bedrock would have read the photo, and it's billed separately from Amplify's free plan. Nothing had been built yet, so no code changed. The time goes to testing with real people instead.
 
 **Cost:** $0.
+
+## 2027-01-01: Opening hours on a slow connection
+
+**What went wrong:** on a slow connection, the opening hours form could be changed before its code had arrived. The page showed the new time, but saved the old one and said it had worked.
+
+**How we fixed it:** the form is switched off until React is running in the browser, usually a fraction of a second. Only this form had the problem: the team settings form reads what's on the screen when it's saved, and the others open in pop-ups, which need the code anyway.
+
+**How we checked it:** a new browser test delays the page's code and changes a time as early as it can. It failed before the fix and passes now. An older test that failed about one time in ten because of this no longer needs to work around it.
+
+**Cost:** $0.

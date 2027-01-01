@@ -161,3 +161,20 @@ test("a shift can need several skills, which its people have between them", asyn
   await page.getByRole("button", { name: "Add shifts" }).click();
   for (const name of ["Keys", "Till"]) await expect(sheet.getByRole("checkbox", { name, exact: true })).toBeChecked();
 });
+
+test("opening hours changed as soon as they appear are saved, even on a slow connection", async ({ page }) => {
+  await start(page);
+  // The page arrives at once, but the code that makes it work doesn't.
+  await page.route("**/*.js*", async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue();
+  });
+  await page.goto("/app/settings", { waitUntil: "commit" });
+  const closes = page.getByLabel("Monday: closes");
+  await closes.fill("18:00"); // Waits until it can be changed, as a person would have to.
+  await page.getByRole("button", { name: "Save opening hours" }).click();
+  await expect(page.getByText("Opening hours saved")).toBeVisible();
+  await page.unroute("**/*.js*");
+  await page.reload();
+  await expect(closes).toHaveValue("18:00");
+});
