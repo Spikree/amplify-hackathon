@@ -178,6 +178,25 @@
   animation: landed 900ms;
 }
 
+/* A form that's off until the page's code arrives. It only fades if that takes a while, so it
+   doesn't flicker on a fast connection. Nothing moves, so it's the same with reduced motion. */
+.still-loading {
+  cursor: wait;
+  animation: still-loading 200ms 500ms both;
+
+  /* These fade by themselves when they're off, which would be straight away. */
+  & :disabled,
+  & :has(:disabled) {
+    opacity: 1;
+  }
+}
+
+@keyframes still-loading {
+  to {
+    opacity: 0.5;
+  }
+}
+
 @keyframes landed {
   from {
     box-shadow: 0 0 0 4px var(--color-foreground);

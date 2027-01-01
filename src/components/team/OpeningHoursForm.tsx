@@ -50,11 +50,7 @@ export function OpeningHoursForm({ hours }: { hours: OpeningHours[] }) {
         );
       }}
     >
-      <fieldset
-        disabled={!ready}
-        // It's only for a moment, so don't fade it, or it would flicker each time the page opens.
-        className={ready ? "min-w-0" : "min-w-0 [&_:disabled]:opacity-100! [&_:has(:disabled)]:opacity-100!"}
-      >
+      <fieldset disabled={!ready} className={ready ? "min-w-0" : "still-loading min-w-0"}>
         {!hours.length && (
           <p className="pb-5 text-muted-foreground">
             You haven’t saved any yet, so the rota isn’t checked against them.

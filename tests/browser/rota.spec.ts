@@ -171,10 +171,14 @@ test("opening hours changed as soon as they appear are saved, even on a slow con
   });
   await page.goto("/app/settings", { waitUntil: "commit" });
   const closes = page.getByLabel("Monday: closes");
+  const form = page.locator("fieldset", { has: closes });
+  await expect(form).toHaveCSS("opacity", "0.5");
+  await expect(closes).toHaveCSS("opacity", "1"); // Or it would be faded twice.
   await closes.fill("18:00"); // Waits until it can be changed, as a person would have to.
   await page.getByRole("button", { name: "Save opening hours" }).click();
   await expect(page.getByText("Opening hours saved")).toBeVisible();
-  await page.unroute("**/*.js*");
+  await expect(form).toHaveCSS("opacity", "1");
+  await page.unrouteAll({ behavior: "wait" });
   await page.reload();
   await expect(closes).toHaveValue("18:00");
 });
