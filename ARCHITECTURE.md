@@ -549,6 +549,16 @@ create table team_invites (
   expires_at timestamptz not null default now() + interval '7 days'
 );
 
+-- How often each address has got a password wrong or asked for an email. Only our server uses it.
+create table tries (
+  key bytea primary key, -- scrambled, so it holds no readable email or address
+  count int not null default 0,
+  counts_until timestamptz not null default now(),
+  blocked_until timestamptz,
+  blocks int not null default 0, -- some waits get longer each time
+  forget_at timestamptz not null default now() -- deleted after this, within about two days
+);
+
 -- Every table has row level security on. Logged-in managers may read their own team's rows
 -- in the tables the app needs, and may never write through the data API.
 create function app.my_team_ids() returns setof uuid
@@ -608,7 +618,20 @@ Every action and route validates its input with a schema, and finds the team fro
 - Managers confirm their email before their first login. Resetting a password logs out every device.
 - The session is in an `HttpOnly` cookie. Every page and action that needs a manager calls `requireManager()`. Layouts don't count, because they aren't run again on each visit.
 - Signing up and asking for a reset give the same answer whether or not the email has an account.
-- **To do before real teams use it:** limit login tries ourselves. Amplify counts tries per address, and sees our server as one address.
+- **Too many tries make an internet address wait.** Amplify has its own limit, but it sees our server as one address. `src/server/limits.ts` counts in our database instead:
+
+  | What is counted, for each address | Limit | Wait |
+  |---|---|---|
+  | Wrong passwords for one email | 5 in 15 minutes | 15 minutes, for that email only |
+  | Wrong passwords for any email | 30 in 15 minutes | 15 minutes, then an hour, then a day |
+  | Sign-ups, confirmation emails and password resets | 20 a day | A day |
+
+  - Nothing counts against the account itself, or anyone could lock a manager out.
+  - A try is counted before the password is checked, so sending many at once doesn't help.
+  - The address comes from `cloudfront-viewer-address`, which Amplify sets. **Never use `x-forwarded-for`:** we checked on the preview, and a visitor can put a made-up address at the front of it.
+  - IPv6 addresses are grouped by their first four parts, because one home has a huge number of them.
+  - On your own computer there is no such header, so nothing is limited there.
+  - Someone with many addresses can still guess slowly, or use up Amplify's 100 emails a day. Stopping that needs the paid firewall.
 - Staff links use 32 random bytes. Store only the hash.
 - **A staff link is `/me#secret`, not `/me/secret`, and an invite for a manager is `/join#secret`.** Amplify's access log keeps the address of each page, but browsers never send the part after the `#`. The page sends it in the body of a request instead. Apps that fetch a page to preview a link don't get it either.
 - `/me` and `/join` send `Referrer-Policy: same-origin`, so other sites never learn the address. `no-referrer` can make a browser hide where a form came from, and Next.js would then refuse it.

@@ -699,6 +699,33 @@ export type Database = {
         }
         Relationships: []
       }
+      tries: {
+        Row: {
+          blocked_until: string | null
+          blocks: number
+          count: number
+          counts_until: string
+          forget_at: string
+          key: string
+        }
+        Insert: {
+          blocked_until?: string | null
+          blocks?: number
+          count?: number
+          counts_until?: string
+          forget_at?: string
+          key: string
+        }
+        Update: {
+          blocked_until?: string | null
+          blocks?: number
+          count?: number
+          counts_until?: string
+          forget_at?: string
+          key?: string
+        }
+        Relationships: []
+      }
       wanted_shifts: {
         Row: {
           incident_id: string

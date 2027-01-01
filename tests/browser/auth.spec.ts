@@ -105,3 +105,21 @@ test("offers the link again after a minute", async ({ page }) => {
   await expect(page.getByText("Sent again.")).toBeVisible();
   await expect(again).toHaveAttribute("aria-disabled", "true");
 });
+
+test("says how long to wait after too many wrong passwords", async ({ page }) => {
+  const email = await confirmedAccount();
+  // Amplify adds this to each visit once the site is online. This one is only for examples.
+  const home = Array.from({ length: 2 }, () => Math.ceil(Math.random() * 65_535).toString(16));
+  await page.setExtraHTTPHeaders({ "cloudfront-viewer-address": `2001:db8:${home.join(":")}::1:443` });
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  const tryWith = async (word: string, answer: RegExp) => {
+    await page.getByLabel("Password", { exact: true }).fill(word);
+    const sent = page.waitForResponse((response) => response.request().method() === "POST");
+    await page.getByRole("button", { name: "Log in", exact: true }).click();
+    await sent;
+    await expect(page.getByText(answer)).toBeVisible();
+  };
+  for (let i = 0; i < 5; i++) await tryWith(`wrong ${i}`, /don’t match/);
+  await tryWith(password, /Too many tries\. Try again in 15 minutes\./);
+});

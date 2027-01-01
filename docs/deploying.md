@@ -103,7 +103,7 @@ Open the site at least once a week while the competition is being judged. `app g
 ## Known gaps
 
 - An expired or used email link opens Amplify's own "Sign-in failed" page, not one of ours. It tells people to ask for a new link. Changing that needs our own email server.
-- Amplify limits how fast one address can try to log in, but it sees our server as one visitor. We need our own limit before real teams use this.
+- Someone using many internet addresses can still guess passwords slowly, or use up the 100 login emails a day. Stopping that needs Amplify's paid firewall.
 
 ## If git is ever connected
 
