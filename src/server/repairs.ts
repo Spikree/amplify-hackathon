@@ -2,6 +2,7 @@ import "server-only";
 import type { LeftEmpty, OpenRepair, PastRepair, Reply, StepKind } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { Db } from "./db";
+import { skillsOf } from "./rota";
 import { readAsManager } from "./team";
 
 type SavedAbsence = { id: string; staff_id: string; during: string };
@@ -11,7 +12,9 @@ type SavedIncident = {
   covered_at: string | null;
   closed_at: string;
   absences: SavedAbsence[];
-  wanted_shifts: { shifts: { id: string; skill_id: string; during: string } }[];
+  wanted_shifts: {
+    shifts: { id: string; skill_id: string; shift_extra_skills: { skill_id: string }[]; during: string };
+  }[];
   responses: { staff_id: string; shift_id: string; response: Reply }[];
 };
 type SavedEvent = {
@@ -37,7 +40,7 @@ const asAbsence = ({ id, staff_id, during }: SavedAbsence) => ({
 export async function getOpenRepair(): Promise<OpenRepair | null> {
   const [open] = await readIncidents({
     select:
-      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during)),responses(staff_id,shift_id,response)",
+      "id,opened_at,absences(id,staff_id,during),wanted_shifts(shifts(id,skill_id,during,shift_extra_skills(skill_id))),responses(staff_id,shift_id,response)",
     closed_at: "is.null",
     "absences.cancelled_at": "is.null",
     "absences.order": "during,id",
@@ -52,7 +55,7 @@ export async function getOpenRepair(): Promise<OpenRepair | null> {
     openedAt: Date.parse(open.opened_at),
     out: open.absences.map(asAbsence),
     wanted: open.wanted_shifts
-      .map(({ shifts: { id, skill_id, during } }) => ({ shiftId: id, skillId: skill_id, range: parseRange(during) }))
+      .map(({ shifts: { id, during, ...needs } }) => ({ shiftId: id, skillIds: skillsOf(needs), range: parseRange(during) }))
       .sort((a, b) => a.range.start - b.range.start || (a.shiftId < b.shiftId ? -1 : 1)),
     answers: open.responses.map(({ staff_id, shift_id, response }) => ({
       staffId: staff_id,

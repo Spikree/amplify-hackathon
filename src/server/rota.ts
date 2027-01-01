@@ -1,6 +1,6 @@
 import "server-only";
 import { addDays, dayAt, mondayOf, parseRange } from "@/rota/time";
-import type { RotaShift, RotaTeam } from "@/rota/week";
+import { inSkillOrder, type RotaShift, type RotaTeam } from "@/rota/week";
 import { readAsManager, type Team } from "./team";
 
 type SavedWeek = {
@@ -9,6 +9,7 @@ type SavedWeek = {
   shifts: {
     id: string;
     skill_id: string;
+    shift_extra_skills: { skill_id: string }[];
     during: string;
     assignments: { staff_id: string }[];
   }[];
@@ -21,6 +22,10 @@ export type Rota = {
   /** Goes up each time a week changes, so a repair made from an old rota can be refused. */
   versions: Record<string, number>;
 };
+
+/** Every skill a shift needs. Its first is saved on the shift itself. */
+export const skillsOf = (shift: { skill_id: string; shift_extra_skills: { skill_id: string }[] }) =>
+  inSkillOrder([shift.skill_id, ...shift.shift_extra_skills.map(({ skill_id }) => skill_id)]);
 
 /** The parts of a team that a rota is checked against. No phone numbers or emails. */
 export const rotaTeam = (team: Team): RotaTeam => ({
@@ -52,7 +57,7 @@ export async function getRota(week: string, others: string[] = []): Promise<Rota
     [week, ...others].flatMap((monday) => [addDays(monday, -7), monday, addDays(monday, 7)]),
   );
   const query = new URLSearchParams({
-    select: "week_start,version,shifts(id,skill_id,during,assignments(staff_id))",
+    select: "week_start,version,shifts(id,skill_id,during,shift_extra_skills(skill_id),assignments(staff_id))",
     week_start: `in.(${[...weeks]})`,
     "shifts.order": "during,id",
   });
@@ -60,10 +65,10 @@ export async function getRota(week: string, others: string[] = []): Promise<Rota
   return {
     week,
     shifts: saved.flatMap(({ week_start, shifts }) =>
-      shifts.map(({ id, skill_id, during, assignments }) => ({
+      shifts.map(({ id, during, assignments, ...needs }) => ({
         id,
         week: week_start,
-        skillId: skill_id,
+        skillIds: skillsOf(needs),
         staffId: assignments[0]?.staff_id ?? null,
         ...parseRange(during),
       })),

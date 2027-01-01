@@ -71,7 +71,8 @@ export type Staff = {
   volunteerWindows: Range[];
 };
 
-export type Shift = Range & { id: Id; skillId: Id; weekKey: string };
+/** One person's place on a shift. They need one of `skillIds`, and all of `mustHave`. */
+export type Shift = Range & { id: Id; skillIds: Id[]; mustHave?: Id[]; weekKey: string };
 
 export type Assignment = { shiftId: Id; staffId: Id };
 export type Change = { shiftId: Id; from: Id | null; to: Id };
@@ -326,6 +327,16 @@ create table shifts (
   foreign key (team_id, skill_id) references skills(team_id, id)
 );
 
+-- Any skills a shift needs besides its own skill_id. Its people need them all between them.
+create table shift_extra_skills (
+  team_id uuid not null,
+  shift_id uuid not null,
+  skill_id uuid not null,
+  primary key (shift_id, skill_id),
+  foreign key (team_id, shift_id) references shifts(team_id, id) on delete cascade,
+  foreign key (team_id, skill_id) references skills(team_id, id)
+);
+
 -- "during" is copied from the shift, and the foreign key keeps it in step.
 create table assignments (
   shift_id uuid primary key,
@@ -509,6 +520,7 @@ Notes:
 - **One change at a time:** changing shifts, opening hours or the time zone, adding time away, removing someone and every step of finding cover all lock the team's `teams` row first. A change to a week also adds 1 to its `version`, so an old repair is refused.
 - **Changing shifts** (`changeShifts()`): `src/rota/edit.ts` works out what a drag, press or form would change, and the page shows it before it's saved. Each change says what the place on the shift was like before. If that isn't what's saved now, another manager got there first and nothing is saved. Shifts are updated in place, because repairs refer to them. Changing one by hand drops any yes to it, because they agreed to how it was before.
 - **One repair at a time:** a team has one open incident, and anyone else who is out joins it. Someone who is out counts as away everywhere else too, such as when copying a week.
+- **Several skills on one shift:** the search checks one place at a time, so `skillJobs` makes each skill one place's job first. It goes to someone who is staying, then to whoever is out, then to an empty place. Whoever takes over that place must have it. The server works this out again before it saves.
 - **Empty shifts** only join a repair when a manager asks for that. Then they have a row in `wanted_shifts`, which goes if the manager stops looking or fills the shift by hand.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
 - **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.

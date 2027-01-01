@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { Change, Place } from "@/rota/edit";
 import { addDays, DAY, weekdayOf } from "@/rota/time";
+import { inSkillOrder } from "@/rota/week";
 import type { Db } from "@/server/db";
 import { closeIfDone } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
@@ -15,6 +16,9 @@ import { changeTeam, lockTeam } from "@/server/team";
 /** The most shifts in one week. The data API gives back no more than this at once. */
 const MOST_SHIFTS = 1000;
 
+/** The most skills one shift can need. */
+const MOST_SKILLS = 20;
+
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter times like 09:00.");
 // `abort`, because the checks after it need a real date.
 const date = z.iso.date({ error: "Choose a date.", abort: true });
@@ -25,7 +29,11 @@ const place = z
   .object(
     {
       id,
-      skillId: id,
+      skillIds: z
+        .array(id, gone)
+        .min(1, "Choose at least one skill.")
+        .max(MOST_SKILLS, `A shift can need up to ${MOST_SKILLS} skills.`)
+        .transform((ids) => inSkillOrder(ids.map((skill) => skill.toLowerCase()))),
       staffId: id.nullable(),
       day: z.int(gone).min(0, gone).max(6, gone),
       from: z.int(gone).min(0, gone).max(DAY - 1, gone),
@@ -136,11 +144,11 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
       const using = (places: Place[], query: string) =>
         db.query(
           `with place as (
-             select id, "skillId" as skill_id, "staffId" as staff_id, tstzrange(
+             select id, "skillIds" as skill_ids, "staffId" as staff_id, tstzrange(
                ($4::date + make_interval(days => day, mins => "from")) at time zone $5,
                ($4::date + make_interval(days => day, mins => "to")) at time zone $5) as during
              from jsonb_to_recordset($3) as given (
-               id uuid, "skillId" uuid, "staffId" uuid, day int, "from" int, "to" int)
+               id uuid, "skillIds" uuid[], "staffId" uuid, day int, "from" int, "to" int)
            ) ${query}`,
           [teamId, weekId, JSON.stringify(places), monday, timezone],
         );
@@ -148,13 +156,17 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
       const same = await using(
         before,
         `select 1 from place
-         join shifts s on s.id = place.id and s.skill_id = place.skill_id and s.during = place.during
+         join shifts s on s.id = place.id and s.during = place.during
+           and place.skill_ids = array(
+             select s.skill_id union all select skill_id from shift_extra_skills where shift_id = s.id
+             order by 1
+           )
          left join assignments a on a.shift_id = s.id
          where s.team_id = $1 and s.rota_week_id = $2 and a.staff_id is not distinct from place.staff_id`,
       );
       if (same.rowCount !== before.length)
         throw new Refusal("That shift was changed somewhere else, so nothing was saved. This is how it is now.");
-      const skillIds = [...new Set(after.map(({ skillId }) => skillId))];
+      const skillIds = [...new Set(after.flatMap(({ skillIds }) => skillIds))];
       const staffIds = [...new Set(joining)];
       const found = await db.query(
         `select (select count(*)::int from staff where team_id = $1 and active and id = any($2)) as staff,
@@ -178,13 +190,24 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
       );
       await using(
         kept,
-        `update shifts s set skill_id = place.skill_id, during = place.during from place
+        `update shifts s set skill_id = place.skill_ids[1], during = place.during from place
          where s.team_id = $1 and s.rota_week_id = $2 and s.id = place.id`,
       );
       await using(
         added,
         `insert into shifts (id, team_id, rota_week_id, skill_id, during)
-         select id, $1, $2, skill_id, during from place`,
+         select id, $1, $2, skill_ids[1], during from place`,
+      );
+      await db.query("delete from shift_extra_skills where team_id = $1 and shift_id = any($2)", [
+        teamId,
+        kept.map(({ id }) => id),
+      ]);
+      await using(
+        after,
+        `insert into shift_extra_skills (team_id, shift_id, skill_id)
+         select s.team_id, s.id, extra from place
+         join shifts s on s.team_id = $1 and s.rota_week_id = $2 and s.id = place.id
+         cross join unnest(place.skill_ids[2:]) as extra`,
       );
       await using(
         after,
@@ -216,7 +239,7 @@ export async function copyLastWeek(
       if (rowCount) throw new Refusal("This week already has shifts, so nothing was copied.");
       const { rows } = await db.query(
         `with copied as (
-           select gen_random_uuid() as id, s.skill_id, a.staff_id, tstzrange(
+           select gen_random_uuid() as id, s.id as old_id, s.skill_id, a.staff_id, tstzrange(
              ((lower(s.during) at time zone $4) + interval '7 days') at time zone $4,
              ((upper(s.during) at time zone $4) + interval '7 days') at time zone $4) as during
            from shifts s
@@ -226,6 +249,9 @@ export async function copyLastWeek(
          ), made as (
            insert into shifts (id, team_id, rota_week_id, skill_id, during)
            select id, $1, $2, skill_id, during from copied returning id
+         ), extra as (
+           insert into shift_extra_skills (team_id, shift_id, skill_id)
+           select $1, c.id, e.skill_id from copied c join shift_extra_skills e on e.shift_id = c.old_id
          ), filled as (
            insert into assignments (shift_id, team_id, staff_id, during)
            select c.id, $1, c.staff_id, c.during from copied c

@@ -53,7 +53,7 @@ The data must include:
 - **Volunteer toggle**, **undo** and **reset**.
 
 ### Rules that can never be broken
-1. The person has the shift's required skill.
+1. The person has at least one of the skills the shift needs, and any skill that nobody else on the shift would bring. With one skill, that means everyone on it has it.
 2. No overlapping shifts.
 3. At least 11 hours between any two of their shifts (a team setting).
 4. Within their maximum hours for the week, Monday to Sunday.
@@ -141,6 +141,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **On narrow screens** the rota shows one day, with time running down the page like a calendar. Tapping a shift gives each end a handle to drag, and tapping it again opens it. Holding a shift picks it up, to move to another time or day. A swipe always scrolls.
 - **Nothing needs dragging.** Everything on the rota can also be done with clicks, taps or the keyboard.
 - **Changes to the rota save by themselves and can be undone.** Copying last week is the exception: it only works on an empty week, and can't be undone.
+- **A shift can need several skills.** The people on it need them between them, so nobody has to have them all. The rota warns if nobody on a shift has one of its skills. If someone is out, whoever covers has to bring the skills that would be missing. If nobody on the shift had a skill to begin with, that doesn't stop a repair.
 - **Opening hours** are set for each day: open, open 24 hours or closed. Closing can be after midnight.
 - **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
 - **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.

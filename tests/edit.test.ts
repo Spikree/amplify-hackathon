@@ -51,7 +51,7 @@ const weekOf = (places: Short[], over: Partial<RotaTeam> = {}): Week => {
   const empty = { week: WEEK, team: team(over), shifts: [] };
   const added = places.map(([id, staffId, day, from, to, skillId = "till"]) => ({
     before: null,
-    after: { id, staffId, skillId, day, from: from * H, to: to * H },
+    after: { id, staffId, skillIds: [skillId], day, from: from * H, to: to * H },
   }));
   return { ...empty, shifts: applyChanges(empty, added) };
 };
@@ -59,7 +59,7 @@ const weekOf = (places: Short[], over: Partial<RotaTeam> = {}): Week => {
 const notes = ({ week, shifts }: Week): Short[] =>
   shifts
     .filter((shift) => shift.week === week)
-    .map(({ id, staffId, day, from, to, skillId }): Short => {
+    .map(({ id, staffId, day, from, to, skillIds: [skillId] }): Short => {
       const name = id.length > 20 ? "new" : id;
       return skillId === "till" ? [name, staffId, day, from / H, to / H] : [name, staffId, day, from / H, to / H, skillId];
     })
@@ -70,6 +70,21 @@ const place = (now: Week, id: string) => shiftWith(now, id).find((one) => one.id
 const drag = (staffId: string, from?: Place): Held => ({ kind: "person", staffId, from });
 const onto = (placeId: string): Spot => ({ on: "shift", placeId });
 const at = (day: number, hour: number): Spot => ({ on: "time", day, at: hour * H });
+
+it("treats the same skills in any order as one shift", () => {
+  const form = { days: [0], from: 9 * H, to: 17 * H, empty: 0 };
+  const both = writeShift({ ...form, skillIds: ["till", "keys"], staffIds: ["ana"] });
+  const more = writeShift({ ...form, skillIds: ["keys", "till", "till"], staffIds: ["ben"] });
+  const shifts = applyChanges({ week: WEEK, team: team(), shifts: [] }, [...both, ...more]);
+  const now = { week: WEEK, team: team(), shifts };
+  expect(shiftWith(now, shifts[0].id)).toHaveLength(2);
+  // Ben only knows the till, and that's enough to join in.
+  expect(issuesWith(now, more)).toEqual([]);
+  // One skill fewer makes it a different shift.
+  const places = shiftWith(now, shifts[0].id);
+  expect(writeShift({ ...form, places, skillIds: ["keys", "till"], staffIds: ["ana", "ben"] })).toEqual([]);
+  expect(writeShift({ ...form, places, skillIds: ["till"], staffIds: ["ana", "ben"] })).toHaveLength(2);
+});
 
 describe("changes", () => {
   it("can be undone, and made twice without doing any more", () => {
@@ -88,7 +103,7 @@ describe("changes", () => {
 
   it("keeps clock times on the night the clocks change", () => {
     const [night] = applyChanges({ week: "2027-03-22", team: team(), shifts: [] }, [
-      { before: null, after: { id: "n", staffId: null, skillId: "till", day: 5, from: 22 * H, to: 30 * H } },
+      { before: null, after: { id: "n", staffId: null, skillIds: ["till"], day: 5, from: 22 * H, to: 30 * H } },
     ]);
     expect((night.end - night.start) / 3_600_000).toBe(7);
   });
@@ -96,7 +111,7 @@ describe("changes", () => {
 
 describe("the form", () => {
   const now = weekOf([["a", "ana", 0, 9, 17], ["b", "ben", 0, 9, 17], ["c", null, 0, 9, 17]]);
-  const form = { places: shiftWith(now, "a"), days: [0], skillId: "till", from: 9 * H, to: 17 * H, staffIds: ["ana", "ben"], empty: 1 };
+  const form = { places: shiftWith(now, "a"), days: [0], skillIds: ["till"], from: 9 * H, to: 17 * H, staffIds: ["ana", "ben"], empty: 1 };
 
   it("saves nothing when nothing changed", () => {
     expect(writeShift(form)).toEqual([]);
@@ -107,7 +122,7 @@ describe("the form", () => {
       ["a", "cal", 0, 9, 17],
       ["b", "ben", 0, 9, 17],
     ]);
-    const more = after(now, writeShift({ ...form, days: [2], skillId: "keys", staffIds: ["ana", "ben", "cal"], empty: 1 }));
+    const more = after(now, writeShift({ ...form, days: [2], skillIds: ["keys"], staffIds: ["ana", "ben", "cal"], empty: 1 }));
     expect(more.map(([id, who]) => [id, who])).toEqual([["a", "ana"], ["b", "ben"], ["c", "cal"], ["new", null]]);
     expect(more.every(([, , day, , , skill]) => day === 2 && skill === "keys")).toBe(true);
   });
@@ -151,13 +166,13 @@ describe("dragging a name", () => {
     expect(ben).toMatchObject({ where: { day: 3, from: 10 * H, to: 18 * H }, words: "New shift on Thursday, 10am to 6pm" });
     expect(after(now, ben.changes)).toContainEqual(["new", "ben", 3, 10, 18]);
     expect(planFor(now, drag("ana"), at(3, 10))).toMatchObject({ changes: undefined, warnings: [] });
-    expect(after(now, planFor(now, drag("ana"), at(3, 10), { skillId: "keys" })!.changes)).toContainEqual(["new", "ana", 3, 10, 18, "keys"]);
+    expect(after(now, planFor(now, drag("ana"), at(3, 10), { skillIds: ["keys"] })!.changes)).toContainEqual(["new", "ana", 3, 10, 18, "keys"]);
     // A name from a Till shift is still for Till.
     expect(after(now, planFor(now, drag("ana", place(now, "a")), at(3, 10))!.changes)).toContainEqual(["new", "ana", 3, 10, 18]);
     // Nobody can be missing a skill before one is chosen.
     expect(skillChoices(now.team, "dee")).toHaveLength(2);
     expect(planFor(now, drag("dee"), at(3, 10))!.warnings).toEqual([]);
-    expect(planFor(now, drag("dee"), at(3, 10), { skillId: "till" })!.warnings).toEqual(["Doesn’t have Till"]);
+    expect(planFor(now, drag("dee"), at(3, 10), { skillIds: ["till"] })!.warnings).toEqual(["Doesn’t have Till"]);
   });
 
   it("refuses to book someone twice, and only warns about the rest", () => {
@@ -209,7 +224,7 @@ describe("new shifts", () => {
   it("are for nobody yet, unless someone is chosen", () => {
     const now = weekOf([]);
     const slot = { day: 0, from: 9 * H, to: 17 * H };
-    expect(after(now, planNew(now, slot, { skillId: "keys" }).changes)).toEqual([["new", null, 0, 9, 17, "keys"]]);
+    expect(after(now, planNew(now, slot, { skillIds: ["keys"] }).changes)).toEqual([["new", null, 0, 9, 17, "keys"]]);
     expect(planNew(now, slot).changes).toBeUndefined();
   });
 
@@ -310,6 +325,6 @@ it("counts everyone's hours, and puts whoever suits a shift best first", () => {
   const now = weekOf([["a", "ana", 0, 9, 17], ["b", "ana", 2, 9, 13], ["c", null, 0, 9, 17]]);
   expect([...minutesByPerson(now)]).toEqual([["ana", 12 * H]]);
   const rank = (staffId: string) =>
-    fitRank(issuesWith(now, [...removeAll([place(now, "c")]), { before: null, after: { ...place(now, "c"), id: "x", staffId, skillId: "keys", day: 2 } }]));
+    fitRank(issuesWith(now, [...removeAll([place(now, "c")]), { before: null, after: { ...place(now, "c"), id: "x", staffId, skillIds: ["keys"], day: 2 } }]));
   expect(["ana", "ben", "cal", "dee"].map(rank)).toEqual([0, 2, 2, 2]);
 });

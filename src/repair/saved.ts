@@ -1,5 +1,5 @@
 import { dayAt, mondayOf } from "@/rota/time";
-import { asShift, asStaff, settingsOf, type RotaShift, type RotaTeam } from "@/rota/week";
+import { asShift, asStaff, groupBy, settingsOf, shiftKey, type RotaShift, type RotaTeam } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
 import type { Id, Range, SolveInput } from "@/solver/types";
 
@@ -8,7 +8,7 @@ import type { Id, Range, SolveInput } from "@/solver/types";
 export type Reply = "yes" | "no" | "no_answer";
 export type Absence = { id: Id; staffId: Id; range: Range };
 /** A shift that was empty already, and needs someone. */
-export type Wanted = { shiftId: Id; skillId: Id; range: Range };
+export type Wanted = { shiftId: Id; skillIds: Id[]; range: Range };
 /** A shift that nobody covered, and who was out. */
 export type LeftEmpty = { shiftId: Id; staffId: Id };
 export type Answer = { staffId: Id; shiftId: Id; reply: Reply };
@@ -81,6 +81,38 @@ export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply
   ...shiftIds.map((shiftId) => ({ staffId, shiftId, reply })),
 ];
 
+/**
+ * When a shift needs several skills, the people on it have them between them. This makes each skill
+ * one place's job, so whoever takes over that place has to have it. It's the job of someone who is
+ * staying, if they can. Then it's whoever is out, and then an empty place. If nobody had a skill
+ * and there's no empty place, the shift was already missing it, and that shouldn't stop a repair.
+ */
+export function skillJobs(
+  shifts: RotaShift[],
+  staff: Pick<RotaTeam["staff"][number], "id" | "skillIds">[],
+  out: Pick<Absence, "staffId" | "range">[],
+): Map<Id, Id[]> {
+  const jobs = new Map<Id, Id[]>();
+  const known = new Map(staff.map(({ id, skillIds }) => [id, skillIds]));
+  const isOut = (shift: RotaShift) => out.some(({ staffId, range }) => staffId === shift.staffId && overlaps(range, shift));
+  const several = shifts.filter(({ skillIds }) => skillIds.length > 1);
+  for (const places of groupBy(several, shiftKey)) {
+    const byId = places.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+    for (const { id } of byId) jobs.set(id, []);
+    const who = places[0].skillIds.map((skillId) => {
+      const has = byId.filter(({ staffId }) => staffId && known.get(staffId)?.includes(skillId));
+      const staying = has.filter((place) => !isOut(place));
+      return { skillId, could: staying.length ? staying : has.length ? has : byId.filter(({ staffId }) => !staffId) };
+    });
+    // Skills that fewer people have go first, so that the jobs are shared out.
+    for (const { skillId, could } of who.sort((a, b) => a.could.length - b.could.length)) {
+      const [least] = could.toSorted((a, b) => jobs.get(a.id)!.length - jobs.get(b.id)!.length);
+      if (least) jobs.get(least.id)!.push(skillId);
+    }
+  }
+  return jobs;
+}
+
 /** The question for the solver: a saved rota, who is out, and everything people have said. */
 export function solverInput({
   team,
@@ -95,6 +127,7 @@ export function solverInput({
   now: number;
 }): SolveInput {
   const owner = new Map(shifts.map(({ id, staffId }) => [id, staffId]));
+  const jobs = skillJobs(shifts, team.staff, out);
   const latest = new Map(answers.map(({ staffId, reply }) => [staffId, reply]));
   return {
     ...settingsOf(team),
@@ -103,7 +136,7 @@ export function solverInput({
       ...asStaff(person),
       recentCovers: covers[person.id] ?? 0,
     })),
-    shifts: shifts.map(asShift),
+    shifts: shifts.map((shift) => ({ ...asShift(shift), mustHave: jobs.get(shift.id) })),
     assignments: shifts.flatMap(({ id, staffId }) => (staffId ? { shiftId: id, staffId } : [])),
     absences: out.map(({ staffId, range }) => ({ staffId, range })),
     wantedShiftIds: wanted.map(({ shiftId }) => shiftId),

@@ -35,7 +35,7 @@ describe("rating each absence", () => {
 
   it("is fragile when it takes two people", () => {
     const staff = [person("a", { skillIds: ["keys"] }), person("b", { skillIds: ["keys", "till"] }), person("c")];
-    const shifts = [shift("open", 9, 17, { skillId: "keys" }), shift("till", 9, 17)];
+    const shifts = [shift("open", 9, 17, { skillIds: ["keys"] }), shift("till", 9, 17)];
     const found = ratings(input({ staff, shifts, assignments: [own("open", "a"), own("till", "b")] }));
     expect(found).toEqual(["a d0 fragile", "b d0 safe"]);
   });
@@ -51,7 +51,7 @@ describe("rating each absence", () => {
   it("doesn't blame a test for a shift that was empty already", () => {
     const base = input({
       staff: [person("a"), person("b"), person("gone")],
-      shifts: [early, shift("empty", 9, 17, { skillId: "keys" }), shift("lost", 9, 17, { skillId: "keys" })],
+      shifts: [early, shift("empty", 9, 17, { skillIds: ["keys"] }), shift("lost", 9, 17, { skillIds: ["keys"] })],
       assignments: [own("early", "a"), own("lost", "gone")],
       absences: [{ staffId: "gone", range: range(0, 24) }],
     });

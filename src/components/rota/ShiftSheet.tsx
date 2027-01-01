@@ -7,15 +7,12 @@ import { Problem, TextField } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   Sheet,
   SheetContent,
@@ -30,6 +27,7 @@ import {
   minutesByPerson,
   refusalOf,
   removeAll,
+  skillChoices,
   writeShift,
   type Change,
   type Issue,
@@ -37,14 +35,18 @@ import {
   type Week,
 } from "@/rota/edit";
 import { DAY, dayNames, minutesOf, timeInput } from "@/rota/time";
-import { inHours, openSlot } from "@/rota/week";
+import { inHours, openSlot, skillNames, skillsMissing } from "@/rota/week";
 import type { Id } from "@/solver/types";
 
 /** Search only appears once a list is longer than this. */
 const LONG_LIST = 10;
 
 /** The days a new shift is wanted, with anything else that's known about it. */
-export type NewShift = { days: number[]; from?: number; to?: number; staffId?: Id };
+export type NewShift = { days: number[]; from?: number; to?: number; staffId?: Id; skillIds?: Id[] };
+
+/** A choice that fills in when it's picked. */
+const pill =
+  "relative cursor-pointer rounded-full bg-secondary text-sm font-semibold transition-colors hover:bg-foreground/15 has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 
 /** The side panel for adding shifts, or changing every place on the shift passed in. */
 export function ShiftSheet({
@@ -74,13 +76,16 @@ export function ShiftSheet({
   onClose: () => void;
 }) {
   const { team } = now;
-  const skillInput = useId();
   const [problem, setProblem] = useState("");
   const [first] = places ?? [];
   const [days, setDays] = useState(first ? [first.day] : (slot?.days ?? [0]));
   const usual = team.hours.map(openSlot).find(({ day }) => day === days[0]);
-  const own = team.staff.find(({ id }) => id === slot?.staffId)?.skillIds[0];
-  const [skillId, setSkillId] = useState(first?.skillId ?? own ?? team.skills[0].id);
+  const [skillIds, setSkillIds] = useState(() => {
+    if (first) return first.skillIds;
+    const choices = skillChoices(team, slot?.staffId);
+    const usual = choices.filter(({ id }) => slot?.skillIds?.includes(id));
+    return (usual.length ? usual : choices.slice(0, 1)).map(({ id }) => id);
+  });
   const [start, setStart] = useState(timeInput(first?.from ?? slot?.from ?? usual?.from ?? 540));
   const [end, setEnd] = useState(timeInput(first?.to ?? slot?.to ?? usual?.to ?? 1020));
   const [staffIds, setStaffIds] = useState(
@@ -113,11 +118,12 @@ export function ShiftSheet({
   /** The changes to save, or why they can't be. */
   function finish(empty: number): Change[] | string {
     if (!days.length) return "Choose at least one day.";
+    if (!skillIds.length) return "Choose at least one skill.";
     if (start === end) return "Enter different start and finish times.";
     // Someone who has left the team can't be put on it again.
     const chosen = team.staff.flatMap(({ id }) => (staffIds.has(id) ? id : []));
     if (!chosen.length && !empty) return "Choose someone, or add an empty place.";
-    const changes = writeShift({ places, days, skillId, from, to, staffIds: chosen, empty });
+    const changes = writeShift({ places, days, skillIds, from, to, staffIds: chosen, empty });
     return refusalOf(issuesWith(now, changes)) ?? changes;
   }
 
@@ -153,28 +159,33 @@ export function ShiftSheet({
                 />
               </section>
             )}
-            <Field>
-              <FieldLabel htmlFor={skillInput}>Skill needed</FieldLabel>
-              <NativeSelect
-                id={skillInput}
-                className="w-full"
-                value={skillId}
-                onChange={(event) => setSkillId(event.target.value)}
-              >
+            <FieldSet>
+              <FieldLegend variant="label">Skills needed</FieldLegend>
+              <FieldDescription>The people on it need these between them. Nobody has to have them all.</FieldDescription>
+              {/* A team can have a lot of skills. The space around them is for the focus ring. */}
+              <div className="-m-1 flex max-h-44 flex-wrap gap-1.5 overflow-y-auto p-1">
                 {team.skills.map(({ id, name }) => (
-                  <NativeSelectOption key={id} value={id}>
+                  <label key={id} className={`max-w-full px-4 py-2.5 leading-snug wrap-anywhere ${pill}`}>
+                    <input
+                      type="checkbox"
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                      checked={skillIds.includes(id)}
+                      onChange={(event) =>
+                        setSkillIds(event.target.checked ? [...skillIds, id] : skillIds.filter((other) => other !== id))
+                      }
+                    />
                     {name}
-                  </NativeSelectOption>
+                  </label>
                 ))}
-              </NativeSelect>
-            </Field>
+              </div>
+            </FieldSet>
             <FieldSet>
               <FieldLegend variant="label">{places ? "Day" : "Days"}</FieldLegend>
               <div className="flex gap-1">
                 {dayNames.map((name, day) => (
                   <label
                     key={name}
-                    className="relative grid h-11 min-w-0 flex-1 cursor-pointer place-items-center rounded-full bg-secondary text-sm font-semibold transition-colors hover:bg-foreground/15 has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+                    className={`grid h-11 min-w-0 flex-1 place-items-center ${pill}`}
                   >
                     <input
                       type={places ? "radio" : "checkbox"}
@@ -209,11 +220,12 @@ export function ShiftSheet({
                       ...removeAll(places ?? []),
                       ...days.map((day) => ({
                         before: null,
-                        after: { id: `day ${day}`, skillId, staffId, day, from, to },
+                        after: { id: `day ${day}`, skillIds, staffId, day, from, to },
                       })),
                     ])
                   : []
               }
+              skillIds={skillIds}
               chosen={staffIds}
               onChange={choose}
             />
@@ -291,11 +303,14 @@ export function ShiftSheet({
 function People({
   now: week,
   check,
+  skillIds,
   chosen,
   onChange,
 }: {
   now: Week;
   check: (staffId: Id) => Issue[];
+  /** What the shift needs. */
+  skillIds: Id[];
   chosen: Set<Id>;
   onChange: (staffId: Id, on: boolean) => void;
 }) {
@@ -307,11 +322,13 @@ function People({
     .filter(({ name }) => name.toLowerCase().includes(wanted))
     .map((person) => {
       const issues = check(person.id);
+      const brings = skillIds.length > 1 ? person.skillIds.filter((id) => skillIds.includes(id)) : [];
       const over = issues.some(({ rule }) => rule === "MAX_HOURS");
       return {
         ...person,
         rank: fitRank(issues),
         notes: [
+          ...(brings.length ? [`Has ${skillNames(team, brings)}`] : []),
           ...new Set(issues.map(({ rule, note }) => (rule === "MAX_HOURS" ? `${note} with this` : note))),
           ...(over ? [] : [`${inHours(minutes.get(person.id) ?? 0)} of ${inHours(person.maxWeekMinutes)} hours`]),
         ],
@@ -319,9 +336,14 @@ function People({
     })
     .sort((a, b) => b.rank - a.rank);
 
+  const missing = skillsMissing(team, skillIds, [...chosen]);
   return (
     <FieldSet>
       <FieldLegend variant="label">Who’s working</FieldLegend>
+      {/* With one skill, the note beside each name says enough. */}
+      {skillIds.length > 1 && chosen.size > 0 && missing.length > 0 && (
+        <FieldDescription role="status">Nobody you’ve picked has {skillNames(team, missing, "or")}.</FieldDescription>
+      )}
       {team.staff.length > LONG_LIST && (
         <div className="relative -mt-3">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />

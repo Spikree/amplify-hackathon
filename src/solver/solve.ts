@@ -5,6 +5,7 @@ import {
   isFixed,
   isVolunteer,
   minutes,
+  missingSkills,
   openings,
   pairRule,
 } from "./rules";
@@ -640,7 +641,8 @@ function findBlockers({ changes, uncovered }: Found, input: SolveInput, absent: 
       if (absent.includes(staff.id)) return [{ shiftId, staffId: staff.id, rule: "ABSENT" }];
       const others = input.shifts.filter((s: Shift) => owner.get(s.id) === staff.id);
       const [rule] = gainRules(staff, shift, others, input);
-      return rule ? [{ shiftId, staffId: staff.id, rule }] : [];
+      const missing = rule === "MISSING_SKILL" && { skillIds: missingSkills(staff, shift) };
+      return rule ? [{ shiftId, staffId: staff.id, rule, ...missing }] : [];
     });
   });
 }

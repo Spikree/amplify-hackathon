@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askedAbout, callList, chosenRepair, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
-import { solverInput, whoIsOut, type Answer } from "@/repair/saved";
+import { skillJobs, solverInput, whoIsOut, type Answer } from "@/repair/saved";
 import { aboutWords, changeWords, needWords, resultWords, stepWords, teamVoice } from "@/repair/team";
 import { duration, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
 import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
@@ -82,8 +82,8 @@ const team = (...staff: RotaPerson[]): RotaTeam => ({
 
 describe("what the solver is asked", () => {
   const shifts = [
-    { id: "mon", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(9, 17) },
-    { id: "tue", week: "2027-01-04", skillId: "till", staffId: "ana", ...range(33, 41) },
+    { id: "mon", week: "2027-01-04", skillIds: ["till"], staffId: "ana", ...range(9, 17) },
+    { id: "tue", week: "2027-01-04", skillIds: ["till"], staffId: "ana", ...range(33, 41) },
   ];
   const ask = (staff: RotaPerson[], answers: Answer[] = [], covers = {}, wanted: Id[] = []) =>
     solverInput({
@@ -127,6 +127,59 @@ describe("what the solver is asked", () => {
     expect(lockedChanges).toEqual([change("mon", "ben")]);
   });
 
+  it("makes each skill a shift needs one person's job", () => {
+    const people = { ana: ["keys", "till"], ben: ["till"], cal: ["till"], dee: ["keys"] };
+    const staff = Object.entries(people).map(([id, skillIds]) => ({ id, skillIds }));
+    const jobs = (on: (Id | null)[], out: Id[] = [], skillIds = ["keys", "till"]) => {
+      const places = on.map((staffId, i) => ({ id: `${i}`, week: "2027-01-04", skillIds, staffId, ...range(9, 17) }));
+      const found = skillJobs(places, staff, out.map((staffId) => ({ staffId, range: range(0, 24) })));
+      return places.map(({ id }) => found.get(id)?.join());
+    };
+    // On their own, whoever takes over needs both.
+    expect(jobs(["ana"], ["ana"])).toEqual(["keys,till"]);
+    // Ben is staying, and brings the till.
+    expect(jobs(["ana", "ben"], ["ana"])).toEqual(["keys", "till"]);
+    expect(jobs(["ana", "ben"], ["ben"])).toEqual(["keys,till", ""]);
+    // Both are out, so they're shared out again.
+    expect(jobs(["ana", "ben"], ["ana", "ben"])).toEqual(["keys", "till"]);
+    // Empty places bring whatever is missing.
+    expect(jobs(["ben", null])).toEqual(["till", "keys"]);
+    expect(jobs([null, null])).toEqual(["keys", "till"]);
+    expect(jobs([null])).toEqual(["keys,till"]);
+    // Nobody had keys, so losing Ben doesn't mean finding them.
+    expect(jobs(["ben", "cal"], ["ben"])).toEqual(["", "till"]);
+    // With one skill, everyone on the shift needs it anyway.
+    expect(jobs(["ana"], ["ana"], ["till"])).toEqual([undefined]);
+    // Someone who has left the team brings nothing.
+    expect(jobs(["gone", "dee", null])).toEqual(["", "keys", "till"]);
+  });
+
+  it("finds cover with the skills that are missing, not all of them", () => {
+    const both = ["keys", "till"];
+    const places = [
+      { id: "one", week: "2027-01-04", skillIds: both, staffId: "ana", ...range(9, 17) },
+      { id: "two", week: "2027-01-04", skillIds: both, staffId: "ben", ...range(9, 17) },
+    ];
+    const cover = (out: Id, ...staff: RotaPerson[]) =>
+      plan(
+        solverInput({
+          team: team(person("ana", { skillIds: both }), person("ben"), ...staff),
+          shifts: places,
+          repair: { out: [{ id: "a", staffId: out, range: range(0, 24) }], wanted: [], answers: [], covers: {} },
+          now: at(0),
+        }),
+        noClock,
+      ).result;
+    const [cal, dee] = [person("cal"), person("dee", { skillIds: ["keys"] })];
+    // Dee doesn't know the till, but Ben is there for that.
+    expect(cover("ana", cal, dee).best.changes).toEqual([change("one", "dee", "ana")]);
+    expect(cover("ana", cal).best.uncoveredShiftIds).toEqual(["one"]);
+    expect(cover("ana", cal).blockers).toContainEqual({ shiftId: "one", staffId: "cal", rule: "MISSING_SKILL", skillIds: ["keys"] });
+    // Ana can do everything, so Ben's place can go to anyone who can do something.
+    expect(cover("ben", dee).best.changes).toEqual([change("two", "dee", "ben")]);
+    expect(cover("ben", person("eve", { skillIds: ["bar"] })).best.uncoveredShiftIds).toEqual(["two"]);
+  });
+
   it("only finds someone for an empty shift if a manager wants that", () => {
     const people = [person("ana"), person("ben")];
     const yes = [said("ben", "yes", "empty")];
@@ -148,7 +201,7 @@ describe("words", () => {
     shiftName: (id) => `Till on ${id}`,
     shiftNames: (ids) => ids.map((id) => `Till on ${id}`),
     has: (ids) => `has ${ids.join(" and ")}`,
-    lacks: () => "Doesn’t have Till",
+    lacks: (skillIds) => `Doesn’t have ${skillIds.join(" or ")}`,
     minRestMinutes: 600,
   };
 
@@ -171,7 +224,7 @@ describe("words", () => {
   it("says the same cover on several days in one sentence", () => {
     const week = "2027-01-04";
     const shift = (id: Id, day: number, hours = [9, 17]) => ({
-      ...{ id, week, skillId: "till", staffId: "ana" },
+      ...{ id, week, skillIds: ["till"], staffId: "ana" },
       ...range(24 * day + hours[0], 24 * day + hours[1]),
     });
     const shifts = [shift("mon", 0), shift("tue", 1), shift("also tue", 1), shift("wed", 2), shift("late", 3, [12, 20])];
@@ -197,7 +250,7 @@ describe("words", () => {
 
   it("says who is out, and which empty shifts need someone", () => {
     const ana = { id: "a", staffId: "ana", range: range(9, 17) };
-    const empty = (shiftId: Id, start: number) => ({ shiftId, skillId: "till", range: range(start, start + 8) });
+    const empty = (shiftId: Id, start: number) => ({ shiftId, skillIds: ["till"], range: range(start, start + 8) });
     const words = (out: (typeof ana)[], ...wanted: ReturnType<typeof empty>[]) =>
       needWords({ out, wanted }, (id) => id, [{ id: "till", name: "Till" }], "Europe/London");
     expect(words([ana])).toBe("ana can’t come in on Monday 4 January, 9am to 5pm.");
@@ -257,12 +310,14 @@ describe("words", () => {
     });
     const blockers = [
       blocker("ben", "REST"),
-      blocker("cal", "MISSING_SKILL"),
+      { ...blocker("cal", "MISSING_SKILL"), skillIds: ["Till"] },
+      { ...blocker("eve", "MISSING_SKILL"), skillIds: ["Keys", "Till"] },
       blocker("dee", "REST"),
       blocker("ben", "ALREADY_STARTED", "tue"),
     ];
     expect(whyNobody(voice, blockers, "mon")).toEqual([
       { why: "Doesn’t have Till", names: ["CAL"] },
+      { why: "Doesn’t have Keys or Till", names: ["EVE"] },
       { why: "Would get less than 10 hours’ rest", names: ["BEN", "DEE"] },
     ]);
     expect(whyNobody(voice, blockers, "tue")).toEqual([{ why: "The shift has already started", names: [] }]);

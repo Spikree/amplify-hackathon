@@ -1,4 +1,4 @@
-import { inHours, restWords } from "@/rota/week";
+import { groupBy, inHours, restWords } from "@/rota/week";
 import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
 
 /**
@@ -16,7 +16,7 @@ export type Voice = {
   /** "has Till and Keys" */
   has: (skillIds: Id[]) => string;
   /** What someone is missing for a shift: "Doesn’t have Till" */
-  lacks: (shiftId: Id) => string;
+  lacks: (skillIds: Id[]) => string;
   minRestMinutes: number;
 };
 
@@ -119,10 +119,10 @@ export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string 
     .join(" ");
 }
 
-const inTheWay: Record<RuleCode, (voice: Voice, shiftId: Id) => string> = {
+const inTheWay: Record<RuleCode, (voice: Voice, blocker: Blocker) => string> = {
   ABSENT: () => "Out",
   EXCLUDED: () => "Said no",
-  MISSING_SKILL: ({ lacks }, shiftId) => lacks(shiftId),
+  MISSING_SKILL: ({ lacks }, { skillIds = [] }) => lacks(skillIds),
   UNAVAILABLE: () => "Away then",
   OVERLAP: () => "Already working then",
   REST: ({ minRestMinutes }) => `Would get less than ${restWords(minRestMinutes)} rest`,
@@ -133,10 +133,14 @@ const inTheWay: Record<RuleCode, (voice: Voice, shiftId: Id) => string> = {
 /** Why nobody can take a shift, with people grouped by what's in the way. */
 export function whyNobody(voice: Voice, blockers: Blocker[], shiftId: Id): { why: string; names: string[] }[] {
   const own = blockers.filter((blocker) => blocker.shiftId === shiftId);
-  if (own.some(({ rule }) => rule === "ALREADY_STARTED"))
-    return [{ why: inTheWay.ALREADY_STARTED(voice, shiftId), names: [] }];
-  return (Object.keys(inTheWay) as RuleCode[]).flatMap((rule) => {
-    const names = own.flatMap((blocker) => (blocker.rule === rule ? voice.nameOf(blocker.staffId) : []));
-    return names.length ? { why: inTheWay[rule](voice, shiftId), names } : [];
-  });
+  const whyNot = (blocker: Blocker) => inTheWay[blocker.rule](voice, blocker);
+  const started = own.find(({ rule }) => rule === "ALREADY_STARTED");
+  if (started) return [{ why: whyNot(started), names: [] }];
+  return (Object.keys(inTheWay) as RuleCode[]).flatMap((rule) =>
+    // People can be missing different skills.
+    groupBy(own.filter((blocker) => blocker.rule === rule), whyNot).map((same) => ({
+      why: whyNot(same[0]),
+      names: same.map(({ staffId }) => voice.nameOf(staffId)),
+    })),
+  );
 }

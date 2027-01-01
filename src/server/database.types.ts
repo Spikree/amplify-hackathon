@@ -388,6 +388,39 @@ export type Database = {
           },
         ]
       }
+      shift_extra_skills: {
+        Row: {
+          shift_id: string
+          skill_id: string
+          team_id: string
+        }
+        Insert: {
+          shift_id: string
+          skill_id: string
+          team_id: string
+        }
+        Update: {
+          shift_id?: string
+          skill_id?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shift_extra_skills_team_id_shift_id_fkey"
+            columns: ["team_id", "shift_id"]
+            isOneToOne: false
+            referencedRelation: "shifts"
+            referencedColumns: ["team_id", "id"]
+          },
+          {
+            foreignKeyName: "shift_extra_skills_team_id_skill_id_fkey"
+            columns: ["team_id", "skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["team_id", "id"]
+          },
+        ]
+      }
       shifts: {
         Row: {
           during: unknown

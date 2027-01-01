@@ -10,7 +10,7 @@ let made = 0;
 const shift = (start: string, end: string, staffId: string | null = "jo", skillId = "till"): RotaShift => ({
   id: `s${++made}`,
   week: mondayOf(start.slice(0, 10)),
-  skillId,
+  skillIds: [skillId],
   staffId,
   start: Date.parse(`${start}:00Z`),
   end: Date.parse(`${end}:00Z`),
@@ -112,10 +112,10 @@ describe("the chart", () => {
       WEEK,
       LONDON,
     );
-    const blocks = intoLines(places, (place) => `${place.skillId} ${place.from} ${place.to}`);
+    const blocks = intoLines(places, (place) => `${place.skillIds} ${place.from} ${place.to}`);
     expect(blocks.map(({ line, items }) => [line, items.length])).toEqual([[0, 1], [1, 2], [0, 1]]);
     // Whatever order they come in, so nothing jumps about when the page loads again.
-    const again = intoLines(places.toReversed(), (place) => `${place.skillId} ${place.from} ${place.to}`);
+    const again = intoLines(places.toReversed(), (place) => `${place.skillIds} ${place.from} ${place.to}`);
     expect(again.map(({ key, line }) => [key, line])).toEqual(blocks.map(({ key, line }) => [key, line]));
   });
 
@@ -230,6 +230,18 @@ describe("warnings", () => {
     expect(on("2027-10-25", "2027-10-30T21:00", "2027-10-31T06:00")).toEqual([
       "Jo has 9 hours this week, over their limit of 8",
     ]);
+  });
+
+  it("checks that people have what a shift needs between them", () => {
+    const [jo] = team().staff;
+    const staff = [{ ...jo, skillIds: ["till"] }, { ...jo, id: "sam", name: "Sam", skillIds: ["keys"] }, { ...jo, id: "lee", name: "Lee", skillIds: [] }];
+    const on = (...who: (string | null)[]) =>
+      texts(who.map((staffId) => ({ ...shift("2027-01-04T09:00", "2027-01-04T17:00", staffId), skillIds: ["keys", "till"] })), { staff });
+    expect(on("jo", "sam")).toEqual([]);
+    expect(on("jo")).toEqual(["Nobody on Till and Keys on Monday, 9am to 5pm, has Keys"]);
+    expect(on("jo", null)).toEqual(["Till and Keys on Monday, 9am to 5pm, needs someone with Keys"]);
+    expect(on("jo", "sam", null)).toEqual(["Till and Keys on Monday, 9am to 5pm, needs someone"]);
+    expect(on("jo", "sam", "lee")).toEqual(["Lee doesn’t have Till or Keys, for Monday from 9am to 5pm"]);
   });
 
   it("groups empty places, and points to the shifts to open", () => {

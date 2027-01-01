@@ -128,10 +128,13 @@ export const shifts: Shift[] = rows.map(([day, from, to, skillId], i) => {
   return {
     id: `${days[day].slice(0, 3).toLowerCase()}-${String(from).padStart(2, "0")}-${skillId}${same ? `-${same + 1}` : ""}`,
     ...span(day, from, to),
-    skillId,
+    skillIds: [skillId],
     weekKey: WEEK_KEY,
   };
 });
+
+/** In the demo, every shift needs just one skill. */
+export const skillOf = ({ skillIds }: Shift) => skillIds[0];
 
 export const usualRota = rows.map(([, , , , staffId], i) => ({ shiftId: shifts[i].id, staffId }));
 

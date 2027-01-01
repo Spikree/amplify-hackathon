@@ -10,6 +10,13 @@ export const hasStarted = (shift: Range, now: number) => shift.start <= now;
 export const isVolunteer = (staff: Staff, shift: Range) =>
   staff.volunteerWindows.some((window) => contains(window, shift));
 
+/** The skills someone would need to take a shift. Any one will do, unless nobody else brings it. */
+export function missingSkills({ skillIds: known }: Pick<Staff, "skillIds">, { skillIds, mustHave = [] }: Pick<Shift, "skillIds" | "mustHave">) {
+  const missing = mustHave.filter((skillId) => !known.includes(skillId));
+  if (missing.length > 0) return missing;
+  return skillIds.some((skillId) => known.includes(skillId)) ? [] : skillIds;
+}
+
 const agreedTo = ({ lockedChanges }: SolveInput, shiftId: Id) =>
   lockedChanges.filter((change) => change.shiftId === shiftId);
 /** Whether it's too late to move a shift. A change agreed before it started can still be made. */
@@ -36,7 +43,7 @@ export function fixedRules(staff: Staff, shift: Shift, input: SolveInput): RuleC
   }
   if (input.absences.some((a) => a.staffId === staff.id && overlaps(a.range, shift)))
     found.push("ABSENT");
-  if (!staff.skillIds.includes(shift.skillId)) found.push("MISSING_SKILL");
+  if (missingSkills(staff, shift).length > 0) found.push("MISSING_SKILL");
   if (staff.unavailable.some((range) => overlaps(range, shift))) found.push("UNAVAILABLE");
   return found;
 }

@@ -1,5 +1,5 @@
 import { addDays, dayNames, dayWords, hoursWords, rangeWords } from "@/rota/time";
-import { groupBy, list, skillName, type PlacedShift, type RotaTeam } from "@/rota/week";
+import { groupBy, list, skillNames, type PlacedShift, type RotaTeam } from "@/rota/week";
 import type { Change, Id } from "@/solver/types";
 import type { Absence, Answer, OpenRepair, PastRepair, Reply, Step, Wanted } from "./saved";
 import { count, duration, type Voice } from "./words";
@@ -19,18 +19,18 @@ export function teamVoice(team: RotaTeam, week: string, shifts: PlacedShift[]): 
   const shiftNames = (shiftIds: Id[]) =>
     groupBy(
       shiftIds.flatMap((id) => byId.get(id) ?? []),
-      ({ skillId, from, to }) => `${skillId} ${from} ${to}`,
+      ({ skillIds, from, to }) => `${skillIds} ${from} ${to}`,
     ).map((same) => {
-      const [{ skillId, from, to }] = same;
+      const [{ skillIds, from, to }] = same;
       const days = same.map(({ day }) => dayNames[day] ?? dayWords(addDays(week, day)));
-      return `${skillName(team, skillId)} on ${list(days)}, ${hoursWords(from, to)}`;
+      return `${skillNames(team, skillIds)} on ${list(days)}, ${hoursWords(from, to)}`;
     });
   return {
     nameOf: namesOf(team.staff),
     shiftNames,
     shiftName: (shiftId) => shiftNames([shiftId])[0] ?? GONE,
-    has: (skillIds) => `has ${list(skillIds.map((id) => skillName(team, id)))}`,
-    lacks: (shiftId) => `Doesn’t have ${skillName(team, byId.get(shiftId)?.skillId ?? "")}`,
+    has: (skillIds) => `has ${skillNames(team, skillIds)}`,
+    lacks: (skillIds) => `Doesn’t have ${skillNames(team, skillIds, "or")}`,
     minRestMinutes: team.minRestMinutes,
   };
 }
@@ -52,11 +52,11 @@ function outWords(out: Absence[], nameOf: Voice["nameOf"], zone: string) {
 
 /** "Till needs someone on Monday 4 January, 9am to 5pm." */
 function emptyWords(wanted: Wanted[], skills: RotaTeam["skills"], zone: string) {
-  const same = groupBy(wanted, ({ skillId, range }) => `${skillId} ${range.start} ${range.end}`);
+  const same = groupBy(wanted, ({ skillIds, range }) => `${skillIds} ${range.start} ${range.end}`);
   if (same.length > 1) return `${count(wanted.length, "empty shift")} need someone.`;
-  const [{ skillId, range }] = wanted;
+  const [{ skillIds, range }] = wanted;
   const who = wanted.length > 1 ? count(wanted.length, "person", "people") : "someone";
-  return `${skillName({ skills }, skillId)} needs ${who} ${rangeWords(range, zone, true)}.`;
+  return `${skillNames({ skills }, skillIds)} need${skillIds.length > 1 ? "" : "s"} ${who} ${rangeWords(range, zone, true)}.`;
 }
 
 /** Why cover is needed: who is out, and any empty shifts. */

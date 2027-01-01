@@ -55,7 +55,7 @@ import {
   inHours,
   list,
   placeShifts,
-  skillName,
+  skillNames,
   type RotaShift,
   type RotaTeam,
 } from "@/rota/week";
@@ -69,10 +69,10 @@ import { WeekChart } from "./WeekChart";
 import { WeekHeader } from "./WeekHeader";
 
 /** A name picked with a click, to put on shifts one press at a time. */
-type Picked = { held: Held & { kind: "person" }; skillId?: Id };
-/** Something ready to do, and where. `plan` is asked again once there's a skill. */
+type Picked = { held: Held & { kind: "person" }; skillIds?: Id[] };
+/** Something ready to do, and where. `plan` is asked again once there are skills. */
 type Doing = {
-  plan: (skillId?: Id) => Plan | null;
+  plan: (skillIds?: Id[]) => Plan | null;
   box: HTMLElement;
   at: Point;
   /** Whoever it's for, if it's for one person. */
@@ -136,6 +136,8 @@ export function RotaWeek({
   const [done, setDone] = useState<Change[][]>([]);
   /** Places that were only made for whoever is on them. They go when that person does. */
   const [extras, setExtras] = useState<Set<Id>>(new Set());
+  /** What the last new shift needed, because the next one often needs the same. */
+  const [usual, setUsual] = useState<Id[]>([]);
   const [landed, setLanded] = useState<Set<Id>>(new Set());
   /** What just happened, for anyone who can't see it. */
   const [said, setSaid] = useState("");
@@ -162,6 +164,8 @@ export function RotaWeek({
   }
   function change(changes: Change[], words: string) {
     if (changes.length) setDone([...done, changes]);
+    const made = changes.find(({ before, after }) => !before && after)?.after;
+    if (made) setUsual(made.skillIds);
     save(changes, words);
   }
   // Closing the page now could lose a change.
@@ -255,10 +259,10 @@ export function RotaWeek({
     if (!exact && !picked) return openForm({ start: { days: [day], ...gap } });
     const at = exact || !gap ? timeAt(lane, { x, y }) : gap.from;
     carryOut({
-      plan: (skillId) =>
+      plan: (skillIds) =>
         picked
-          ? planFor(now, picked.held, { on: "time", day, at }, { skillId: skillId ?? picked.skillId })
-          : planNew(now, slotAt(now, day, at), { skillId }),
+          ? planFor(now, picked.held, { on: "time", day, at }, { skillIds: skillIds ?? picked.skillIds })
+          : planNew(now, slotAt(now, day, at), { skillIds }),
       staffId: picked?.held.staffId,
       ...where(event),
       box: exact ? lane : currentTarget,
@@ -285,8 +289,8 @@ export function RotaWeek({
   const taken = toCome.flatMap(({ id, staffId }) => (staffId && !outs.has(id) ? id : []));
   const outHere = [...new Set(form?.places?.flatMap(({ id }) => outs.get(id) ?? []))];
   const empty = toCome.flatMap(({ id, staffId }) => (staffId ? [] : id));
-  const planWith = (held: Held, skillId?: Id) => (spot: Spot, copy: boolean) =>
-    planFor(now, held, spot, { copy, tapping: !drag, skillId, isExtra });
+  const planWith = (held: Held, skillIds?: Id[]) => (spot: Spot, copy: boolean) =>
+    planFor(now, held, spot, { copy, tapping: !drag, skillIds, isExtra });
 
   return (
     <>
@@ -349,7 +353,7 @@ export function RotaWeek({
             week={week}
             minutes={minutesByPerson(now)}
             picked={picked?.held.staffId}
-            shift={chosen[0] && `${skillName(team, chosen[0].skillId)}, ${hoursWords(chosen[0].from, chosen[0].to)}`}
+            shift={chosen[0] && `${skillNames(team, chosen[0].skillIds)}, ${hoursWords(chosen[0].from, chosen[0].to)}`}
             saving={saving}
             onPick={pick}
             onEdit={() => openForm({ places: chosen })}
@@ -411,13 +415,13 @@ export function RotaWeek({
           held={held}
           drag={drag ?? undefined}
           resting={"places" in held ? hoursWords(held.places[0].from, held.places[0].to) : undefined}
-          planAt={planWith(held, drag ? undefined : picked?.skillId)}
+          planAt={planWith(held, drag ? undefined : picked?.skillIds)}
           onDrop={({ spot, box }, copy, at) => {
             const staffId =
               held.kind === "person" || held.kind === "draw" ? held.staffId : undefined;
-            const skillId = held.kind === "draw" ? picked?.skillId : undefined;
+            const skillIds = held.kind === "draw" ? picked?.skillIds : undefined;
             carryOut({
-              plan: (chosen) => planWith(held, chosen ?? skillId)(spot, copy),
+              plan: (chosen) => planWith(held, chosen ?? skillIds)(spot, copy),
               box,
               at,
               staffId,
@@ -433,13 +437,14 @@ export function RotaWeek({
         <SkillMenu
           team={team}
           staffId={asking.staffId}
+          usual={usual}
           plan={asking.shown}
           box={asking.box}
           at={asking.at}
-          onChoose={(skillId) => {
-            // Whoever is picked keeps the same skill for their next shifts.
-            if (picked && picked.held.staffId === asking.staffId) setPicked({ ...picked, skillId });
-            carryOut({ ...asking, plan: () => asking.plan(skillId) });
+          onChoose={(skillIds) => {
+            // Whoever is picked keeps the same skills for their next shifts.
+            if (picked && picked.held.staffId === asking.staffId) setPicked({ ...picked, skillIds });
+            carryOut({ ...asking, plan: () => asking.plan(skillIds) });
           }}
           onMore={() => {
             const { day, from, to } = asking.shown.where as { day: number; from: number; to: number };
@@ -452,7 +457,7 @@ export function RotaWeek({
         <ShiftSheet
           now={now}
           places={form.places}
-          start={form.start}
+          start={form.start && { skillIds: usual, ...form.start }}
           onSave={change}
           onOut={taken.length ? () => onOut(taken) : undefined}
           onFindCover={empty.length ? () => onFindCover(empty) : undefined}
@@ -488,5 +493,5 @@ function Holding({ team, held, minutes = 0 }: { team: RotaTeam; held: Held; minu
     );
   }
   if (held.kind === "draw") return null;
-  return <p className="text-base font-semibold">{skillName(team, held.places[0].skillId)}</p>;
+  return <p className="text-base font-semibold">{skillNames(team, held.places[0].skillIds)}</p>;
 }

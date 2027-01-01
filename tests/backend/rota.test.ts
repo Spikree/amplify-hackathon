@@ -66,7 +66,7 @@ type Form = {
   /** Every place on the shift being changed. Left out for a new one. */
   ids?: string[];
   days: number[];
-  skillId: string;
+  skillIds: string[];
   start: string;
   end: string;
   staffIds: string[];
@@ -75,7 +75,7 @@ type Form = {
 const day = (week: string, over: Partial<Form> = {}): Form => ({
   week,
   days: [0],
-  skillId: mine.till,
+  skillIds: [mine.till],
   start: "09:00",
   end: "17:00",
   staffIds: [mine.ana],
@@ -96,15 +96,15 @@ async function saveShift({ week, ids = [], start, end, ...rest }: Form) {
 /** One new place, for tests that don't care what it is. */
 const added = (over: Partial<Record<keyof Place, unknown>> = {}): Change => ({
   before: null,
-  after: { id: crypto.randomUUID(), skillId: mine.till, staffId: null, day: 0, from: 540, to: 1020, ...over } as Place,
+  after: { id: crypto.randomUUID(), skillIds: [mine.till], staffId: null, day: 0, from: 540, to: 1020, ...over } as Place,
 });
 /** This week's shifts in a short form, in order. */
 async function shown(week: string, ids = mine) {
   const names = Object.fromEntries(Object.entries(ids).map(([name, id]) => [id, name]));
   return (await getRota(week)).shifts
     .filter((shift) => shift.week === week)
-    .map(({ start, end, staffId, skillId }) =>
-      [new Date(wall(start, "Europe/London")).toISOString().slice(0, 16), (end - start) / 3_600_000, names[skillId], staffId && names[staffId]].join(" "),
+    .map(({ start, end, staffId, skillIds }) =>
+      [new Date(wall(start, "Europe/London")).toISOString().slice(0, 16), (end - start) / 3_600_000, skillIds.map((id) => names[id]).sort().join("+"), staffId && names[staffId]].join(" "),
     )
     .sort();
 }
@@ -131,7 +131,7 @@ test("adds shifts for several days and people at once, with places to fill later
 test("a shift that ends by its start time runs into the next day", async () => {
   as(sam);
   const week = addDays(springWeek, -14);
-  const on = (over: Partial<Form>) => saveShift(day(week, { skillId: clocks.till, ...over }));
+  const on = (over: Partial<Form>) => saveShift(day(week, { skillIds: [clocks.till], ...over }));
   await on({ days: [6], start: "22:00", end: "06:00", staffIds: [clocks.ana] });
   await on({ days: [5], start: "18:00", end: "00:00", staffIds: [clocks.ben] });
   expect(await shown(week, clocks)).toEqual([
@@ -142,7 +142,7 @@ test("a shift that ends by its start time runs into the next day", async () => {
 
 test("keeps clock times when the clocks change", async () => {
   as(sam);
-  const on = (over: Partial<Form>) => saveShift(day(springWeek, { skillId: clocks.till, ...over }));
+  const on = (over: Partial<Form>) => saveShift(day(springWeek, { skillIds: [clocks.till], ...over }));
   await on({ days: [4, 6], staffIds: [clocks.ana] });
   await on({ days: [5], start: "22:00", end: "06:00", staffIds: [clocks.ben] });
   const expected = (week: string, night: number) => [
@@ -169,7 +169,7 @@ test("changes a whole shift, and keeps each person's place", async () => {
     ids: before.map(({ id }) => id),
     days: [3],
     start: "10:00",
-    skillId: mine.keys,
+    skillIds: [mine.keys],
     staffIds: [mine.ben, mine.cal],
   });
   const old = await placesIn(week);
@@ -184,7 +184,7 @@ test("changes a whole shift, and keeps each person's place", async () => {
   // An old copy of the page can't change or remove what isn't like that any more.
   const stale = { message: expect.stringContaining("changed somewhere else") };
   expect(await actions.changeShifts({ week, changes: removeAll(old) })).toMatchObject(stale);
-  for (const over of [{ from: 545 }, { to: 1025 }, { day: 2 }, { staffId: null }, { staffId: mine.ana }, { skillId: mine.till }]) {
+  for (const over of [{ from: 545 }, { to: 1025 }, { day: 2 }, { staffId: null }, { staffId: mine.ana }, { skillIds: [mine.till] }]) {
     const [place] = await placesIn(week);
     expect(await actions.changeShifts({ week, changes: removeAll([{ ...place, ...over }]) })).toMatchObject(stale);
   }
@@ -198,6 +198,39 @@ test("changes a whole shift, and keeps each person's place", async () => {
   expect(removeAll(await placesIn(week))).toEqual(expect.arrayContaining(removal));
 });
 
+test("saves every skill a shift needs, in one order", async () => {
+  const week = freshWeek();
+  await addSkill("Bar");
+  const bar = (await team()).skills.find(({ name }) => name === "Bar")!.id;
+  expect(await saveShift(day(week, { skillIds: [mine.till, mine.keys, mine.till], staffIds: [mine.ana, mine.ben] }))).toEqual(ok);
+  const both = [mine.till, mine.keys].sort();
+  const saved = await placesIn(week);
+  expect(saved.map(({ skillIds }) => skillIds)).toEqual([both, both]);
+  // An old copy of the page with other skills can't change it.
+  for (const skillIds of [[mine.till], [mine.keys], [...both, bar]])
+    expect(await actions.changeShifts({ week, changes: removeAll([{ ...saved[0], skillIds }]) })).toMatchObject(no);
+  // Whatever order they come in, they're the same shift.
+  const ids = saved.map(({ id }) => id);
+  const change = async (...skillIds: string[]) => {
+    const places = await placesIn(week);
+    const changes = places.map((before) => ({ before: { ...before, skillIds: before.skillIds.toReversed() }, after: { ...before, skillIds } }));
+    expect(await actions.changeShifts({ week, changes })).toEqual(ok);
+    return (await placesIn(week)).map(({ skillIds }) => skillIds);
+  };
+  expect(await change(bar, mine.till, mine.keys)).toEqual(Array(2).fill([...both, bar].sort()));
+  expect(await change(bar)).toEqual([[bar], [bar]]);
+  expect(await change(mine.till, bar)).toEqual(Array(2).fill([mine.till, bar].sort()));
+  expect((await placesIn(week)).map(({ id }) => id).sort()).toEqual(ids.sort());
+  // Copying last week brings them along, and a skill can't be removed while either week needs it.
+  expect(await actions.copyLastWeek(addDays(week, 7))).toMatchObject({ ok: true, shifts: 2 });
+  expect((await placesIn(addDays(week, 7))).map(({ skillIds }) => skillIds)).toEqual(Array(2).fill([mine.till, bar].sort()));
+  expect(await actions.changeShifts({ week, changes: removeAll(await placesIn(week)) })).toEqual(ok);
+  expect(await removeSkill(bar)).toMatchObject({ message: expect.stringContaining("still need") });
+  const next = addDays(week, 7);
+  expect(await actions.changeShifts({ week: next, changes: removeAll(await placesIn(next)) })).toEqual(ok);
+  expect(await removeSkill(bar)).toEqual(ok);
+});
+
 test("makes several changes at once, or none of them", async () => {
   const week = freshWeek();
   await saveShift(day(week, { staffIds: [mine.ana, mine.ben] }));
@@ -207,7 +240,7 @@ test("makes several changes at once, or none of them", async () => {
   const swap: Change[] = [
     { before: ana, after: { ...ana, staffId: mine.ben, day: 1 } },
     { before: ben, after: { ...ben, staffId: mine.ana } },
-    added({ staffId: mine.cal, day: 3, skillId: mine.keys }),
+    added({ staffId: mine.cal, day: 3, skillIds: [mine.keys] }),
   ];
   const twice = [...swap, added({ staffId: mine.cal, day: 3, from: 960, to: 1200 })];
   expect(await actions.changeShifts({ week, changes: twice })).toMatchObject({
@@ -233,12 +266,12 @@ test("someone who has left can stay on a shift that moves, but not go on another
   await savePerson({ ...somebody, name: "Eve" });
   const eve = (await team()).staff.find(({ display_name }) => display_name === "Eve")!.id;
   // Monday has gone, or is today. Either way, it's in a week that can still change.
-  const early = added({ skillId: clocks.till, staffId: eve, from: 0, to: 15 });
+  const early = added({ skillIds: [clocks.till], staffId: eve, from: 0, to: 15 });
   expect(await actions.changeShifts({ week, changes: [early] })).toEqual(ok);
   await inTransaction((db) => db.query("update staff set active = false where id = $1", [eve]));
   const later = { ...early.after!, from: 15, to: 30 };
   expect(await actions.changeShifts({ week, changes: [{ before: early.after, after: later }] })).toEqual(ok);
-  expect(await actions.changeShifts({ week, changes: [{ ...added({ skillId: clocks.till, staffId: eve, day: 1 }) }] })).toMatchObject(no);
+  expect(await actions.changeShifts({ week, changes: [{ ...added({ skillIds: [clocks.till], staffId: eve, day: 1 }) }] })).toMatchObject(no);
   expect(await actions.changeShifts({ week, changes: removeAll([later]) })).toEqual(ok);
 });
 
@@ -253,7 +286,7 @@ test("never books someone twice, and saves nothing when it refuses", async () =>
   expect((await shown(week)).filter((text) => text.endsWith("ana"))).toEqual(before);
   expect(await version(week)).toBe(2);
   // Straight after the other shift is fine. Breaking a rest rule only gets a warning.
-  expect(await saveShift(day(week, { start: "17:00", end: "20:00", skillId: mine.keys }))).toEqual(ok);
+  expect(await saveShift(day(week, { start: "17:00", end: "20:00", skillIds: [mine.keys] }))).toEqual(ok);
 });
 
 test("copies last week once, and leaves a gap where someone can't work", async () => {
@@ -355,21 +388,22 @@ test("two managers saving at once can't corrupt the rota", async () => {
 test("won't use or touch another team's rota", async () => {
   const week = freshWeek();
   as(priya);
-  await saveShift(day(week, { skillId: theirs.till, staffIds: [theirs.ana] }));
+  await saveShift(day(week, { skillIds: [theirs.till], staffIds: [theirs.ana] }));
   await actions.addTimeAway({ staffId: theirs.ana, from: week, to: week });
   await actions.saveOpeningHours(Array(7).fill({ opens: "09:00", closes: "17:00" }));
   const before = [await getRota(week), await team()] as const;
   const [place] = await placesIn(week);
 
   as(alex);
-  expect(await saveShift(day(week, { skillId: theirs.till }))).toMatchObject(no);
+  expect(await saveShift(day(week, { skillIds: [theirs.till] }))).toMatchObject(no);
+  expect(await saveShift(day(week, { skillIds: [mine.till, theirs.till] }))).toMatchObject(no);
   expect(await saveShift(day(week, { staffIds: [theirs.ana] }))).toMatchObject(no);
   for (const change of [
     { before: place, after: null },
-    { before: place, after: { ...place, skillId: mine.till, staffId: mine.ana } },
-    { before: { ...place, skillId: mine.till, staffId: null }, after: null },
+    { before: place, after: { ...place, skillIds: [mine.till], staffId: mine.ana } },
+    { before: { ...place, skillIds: [mine.till], staffId: null }, after: null },
     // Even its id can't be used again.
-    { before: null, after: { ...place, skillId: mine.till, staffId: mine.ana } },
+    { before: null, after: { ...place, skillIds: [mine.till], staffId: mine.ana } },
   ])
     expect(await actions.changeShifts({ week, changes: [change] })).toMatchObject(no);
   expect(await actions.copyLastWeek(addDays(week, 7))).toMatchObject(no);
@@ -394,7 +428,7 @@ test("refuses anything that isn't what it asked for", async () => {
       change([bad]),
       change([{ before: bad, after: null }]),
       // Seven minutes past midnight is a real start time.
-      ...["id", "skillId", "day", ...(bad === 7 ? [] : ["from"]), "to"].map((field) => change([added({ [field]: bad })])),
+      ...["id", "skillIds", "day", ...(bad === 7 ? [] : ["from"]), "to"].map((field) => change([added({ [field]: bad })])),
       ...(bad === null ? [] : [change([added({ staffId: bad })])]),
       actions.copyLastWeek(bad),
       actions.saveOpeningHours(bad),
@@ -419,7 +453,11 @@ test("refuses anything that isn't what it asked for", async () => {
     { to: 540 + 1440 },
     { to: NaN },
     { staffId: uuid },
-    { skillId: uuid },
+    { skillIds: [uuid] },
+    { skillIds: [mine.till, uuid] },
+    { skillIds: [] },
+    { skillIds: [mine.till, 7] },
+    { skillIds: mine.till },
   ])
     expect([over, (await change([added(over)])).ok]).toEqual([over, false]);
   const one = added();

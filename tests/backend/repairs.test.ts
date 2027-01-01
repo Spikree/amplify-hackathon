@@ -95,7 +95,7 @@ afterAll(async () => {
 async function add(week: string, ...places: (Partial<Place> & { staffId: string | null })[]) {
   const made = places.map((over) => ({
     id: crypto.randomUUID(),
-    skillId: mine.till,
+    skillIds: [mine.till],
     day: 0,
     from: 540,
     to: 1020,
@@ -109,8 +109,8 @@ async function add(week: string, ...places: (Partial<Place> & { staffId: string 
 async function monday(week = freshWeek(), names = mine) {
   const [open, till] = await add(
     week,
-    { staffId: names.ana, skillId: names.keys, from: 420, to: 900 },
-    { staffId: names.ben, skillId: names.till },
+    { staffId: names.ana, skillIds: [names.keys], from: 420, to: 900 },
+    { staffId: names.ben, skillIds: [names.till] },
   );
   return { week, open, till };
 }
@@ -259,6 +259,46 @@ test("someone who can come in after all frees whoever was going to cover for the
     ["yes", mine.ben],
     ["back", mine.cal],
   ]);
+});
+
+test("cover only needs the skills that nobody else on the shift brings", async () => {
+  const week = freshWeek();
+  const skillIds = [mine.till, mine.keys];
+  // Cal is staying on Monday, and only knows the till. On Tuesday, Ben can do it all.
+  const [ana, , extra, ben, cal] = await add(
+    week,
+    { staffId: mine.ana, skillIds },
+    { staffId: mine.cal, skillIds },
+    { staffId: mine.cal, day: 3 },
+    { staffId: mine.ben, skillIds, day: 1 },
+    { staffId: mine.cal, skillIds, day: 1 },
+  );
+  const cover = async (shiftId: string, staffId: string) =>
+    actions.applyRepair({
+      id: crypto.randomUUID(),
+      incidentId: (await incident()).id,
+      changes: [{ shiftId, staffId }],
+      uncovered: [],
+      versions: [{ week, version: await version(week) }],
+      provenBest: true,
+    });
+  await out(mine.ana, ana);
+  expect((await say("yes", mine.ben, ana)).ok).toBe(true);
+  expect(await cover(ana, mine.ben)).toEqual(ok);
+
+  // With Ben out on Tuesday, keys are missing. Someone who only knows the till isn't enough.
+  await savePerson({ name: "Dee", phone: "", email: "", agreed: true, weekHours: 40, skillIds: [mine.till] });
+  const dee = (await team()).staff.find(({ display_name }) => display_name === "Dee")!.id;
+  await out(mine.ben, ben);
+  await say("yes", dee, ben);
+  expect(await cover(ben, dee)).toMatchObject(no);
+  await actions.cancelOut((await incident()).out.map(({ id }) => id));
+  // With Cal out instead, Ben still has the keys, so Dee is enough.
+  await out(mine.cal, cal);
+  await say("yes", dee, cal);
+  expect(await cover(cal, dee)).toEqual(ok);
+  expect(await whoIsOn(week)).toMatchObject({ [ana]: mine.ben, [ben]: mine.ben, [cal]: dee, [extra]: mine.cal });
+  expect(await removePerson(dee)).toEqual(ok);
 });
 
 // ---------- What people say ----------
@@ -421,7 +461,7 @@ test("a failure halfway leaves everything as it was", async () => {
 
 test("leaves a shift empty when nobody can cover it", async () => {
   const cafe = await monday();
-  const [late] = await add(cafe.week, { staffId: mine.ana, skillId: mine.keys, day: 1 });
+  const [late] = await add(cafe.week, { staffId: mine.ana, skillIds: [mine.keys], day: 1 });
   await out(mine.ana, cafe.open, "week");
   await say("yes", mine.ben, cafe.open);
   await say("yes", mine.cal, cafe.till);
@@ -449,8 +489,8 @@ test("someone who comes in after all goes back on a shift that was left empty", 
   const cafe = await monday();
   const [late, last] = await add(
     cafe.week,
-    { staffId: mine.ana, skillId: mine.keys, day: 1 },
-    { staffId: mine.ana, skillId: mine.keys, day: 2 },
+    { staffId: mine.ana, skillIds: [mine.keys], day: 1 },
+    { staffId: mine.ana, skillIds: [mine.keys], day: 2 },
   );
   await out(mine.ana, cafe.open, "week");
   const { id, out: absent } = await incident();
@@ -574,7 +614,7 @@ test("finds someone for an empty shift, with nobody out", async () => {
   expect(open).toMatchObject({
     out: [],
     answers: [],
-    wanted: [{ shiftId: spare, skillId: mine.till, range: { start: nine, end: nine + 8 * 3_600_000 } }],
+    wanted: [{ shiftId: spare, skillIds: [mine.till], range: { start: nine, end: nine + 8 * 3_600_000 } }],
   });
   expect(await say("yes", mine.cal, spare)).toEqual(ok);
   const repair = {
@@ -748,15 +788,15 @@ test("won't read or touch another team's repair", async () => {
   const week = freshWeek();
   const [open, till] = await (async () => {
     const places = [
-      { staffId: theirs.ana, skillId: theirs.keys, from: 420, to: 900 },
-      { staffId: theirs.ben, skillId: theirs.till, from: 540, to: 1020 },
+      { staffId: theirs.ana, skillIds: [theirs.keys], from: 420, to: 900 },
+      { staffId: theirs.ben, skillIds: [theirs.till], from: 540, to: 1020 },
     ].map((over) => ({ id: crypto.randomUUID(), day: 0, ...over }));
     expect(await changeShifts({ week, changes: places.map((after) => ({ before: null, after })) })).toEqual(ok);
     return places.map(({ id }) => id);
   })();
   await out(theirs.ana, open);
   const [spare, unwanted] = [crypto.randomUUID(), crypto.randomUUID()];
-  const empty = { skillId: theirs.till, staffId: null, day: 3, from: 540, to: 1020 };
+  const empty = { skillIds: [theirs.till], staffId: null, day: 3, from: 540, to: 1020 };
   await changeShifts({ week, changes: [spare, unwanted].map((id) => ({ before: null, after: { id, ...empty } })) });
   expect(await actions.wantCover([spare])).toEqual(ok);
   const { id: incidentId, out: [absence] } = await incident();

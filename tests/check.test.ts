@@ -13,9 +13,9 @@ const rota = input({
     person("cal"),
   ],
   shifts: [
-    shift("open", 7, 15, { skillId: "keys" }),
+    shift("open", 7, 15, { skillIds: ["keys"] }),
     shift("day", 9, 17),
-    shift("late", 40, 46, { skillId: "bar" }),
+    shift("late", 40, 46, { skillIds: ["bar"] }),
     shift("cal's", 33, 41),
   ],
   assignments: [

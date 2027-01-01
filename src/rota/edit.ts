@@ -7,11 +7,12 @@ import {
   groupBy,
   hourCount,
   inHours,
+  inSkillOrder,
   openGaps,
   openSlot,
   restWords,
   settingsOf,
-  skillName,
+  skillNames,
   type PlacedShift,
   type RotaTeam,
   type Slot,
@@ -23,7 +24,7 @@ import {
  */
 
 /** One place on a shift, in clock times. */
-export type Place = Slot & { id: Id; skillId: Id; staffId: Id | null };
+export type Place = Slot & { id: Id; skillIds: Id[]; staffId: Id | null };
 
 /**
  * One place before and after. With nothing before it's new, and with nothing after it's gone.
@@ -47,9 +48,9 @@ const round = (minutes: number, step: number) => Math.round(minutes / step) * st
 const within = (low: number, value: number, high: number) => Math.max(low, Math.min(value, high));
 const newId = () => crypto.randomUUID();
 
-export const asPlace = ({ id, skillId, staffId, day, from, to }: PlacedShift): Place => ({
+export const asPlace = ({ id, skillIds, staffId, day, from, to }: PlacedShift): Place => ({
   id,
-  skillId,
+  skillIds,
   staffId,
   day,
   from,
@@ -58,12 +59,12 @@ export const asPlace = ({ id, skillId, staffId, day, from, to }: PlacedShift): P
 const nameOf = (team: RotaTeam, staffId: Id | null) =>
   team.staff.find(({ id }) => id === staffId)?.name ?? "Someone";
 /** "Till on Monday, 9am to 5pm" */
-export const shiftWords = (team: RotaTeam, { skillId, day, from, to }: Omit<Place, "id" | "staffId">) =>
-  `${skillName(team, skillId)} on ${dayNames[day]}, ${hoursWords(from, to)}`;
+export const shiftWords = (team: RotaTeam, { skillIds, day, from, to }: Omit<Place, "id" | "staffId">) =>
+  `${skillNames(team, skillIds)} on ${dayNames[day]}, ${hoursWords(from, to)}`;
 
-/** Places with the same skill and times are one shift. */
+/** Places with the same skills and times are one shift. */
 const sameTimes = (a: Omit<Place, "id" | "staffId">, b: Omit<Place, "id" | "staffId">) =>
-  a.skillId === b.skillId && a.day === b.day && a.from === b.from && a.to === b.to;
+  `${a.skillIds}` === `${b.skillIds}` && a.day === b.day && a.from === b.from && a.to === b.to;
 
 /** Every place on the shift that this place belongs to. */
 export function shiftWith({ week, shifts }: Week, placeId: Id): Place[] {
@@ -118,7 +119,7 @@ function putOn(places: Place[], staffId: Id): Change {
 export function writeShift({
   places = [],
   days,
-  skillId,
+  skillIds,
   from,
   to,
   staffIds,
@@ -126,7 +127,7 @@ export function writeShift({
 }: {
   places?: Place[];
   days: number[];
-  skillId: Id;
+  skillIds: Id[];
   from: number;
   to: number;
   staffIds: Id[];
@@ -137,7 +138,7 @@ export function writeShift({
   const wanted = days.flatMap((day) =>
     [...staffIds, ...Array<null>(empty).fill(null)].map((staffId): Change => {
       const before = (staffId && places.find((place) => place.staffId === staffId)) || spare.shift() || null;
-      return { before, after: { id: before?.id ?? newId(), skillId, staffId, day, from, to } };
+      return { before, after: { id: before?.id ?? newId(), skillIds: inSkillOrder(skillIds), staffId, day, from, to } };
     }),
   );
   return [...wanted, ...removeAll(spare)].filter(
@@ -160,7 +161,7 @@ export function copyDay(now: Week, day: number, days: number[]): Change[] {
   const own = now.shifts.filter((shift) => shift.week === now.week).map(asPlace);
   const groups = groupBy(
     own.filter((place) => place.day === day),
-    ({ skillId, from, to }) => `${skillId} ${from} ${to}`,
+    ({ skillIds, from, to }) => `${skillIds} ${from} ${to}`,
   );
   const all: Change[] = [];
   let shifts = now.shifts;
@@ -211,7 +212,7 @@ export function issuesWith({ week, team, shifts }: Week, changes: Change[]): Iss
         note: {
           OVERLAP: "Already working then",
           UNAVAILABLE: "Away then",
-          MISSING_SKILL: `Doesn’t have ${skillName(team, shift.skillId)}`,
+          MISSING_SKILL: `Doesn’t have ${skillNames(team, shift.skillIds, "or")}`,
           REST: `Only ${restWords(
             Math.min(...others.map((other) => gapBetween(other, shift)).filter((gap) => gap >= 0)),
           )} rest`,
@@ -325,7 +326,7 @@ export type Spot =
 export type Plan = {
   /** What to mark: a time, a shift, or the team list. */
   where: Slot | Id | "team";
-  /** What to save. Left out when a new shift still needs a skill. */
+  /** What to save. Left out when a new shift still needs its skills. */
   changes?: Change[];
   words: string;
   /** Said once it's done, for anyone who can't see it. */
@@ -364,12 +365,12 @@ function judged(
 export function planNew(
   now: Week,
   slot: Slot,
-  { staffId, skillId, leave = [] }: { staffId?: Id; skillId?: Id; leave?: Change[] } = {},
+  { staffId, skillIds, leave = [] }: { staffId?: Id; skillIds?: Id[]; leave?: Change[] } = {},
 ): Plan {
   const { team } = now;
   const choices = skillChoices(team, staffId);
-  const chosen = skillId ?? (choices.length === 1 ? choices[0].id : undefined);
-  const place = { id: newId(), skillId: chosen ?? choices[0].id, staffId: staffId ?? null, ...slot };
+  const chosen = skillIds ?? (choices.length === 1 ? [choices[0].id] : undefined);
+  const place = { id: newId(), skillIds: inSkillOrder(chosen ?? [choices[0].id]), staffId: staffId ?? null, ...slot };
   const changes = [...leave, { before: null, after: place }];
   const plan = {
     where: slot,
@@ -382,7 +383,7 @@ export function planNew(
 
 /**
  * What would happen if `held` was let go on `spot`, or null for nothing. `copy` leaves the
- * original where it is. `tapping` takes someone off a shift they're already on. `skillId` is for
+ * original where it is. `tapping` takes someone off a shift they're already on. `skillIds` is for
  * a new shift. `isExtra` says whether a place was only made for whoever is on it, so that it
  * goes when they do.
  */
@@ -393,9 +394,9 @@ export function planFor(
   {
     copy = false,
     tapping = false,
-    skillId,
+    skillIds,
     isExtra = () => false,
-  }: { copy?: boolean; tapping?: boolean; skillId?: Id; isExtra?: (placeId: Id) => boolean } = {},
+  }: { copy?: boolean; tapping?: boolean; skillIds?: Id[]; isExtra?: (placeId: Id) => boolean } = {},
 ): Plan | null {
   const { team } = now;
 
@@ -412,7 +413,7 @@ export function planFor(
     if (spot.on === "team") return from ? off(from, "team") : null;
     const leave = from && !copy ? [takeOff(from, !isExtra(from.id))] : [];
     if (spot.on === "time")
-      return planNew(now, slotAt(now, spot.day, spot.at), { staffId, skillId: skillId ?? from?.skillId, leave });
+      return planNew(now, slotAt(now, spot.day, spot.at), { staffId, skillIds: skillIds ?? from?.skillIds, leave });
     const places = shiftWith(now, spot.placeId);
     const already = places.find((place) => place.staffId === staffId);
     if (already) return tapping ? off(already, spot.placeId) : null;
@@ -431,7 +432,7 @@ export function planFor(
     const [start, end] = [held.at, spot.at].map((at) => round(at, NEW_STEP)).sort((a, b) => a - b);
     if (start === end) return null;
     const slot = onItsDay({ day: held.day, from: start, to: Math.min(end, start + DAY - STEP) });
-    return planNew(now, slot, { staffId: held.staffId, skillId });
+    return planNew(now, slot, { staffId: held.staffId, skillIds });
   }
 
   const { places } = held;

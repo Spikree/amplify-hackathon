@@ -12,7 +12,8 @@ export type RotaShift = Range & {
   id: Id;
   /** The Monday of its week. */
   week: string;
-  skillId: Id;
+  /** What the people on the shift need between them. Always in one order, so shifts can be compared. */
+  skillIds: Id[];
   /** Null when nobody is on it yet. */
   staffId: Id | null;
 };
@@ -151,6 +152,8 @@ export type Problem = {
   days: number[];
   /** The shift that would fix it. */
   shiftId?: Id;
+  /** It's about everyone on that shift, not one person. */
+  together?: boolean;
   /** When someone is needed, if there's no shift yet. The same times on several days are one gap. */
   gap?: { from: number; to: number };
 };
@@ -165,9 +168,9 @@ export const asStaff = ({ id, name, skillIds, maxWeekMinutes, away }: RotaPerson
   unavailable: away,
   volunteerWindows: [],
 });
-export const asShift = ({ id, skillId, week, start, end }: RotaShift): Shift => ({
+export const asShift = ({ id, skillIds, week, start, end }: RotaShift): Shift => ({
   id,
-  skillId,
+  skillIds,
   weekKey: week,
   start,
   end,
@@ -197,8 +200,22 @@ export const restWords = (minutes: number) => `${hourCount(minutes)}’`.replace
 export const skillName = ({ skills }: Pick<RotaTeam, "skills">, id: Id) =>
   skills.find((skill) => skill.id === id)?.name ?? "A skill";
 
-export const list = (items: string[]) =>
-  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+/** "Keys and Till", in the order the team lists them. */
+export const skillNames = (team: Pick<RotaTeam, "skills">, ids: Id[], word?: "or") =>
+  list(team.skills.flatMap(({ id, name }) => (ids.includes(id) ? name : [])), word) || "A skill";
+
+/** One order for a shift's skills, whatever order they were picked in. */
+export const inSkillOrder = (ids: Iterable<Id>) => [...new Set(ids)].sort();
+
+export const list = (items: string[], word = "and") =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
+
+/** Places with the same skills and times are one shift, so they share this. */
+export const shiftKey = ({ skillIds, start, end }: Range & { skillIds: Id[] }) => `${skillIds} ${start} ${end}`;
+
+/** The skills a shift needs that nobody on it has. */
+export const skillsMissing = ({ staff }: RotaTeam, needed: Id[], on: (Id | null)[]) =>
+  needed.filter((skillId) => !staff.some(({ id, skillIds }) => on.includes(id) && skillIds.includes(skillId)));
 
 /**
  * Everything a manager should look at, most urgent first. These are warnings: they never stop
@@ -229,15 +246,38 @@ export function findProblems({
   });
 
   const empty = shown.filter(({ staffId }) => !staffId).sort((a, b) => a.start - b.start);
-  const empties = groupBy(empty, ({ skillId, start, end }) => `${skillId} ${start} ${end}`).map((places): Problem => {
-    const [{ id, skillId, day, from, to }] = places;
+  const empties = groupBy(empty, shiftKey).map((places): Problem => {
+    const [{ id, skillIds, day, from, to }] = places;
     const needs = places.length === 1 ? "someone" : `${places.length} people`;
+    const missing = skillsMissing(
+      team,
+      skillIds,
+      shown.flatMap((shift) => (shiftKey(shift) === shiftKey(places[0]) ? shift.staffId : [])),
+    );
+    const having = skillIds.length > 1 && missing.length ? ` with ${skillNames(team, missing)}` : "";
     return {
       kind: "empty",
-      text: `${skillName(team, skillId)} on ${dayNames[day]}, ${hoursWords(from, to)}, needs ${needs}`,
+      text: `${skillNames(team, skillIds)} on ${dayNames[day]}, ${hoursWords(from, to)}, needs ${needs}${having}`,
       days: [day],
       shiftId: id,
     };
+  });
+
+  // The people on a shift might not have everything it needs between them.
+  const unskilled = groupBy(shown, shiftKey).flatMap((places): Problem[] => {
+    const [{ id, skillIds, day, from, to }] = places;
+    const missing = skillsMissing(team, skillIds, places.map(({ staffId }) => staffId));
+    // An empty place might be for whoever has it. If nobody has any of them, each person is listed.
+    if (!missing.length || missing.length === skillIds.length || places.some(({ staffId }) => !staffId)) return [];
+    return [
+      {
+        kind: "skill",
+        text: `Nobody on ${skillNames(team, skillIds)} on ${dayNames[day]}, ${hoursWords(from, to)}, has ${skillNames(team, missing, "or")}`,
+        days: [day],
+        shiftId: id,
+        together: true,
+      },
+    ];
   });
 
   const settings = settingsOf(team);
@@ -255,7 +295,7 @@ export function findProblems({
         problems.push({
           ...at,
           kind: "away",
-          text: `${name} is away on ${dayNames[shift.day]}, but is on ${skillName(team, shift.skillId)} from ${hoursWords(shift.from, shift.to)}`,
+          text: `${name} is away on ${dayNames[shift.day]}, but is on ${skillNames(team, shift.skillIds)} from ${hoursWords(shift.from, shift.to)}`,
         });
       const before = own[index - 1];
       if (before && pairRule(before, shift, team.minRestMinutes) === "REST")
@@ -268,7 +308,7 @@ export function findProblems({
         problems.push({
           ...at,
           kind: "skill",
-          text: `${name} doesn’t have ${skillName(team, shift.skillId)}, for ${when}`,
+          text: `${name} doesn’t have ${skillNames(team, shift.skillIds, "or")}, for ${when}`,
         });
       return problems;
     });
@@ -283,7 +323,7 @@ export function findProblems({
   });
 
   const order: Problem["kind"][] = ["gap", "empty", "away", "rest", "skill", "hours"];
-  return [...gaps, ...empties, ...people].sort(
+  return [...gaps, ...empties, ...unskilled, ...people].sort(
     (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.days[0] ?? 7) - (b.days[0] ?? 7),
   );
 }

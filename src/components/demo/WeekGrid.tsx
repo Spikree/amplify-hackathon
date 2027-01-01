@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Steps } from "@/components/repair/Steps";
 import { Button } from "@/components/ui/button";
-import { dayOf, dayRange, days, shifts, team } from "@/demo/data";
+import { dayOf, dayRange, days, shifts, skillOf, team } from "@/demo/data";
 import { personById, type Session } from "@/demo/session";
 import { hoursOf, jobOf, shiftName, startOf, story } from "@/demo/words";
 import { chosenRepair } from "@/repair/calls";
@@ -41,7 +41,8 @@ const week = days.map((name, day) => {
   const ends: number[] = [];
   const today = shifts.filter(({ start }) => dayOf(start) === day);
   for (const shift of today.toSorted((a, b) => a.start - b.start)) {
-    const { start, end, skillId } = shift;
+    const { start, end } = shift;
+    const skillId = skillOf(shift);
     const same = blocks.find((b) => b.start === start && b.end === end && b.skillId === skillId);
     if (same) {
       same.shifts.push(shift);

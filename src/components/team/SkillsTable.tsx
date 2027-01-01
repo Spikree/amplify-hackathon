@@ -64,7 +64,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
             </EmptyMedia>
             <EmptyTitle>No skills yet</EmptyTitle>
             <EmptyDescription>
-              Each shift needs one skill, so only people who have it are asked to cover.
+              Each shift needs at least one skill, so only people who can do it are asked to cover.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{addButton}</EmptyContent>

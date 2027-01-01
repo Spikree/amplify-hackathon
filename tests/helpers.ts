@@ -20,7 +20,7 @@ export const person = (id: string, over: Partial<Staff> = {}): Staff => ({
 export const shift = (id: string, start: number, end: number, over: Partial<Shift> = {}): Shift => ({
   id,
   ...range(start, end),
-  skillId: "till",
+  skillIds: ["till"],
   weekKey: "2027-01-04",
   ...over,
 });
@@ -94,7 +94,7 @@ export function randomRota(seed: number): SolveInput {
   );
   const shifts = Array.from({ length: 5 }, (_, i) => {
     const start = 24 * pick(2) + [6, 9, 12, 20][pick(4)];
-    return shift(`s${i}`, start, start + 4 + 2 * pick(3), { skillId: next() < (i ? 0.7 : 0.2) ? "till" : "keys" });
+    return shift(`s${i}`, start, start + 4 + 2 * pick(3), { skillIds: [next() < (i ? 0.7 : 0.2) ? "till" : "keys"] });
   });
   const assignments = shifts.flatMap(({ id }, i) =>
     next() < 0.95 ? [{ shiftId: id, staffId: staff[i % staff.length].id }] : [],
@@ -131,7 +131,7 @@ export function randomTeam(seed: number, size: number): SolveInput {
   for (let i = 0; i < size * 3.8; i++) {
     const [from, hours] = pick([[7, 8], [10, 8], [15, 8], [12, 5]]);
     const start = 24 * (i % 7) + from;
-    const made = shift(`s${String(i).padStart(4, "0")}`, start, start + hours, { skillId: pick(skills) });
+    const made = shift(`s${String(i).padStart(4, "0")}`, start, start + hours, { skillIds: [pick(skills)] });
     rota.shifts.push(made);
     const free = staff.filter((p) => !gainRules(p, made, held.get(p.id)!, rota).length);
     if (!free.length) continue;

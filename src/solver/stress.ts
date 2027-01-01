@@ -77,7 +77,7 @@ export const isWeak = ({ rating }: { rating: StressRating }) =>
 /** Every skill each person doesn't have yet, one at a time. */
 export function trainings({ staff, shifts }: SolveInput): Training[] {
   const skillIds = [
-    ...new Set([...shifts.map(({ skillId }) => skillId), ...staff.flatMap((p) => p.skillIds)]),
+    ...new Set([...shifts.flatMap(({ skillIds }) => skillIds), ...staff.flatMap((p) => p.skillIds)]),
   ].sort();
   return staff
     .map(({ id, skillIds: known }) => ({ id, known }))

@@ -17,7 +17,7 @@ import {
   chartHours,
   intoLines,
   openSlot,
-  skillName,
+  skillNames,
   type PlacedShift,
   type Problem,
   type RotaTeam,
@@ -141,8 +141,10 @@ export function WeekChart({
   const marks = hours.filter((_, i) => i % step === 0);
   const tall = hourHeight(shifts);
   const warned = new Set(
-    problems.flatMap(({ kind, shiftId }) => (shiftId && kind !== "empty" ? shiftId : [])),
+    problems.flatMap(({ kind, shiftId, together }) => (shiftId && kind !== "empty" && !together ? shiftId : [])),
   );
+  /** Shifts where nobody has one of the skills. */
+  const unskilled = new Set(problems.flatMap(({ shiftId, together }) => (shiftId && together ? shiftId : [])));
   const isOpen = (day: number) => !team.hours.length || team.hours.some(({ weekday }) => weekday === day + 1);
 
   return (
@@ -227,7 +229,7 @@ export function WeekChart({
                 ...own.map((shift) => ({ ...shift, shift })),
                 ...gaps.map((gap) => ({ day, ...gap })),
               ];
-              const keyOf = ({ shift, from, to }: Item) => `${shift ? shift.skillId : "gap"} ${from} ${to}`;
+              const keyOf = ({ shift, from, to }: Item) => `${shift ? shift.skillIds : "gap"} ${from} ${to}`;
               const blocks = intoLines(items, keyOf);
               // On a narrow screen, a time when nobody is working is behind the shifts, not beside them.
               const columns = new Map(
@@ -378,6 +380,7 @@ export function WeekChart({
                               team={team}
                               places={block.items.map((item) => item.shift!)}
                               warned={warned}
+                              unskilled={unskilled}
                               when={when}
                               day={dayName}
                               room={roomFor(((block.to - block.from) / 60) * tall, lines)}
@@ -509,6 +512,7 @@ function Shift({
   team,
   places,
   warned,
+  unskilled,
   when,
   day,
   room,
@@ -521,6 +525,8 @@ function Shift({
   places: PlacedShift[];
   /** Shifts that break a rule for whoever is on them. */
   warned: Set<string>;
+  /** Shifts that nobody has one of the skills for. */
+  unskilled: Set<string>;
   when: string;
   day: string;
   /** About how many names fit on a narrow screen. */
@@ -530,7 +536,7 @@ function Shift({
   outs?: Map<Id, string>;
   repair?: Repairing;
 }) {
-  const [{ id, skillId }] = places;
+  const [{ id, skillIds }] = places;
   const people = places
     .filter(({ id, staffId }) => staffId || repair?.swaps.has(id) || outs?.has(id))
     .map(({ id, staffId }) => {
@@ -554,14 +560,21 @@ function Shift({
   const needy = places.flatMap(({ id }) => (repair?.swaps.get(id)?.open ? id : []));
   /** Red until someone has agreed to cover, or whoever is out can come in after all. */
   const red = places.some(({ id }) => outs?.has(id)) || needy.some((id) => !repair!.swaps.get(id)!.agreed);
-  const colour = quiet ? "bg-muted text-muted-foreground" : red ? "bg-shift-red text-white" : colourOf(team, skillId);
+  const colour = quiet ? "bg-muted text-muted-foreground" : red ? "bg-shift-red text-white" : colourOf(team, ...skillIds);
   const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
   const tag =
     "flex min-h-6 max-w-full items-center gap-1 rounded-md px-1.5 text-sm leading-tight font-semibold lg:min-h-7.5 lg:rounded-lg lg:px-2.5 lg:text-[0.9375rem]";
   const contents = (
     <>
       <span className="w-full min-w-0 px-0.5 text-[0.8125rem] leading-tight wrap-anywhere @max-[4rem]:text-xs lg:px-1.5 lg:pt-0.5 lg:text-sm">
-        <strong className="font-semibold">{skillName(team, skillId)}</strong>
+        {places.some(({ id }) => unskilled.has(id)) && (
+          <TriangleAlert
+            className="mr-1 inline size-4 fill-shift-yellow align-text-bottom text-foreground"
+            aria-label="Warning"
+            strokeWidth={2}
+          />
+        )}
+        <strong className="font-semibold">{skillNames(team, skillIds)}</strong>
         <span className="sr-only"> on {day},</span>{" "}
         <span className="lg:whitespace-nowrap">{when}</span>
       </span>

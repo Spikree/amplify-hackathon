@@ -43,12 +43,15 @@ export function mustFind({ rowCount }: { rowCount: number | null }) {
 
 const clocksChange = "The clocks change that night, so those times don’t work. Try different ones.";
 
+const skillNeeded = "Shifts on the rota still need this skill, so it can’t be removed.";
+
 /** Messages for the database's own checks. */
 const databaseMessages: Record<string, string> = {
   one_team_per_manager: "You already run a team. For now, each person can only run one.",
   skills_name_any_case: "You already have that skill.",
   skills_team_id_name_key: "You already have that skill.",
-  shifts_team_id_skill_id_fkey: "Shifts on the rota still need this skill, so it can’t be removed.",
+  shifts_team_id_skill_id_fkey: skillNeeded,
+  shift_extra_skills_team_id_skill_id_fkey: skillNeeded,
   shifts_pkey: gone,
   repairs_pkey: gone,
   no_double_booking: "Someone would be in two places at once. Reload the page and try again.",

@@ -19,7 +19,9 @@ export function explain(changes: Change[], input: SolveInput): Reason[] {
     const rest = Math.min(...others.map((other) => gapBetween(shift, other)));
 
     return [
-      reason("SKILL", { skillId: shift.skillId }),
+      ...shift.skillIds
+        .filter((skillId) => staff.skillIds.includes(skillId))
+        .map((skillId) => reason("SKILL", { skillId })),
       ...(isVolunteer(staff, shift) ? [reason("VOLUNTEERED")] : []),
       ...(givenUp.length > 0
         ? givenUp.map((change) => reason("SWAP", { givesUp: change.shiftId, takenBy: change.to }))

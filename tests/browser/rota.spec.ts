@@ -30,7 +30,10 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await expect(page.getByText("Nothing planned yet")).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy last week" })).toHaveCount(0);
   await press("Add shifts");
-  await sheet.getByLabel("Skill needed").selectOption("Till");
+  const skill = (name: string) => sheet.getByRole("group", { name: "Skills needed" }).getByRole("checkbox", { name });
+  await expect(skill("Keys")).toBeChecked();
+  await skill("Keys").uncheck();
+  await skill("Till").check();
   await sheet.getByText("Tue", { exact: true }).click();
   await sheet.getByRole("button", { name: "Add shifts" }).click();
   await expect(sheet.getByText("Choose someone, or add an empty place.")).toBeVisible();
@@ -55,7 +58,8 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await press("Nobody is working from 5pm to 6pm on Monday and Tuesday");
   await expect(sheet.getByRole("checkbox", { name: "Tuesday" })).toBeChecked();
   await expect(sheet.getByLabel("Starts")).toHaveValue("17:00");
-  await sheet.getByLabel("Skill needed").selectOption("Keys");
+  await skill("Keys").check();
+  await skill("Till").uncheck();
   await sheet.getByLabel("Ben").check();
   // Starting earlier would put Ana in two places. Ben has no keys, but that's only a warning.
   await sheet.getByLabel("Ana").check();
@@ -118,4 +122,42 @@ test("plans a week, checks it, and copies it to the next", async ({ page, isMobi
   await expect(page.getByRole("button", { name: "Add shifts" })).toHaveCount(0);
   await page.goto("/app/rota?week=nonsense");
   await expect(page.getByText("Nothing planned yet")).toBeVisible();
+});
+
+test("a shift can need several skills, which its people have between them", async ({ page, isMobile }) => {
+  await start(page);
+  await page.goto(`/app/rota?week=${week}`);
+  const sheet = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Add shifts" }).click();
+  await sheet.getByRole("checkbox", { name: "Keys", exact: true }).check();
+  await sheet.getByRole("checkbox", { name: "Till", exact: true }).check();
+  await sheet.getByRole("checkbox", { name: "Ben" }).check();
+  await expect(sheet.getByText("Nobody you’ve picked has Keys.")).toBeVisible();
+  await saved(page, () => sheet.getByRole("button", { name: "Add shifts" }).click());
+  const both = page.locator("[data-shift]", { hasText: "Keys and Till" });
+  await expect(both).toContainText("Ben");
+  await expect(page.getByText("Nobody on Keys and Till on Monday, 9am to 5pm, has Keys").first()).toBeVisible();
+
+  // Ana has keys, so between them they have everything.
+  const open = async () => {
+    await both.click();
+    // A finger's first tap is for dragging its ends.
+    if (isMobile && !(await sheet.count())) await both.click();
+  };
+  await open();
+  await sheet.getByRole("checkbox", { name: "Ana" }).check();
+  await expect(sheet.getByText(/^Nobody you’ve picked/)).toHaveCount(0);
+  await saved(page, () => sheet.getByRole("button", { name: "Save changes" }).click());
+  await expect(page.getByText(/^Nobody on Keys and Till/)).toHaveCount(0);
+
+  // A shift has to need something.
+  await open();
+  for (const name of ["Keys", "Till"]) await sheet.getByRole("checkbox", { name, exact: true }).uncheck();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet.getByText("Choose at least one skill.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // The next one starts with the same skills.
+  await page.getByRole("button", { name: "Add shifts" }).click();
+  for (const name of ["Keys", "Till"]) await expect(sheet.getByRole("checkbox", { name, exact: true })).toBeChecked();
 });

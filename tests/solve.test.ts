@@ -49,6 +49,23 @@ describe("against brute force", () => {
     expect(filled).toBeGreaterThan(50);
   });
 
+  it("agrees when shifts need more than one skill", () => {
+    let strict = 0;
+    for (const seed of seeds.slice(0, 250)) {
+      const rota = randomRota(seed);
+      // Some places need both skills, and for others either one will do.
+      const shifts = rota.shifts.map((shift, i) =>
+        (seed + i) % 3 ? { ...shift, skillIds: ["keys", "till"], mustHave: [[], ["keys"], ["keys", "till"]][(seed + i) % 4] ?? [] } : shift,
+      );
+      const several = { ...rota, shifts };
+      const { best, provenBest } = solve(several, noClock);
+      const key = best.changes.map(({ shiftId, to }) => `${shiftId}>${to}`).join();
+      expect({ seed, provenBest, score: best.score, key }).toEqual({ seed, provenBest: true, ...bruteForce(several) });
+      if (best.changes.some(({ shiftId }) => shifts.find(({ id }) => id === shiftId)!.skillIds.length > 1)) strict++;
+    }
+    expect(strict).toBeGreaterThan(50);
+  });
+
   it("agrees when some changes are locked in", () => {
     for (const seed of seeds.slice(0, 200)) {
       const rota = randomRota(seed);
@@ -161,7 +178,7 @@ const chain = input({
     person("jo", { skillIds: ["keys", "till"] }),
     person("charlie"),
   ],
-  shifts: [shift("open", 7, 13, { skillId: "keys" }), shift("late", 12, 18)],
+  shifts: [shift("open", 7, 13, { skillIds: ["keys"] }), shift("late", 12, 18)],
   assignments: [{ shiftId: "open", staffId: "sam" }, { shiftId: "late", staffId: "jo" }],
   absences: [{ staffId: "sam", range: range(0, 24) }],
 });
@@ -188,7 +205,7 @@ describe("solve", () => {
     expect(blockers).toEqual([
       { shiftId: "open", staffId: "sam", rule: "ABSENT" },
       { shiftId: "open", staffId: "jo", rule: "OVERLAP" },
-      { shiftId: "open", staffId: "charlie", rule: "MISSING_SKILL" },
+      { shiftId: "open", staffId: "charlie", rule: "MISSING_SKILL", skillIds: ["keys"] },
     ]);
   });
 
@@ -242,7 +259,7 @@ describe("solve", () => {
       input({
         staff: [person("sam", { skillIds: ["keys"] }), person("jo"), person("lee"), ...many],
         shifts: [
-          shift("keys", 7, 14, { skillId: "keys" }),
+          shift("keys", 7, 14, { skillIds: ["keys"] }),
           shift("till-1", 9, 17),
           shift("till-2", 9, 17),
           ...spread,
@@ -311,7 +328,7 @@ describe("a whole week off", () => {
     return {
       ...rota,
       staff: [...rota.staff, person("jo", { skillIds: ["keys", "till"], maxWeekMinutes: 48 * 60 })],
-      shifts: [...rota.shifts.map((s) => (s.id.startsWith("sam") ? { ...s, skillId: "keys" } : s)), own],
+      shifts: [...rota.shifts.map((s) => (s.id.startsWith("sam") ? { ...s, skillIds: ["keys"] } : s)), own],
       assignments: [...rota.assignments, { shiftId: "jo-2", staffId: "jo" }],
     };
   };

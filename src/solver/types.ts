@@ -12,8 +12,16 @@ export type Staff = {
   volunteerWindows: Range[];
 };
 
-/** `weekKey` is the Monday of the shift's week in the team's time zone. */
-export type Shift = Range & { id: Id; skillId: Id; weekKey: string };
+/** One person's place on a shift. */
+export type Shift = Range & {
+  id: Id;
+  /** Whoever takes it needs at least one of these. */
+  skillIds: Id[];
+  /** And all of these, because nobody else on the shift brings them. */
+  mustHave?: Id[];
+  /** The Monday of the shift's week in the team's time zone. */
+  weekKey: string;
+};
 
 export type Assignment = { shiftId: Id; staffId: Id };
 export type Change = { shiftId: Id; from: Id | null; to: Id };
@@ -68,7 +76,13 @@ export type Repair = {
   reasons: Reason[];
 };
 
-export type Blocker = { shiftId: Id; staffId: Id; rule: RuleCode };
+export type Blocker = {
+  shiftId: Id;
+  staffId: Id;
+  rule: RuleCode;
+  /** The skills they're missing, if that's why. */
+  skillIds?: Id[];
+};
 
 export type SolveResult = {
   best: Repair;

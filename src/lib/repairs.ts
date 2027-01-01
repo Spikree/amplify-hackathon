@@ -111,7 +111,14 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
      where team_id = $1 and incident_id = $2`,
     about,
   );
-  const people = [...absences.map(({ staffId }) => staffId), ...staffIds];
+  const places = [...shiftIds, ...wanted.map(({ shiftId }) => shiftId as Id)];
+  // Whoever is on the same shifts matters too, because they bring some of the skills it needs.
+  const { rows: alongside } = await db.query(
+    `select a.staff_id as "staffId" from assignments a
+     where a.team_id = $1 and a.during in (select during from shifts where team_id = $1 and id = any($2))`,
+    [teamId, places],
+  );
+  const people = [...absences, ...alongside].map(({ staffId }) => staffId as Id).concat(staffIds);
   const { rows: staff } = await db.query(
     `select p.id, p.display_name as name, p.max_week_minutes as "maxWeekMinutes",
        array(select skill_id::text from staff_skills where staff_id = p.id) as "skillIds",
@@ -125,13 +132,20 @@ async function askAgain(db: Db, teamId: string, incidentId: string, staffIds: Id
   );
   // Every shift these people have, because rest and hours depend on those too.
   const { rows: shifts } = await db.query(
-    `select s.id, w.week_start::text as week, s.skill_id as "skillId", a.staff_id as "staffId",
-       s.during::text
+    `select s.id, w.week_start::text as week, a.staff_id as "staffId", s.during::text,
+       array(
+         select s.skill_id::text
+         union all
+         select skill_id::text from shift_extra_skills where shift_id = s.id
+       ) as "skillIds"
      from shifts s
      join rota_weeks w on w.id = s.rota_week_id
      left join assignments a on a.shift_id = s.id
-     where s.team_id = $1 and (s.id = any($2) or a.staff_id = any($3))`,
-    [teamId, [...shiftIds, ...wanted.map(({ shiftId }) => shiftId)], people],
+     where s.team_id = $1 and (
+       a.staff_id = any($3)
+       or s.during in (select during from shifts where team_id = $1 and id = any($2))
+     )`,
+    [teamId, places, people],
   );
   return solverInput({
     team: {

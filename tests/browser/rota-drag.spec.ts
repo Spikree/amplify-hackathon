@@ -94,6 +94,15 @@ async function scrolled(page: Page, start?: number) {
   await expect.poll(stopped).toBe(true);
 }
 
+/** Ticks these skills for a new shift, and no others. */
+async function chooseSkills(page: Page, ...names: string[]) {
+  for (const choice of await page.getByRole("menuitemcheckbox").all()) {
+    const wanted = names.includes((await choice.innerText()).trim());
+    if (((await choice.getAttribute("aria-checked")) === "true") !== wanted) await choice.click();
+  }
+  await page.getByRole("menuitem", { name: "Add shift" }).click();
+}
+
 test("makes a rota with the mouse", async ({ page, isMobile }) => {
   test.skip(isMobile, "Phones are below.");
   await start(page);
@@ -106,7 +115,7 @@ test("makes a rota with the mouse", async ({ page, isMobile }) => {
   await expect(person(page, "Ben")).toContainText("8 of 40 hours");
   // Ana could be there for either skill.
   await drag(page, await on(person(page, "Ana")), await time(page, 1, 10));
-  await menu.getByRole("menuitem", { name: "Keys" }).click();
+  await chooseSkills(page, "Keys");
   await expect(shift(page, "Keys on Tuesday, 10am to 6pm Ana")).toBeVisible();
 
   // Dropping a name on a shift adds them to it. Dragging a name off leaves a place to fill.
@@ -136,7 +145,7 @@ test("makes a rota with the mouse", async ({ page, isMobile }) => {
 
   // An empty time can be drawn on, or just pressed.
   await drag(page, await time(page, 4, 8), await time(page, 4, 12));
-  await menu.getByRole("menuitem", { name: "Till" }).click();
+  await chooseSkills(page, "Till");
   await expect(shift(page, "Till on Friday, 8am to 12pm Nobody yet")).toBeVisible();
   await page.mouse.click(...(await time(page, 5, 9.2)));
   await expect(menu).toBeVisible();
@@ -181,7 +190,7 @@ test("a mouse can use a narrow window too", async ({ page, isMobile }) => {
 
   // Time runs down it, so that's the way to draw, stretch and move.
   await drag(page, [x, nine], [x, nine + 4 * HOUR]);
-  await page.getByRole("menuitem", { name: "Till" }).click();
+  await chooseSkills(page, "Till");
   await expect(shift(page, "Till on Monday, 9am to 1pm Nobody yet")).toBeVisible();
   const [across, down] = at(4);
   await drag(page, [across, down - 3], at(6));
@@ -219,7 +228,7 @@ test("puts someone on several shifts by picking their name", async ({ page, isMo
   await expect(hold(page)).toHaveCount(1);
   // The skill is only asked for once.
   await empty(0);
-  await page.getByRole("menuitem", { name: "Till" }).click();
+  await chooseSkills(page, "Till");
   await expect(shift(page, "Till on Monday, 9am to 5pm Ana")).toBeVisible();
   await show("Tue");
   await empty(1);
@@ -317,7 +326,7 @@ test("a finger can change a shift's times, move it and open it", async ({ page, 
 
   // An empty time makes a shift, with its ends ready to drag.
   await page.touchscreen.tap(...(await time(page, 0, 9)));
-  await page.getByRole("menuitem", { name: "Till" }).tap();
+  await chooseSkills(page, "Till");
   await expect(till).toHaveAccessibleName("Till on Monday, 9am to 5pm Nobody yet");
   await pull(page, finger, "to", 2);
   // It stretches along with the finger.

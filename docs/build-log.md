@@ -430,3 +430,22 @@ We used the `aws-amplify` skill for the database: each team has one repair at a 
 **How we checked it:** all 135 logic, 82 backend and 57 browser tests pass, including new ones for both problems. We also looked at it on desktop and phone sizes.
 
 **Cost:** $0.
+
+## 2027-01-01: Shifts that need several skills
+
+**What we did:** a shift can now need more than one skill, like keys to open up and till to serve. The people on it need them between them, so nobody has to have them all. We used the `aws-amplify` skill to add a table, `shift_extra_skills`, for the extra ones. Shifts that were already saved didn't change. Nothing was deployed and no packages were added.
+
+- The side panel has a button for each skill instead of a list that only allowed one. It shows what each person brings, and says if nobody picked has one of the skills.
+- The rota warns when nobody on a shift has one of its skills.
+- When someone is out, only the skills that would be missing are needed from whoever covers.
+- The next new shift starts with the same skills as the last one.
+
+**Decision:** the search for cover looks at one place at a time, so each skill is made one place's job before it starts. The search itself didn't change.
+
+**What went wrong and how we fixed it:** we first took it to mean that everyone on the shift needs every skill, and the first migration says so in a comment. A migration that has run can't be edited, so a second one adds the right note to the table.
+
+The browser tests also caught a crash when opening "Add shifts" before anyone was picked, which is fixed.
+
+**How we checked it:** all 224 logic and backend tests and 59 browser tests pass. New ones compare the solver with one that tries everything, on 250 random rotas with several skills. Others cover saving, copying a week, another team's skills, bad input, and who can cover.
+
+**Cost:** $0.

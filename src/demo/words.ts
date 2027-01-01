@@ -1,7 +1,7 @@
 import { count, duration, inOrder, type Voice } from "@/repair/words";
 import { list } from "@/rota/week";
 import type { Id, Range, Repair, Shift } from "@/solver/types";
-import { dayOf, days, MIN_REST_MINUTES, skills } from "./data";
+import { dayOf, days, MIN_REST_MINUTES, skillOf, skills } from "./data";
 import type { StressResult } from "@/solver/stress";
 import { overlaps } from "@/solver/rules";
 import { personById, shiftById, type LogEntry, type Session } from "./session";
@@ -17,13 +17,13 @@ export const hoursOf = ({ start, end }: Range) => `${plainTime(start)} to ${plai
 const opensUp = (shift: Shift) => Number(clock(shift.start).slice(0, 2)) < 12;
 /** What a shift is for. Whoever opens or closes needs keys. */
 export const jobOf = (shift: Shift) =>
-  shift.skillId === "keys" ? (opensUp(shift) ? "Opening" : "Closing") : skills[shift.skillId];
+  skillOf(shift) === "keys" ? (opensUp(shift) ? "Opening" : "Closing") : skills[skillOf(shift)];
 const doing = (shift: Shift) =>
-  shift.skillId === "keys"
+  skillOf(shift) === "keys"
     ? opensUp(shift)
       ? "opens up"
       : "closes up"
-    : shift.skillId === "till"
+    : skillOf(shift) === "till"
       ? "works the till"
       : "works in the kitchen";
 
@@ -55,10 +55,7 @@ export const voice: Voice = {
   shiftName,
   shiftNames: (shiftIds) => shiftIds.map(shiftName),
   has: (skillIds) => list(skillIds.map((id) => (id === "keys" ? "has keys" : `knows the ${id}`))),
-  lacks: (shiftId) => {
-    const { skillId } = shiftById(shiftId);
-    return skillId === "keys" ? "No keys" : `Doesn’t know the ${skillId}`;
-  },
+  lacks: ([skillId]) => (skillId === "keys" ? "No keys" : `Doesn’t know the ${skillId}`),
   minRestMinutes: MIN_REST_MINUTES,
 };
 
@@ -103,7 +100,7 @@ export function gapTitle({ assignments }: Session, { case: test, repair, rating 
     );
   if (rating === "unknown") return `${named(opened)} couldn’t be checked in time`;
   if (empty.length > 0)
-    return empty.every((id) => shiftById(id).skillId === "keys")
+    return empty.every((id) => skillOf(shiftById(id)) === "keys")
       ? `${named(empty)} ${empty.length > 1 ? "have" : "has"} no backup with keys`
       : `${named(empty)} ${empty.length > 1 ? "have" : "has"} no backup`;
   return `${named(opened)} ${opened.length > 1 ? "take" : "takes"} ${count(repair.score.peopleChanged, "call")} to cover`;
