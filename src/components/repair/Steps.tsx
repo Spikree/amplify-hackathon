@@ -23,7 +23,7 @@ export function Steps({
       ))}
       {empty.map(({ shiftId, text }) => (
         <li key={shiftId} className="font-semibold wrap-anywhere text-destructive">
-          Still empty: {text}.
+          {text}
         </li>
       ))}
     </ol>

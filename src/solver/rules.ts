@@ -90,6 +90,13 @@ export function openings(input: SolveInput) {
   };
 }
 
+/**
+ * People who only get a shift when nobody else can take it. Whoever is out is one of them: they
+ * might manage a shift at another time.
+ */
+export const lastResorts = (input: SolveInput) =>
+  new Set([...input.lastResortIds, ...openings(input).staffIds]);
+
 /** Rules the rota breaks already. They are shown, but never stop a repair. */
 export function rotaWarnings(input: SolveInput): Blocker[] {
   const byId = new Map(input.shifts.map((shift) => [shift.id, shift]));

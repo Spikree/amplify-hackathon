@@ -393,6 +393,37 @@ describe("last resorts", () => {
     );
     expect(best.score).toMatchObject({ uncovered: 0, lastResorts: 1, peopleChanged: 2 });
   });
+
+  it("include whoever is out, but only for when they aren't", () => {
+    // Jo has to give up Sunday to have the hours for Friday. Sam is only out on Friday.
+    const jo = person("jo", { maxWeekMinutes: 960 });
+    const week = input({
+      staff: [person("sam"), jo],
+      shifts: [shift("thu", 81, 89), shift("fri", 105, 112), shift("sun", 153, 161)],
+      assignments: [
+        { shiftId: "thu", staffId: "jo" },
+        { shiftId: "fri", staffId: "sam" },
+        { shiftId: "sun", staffId: "jo" },
+      ],
+      absences: [{ staffId: "sam", range: range(105, 112) }],
+    });
+    const { best } = solve(week, noClock);
+    expect(best.changes).toEqual([
+      { shiftId: "fri", from: "sam", to: "jo" },
+      { shiftId: "sun", from: "jo", to: "sam" },
+    ]);
+    expect(best.score).toMatchObject({ uncovered: 0, lastResorts: 1, peopleChanged: 2 });
+    // Anyone else would do first.
+    const other = { ...week, staff: [person("sam"), jo, person("zoe", { recentCovers: 9 })] };
+    expect(solve(other, noClock).best.changes).toEqual([{ shiftId: "fri", from: "sam", to: "zoe" }]);
+    // Out all week is out all week.
+    const ill = { ...week, absences: [{ staffId: "sam", range: range(0, 168) }] };
+    const { best: gap, alternatives } = solve(ill, noClock);
+    expect(gap).toMatchObject({ changes: [], uncoveredShiftIds: ["fri"] });
+    // The other way is for Jo to give up Sunday, which doesn't count towards their hours any more.
+    expect(alternatives[0]).toMatchObject({ changes: [{ shiftId: "fri", to: "jo" }], uncoveredShiftIds: ["sun"] });
+    expect(alternatives[0].reasons).toContainEqual({ staffId: "jo", code: "HOURS", values: { shiftId: "fri", minutes: 900, max: 960 } });
+  });
 });
 
 describe("plan", () => {

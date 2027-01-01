@@ -1,4 +1,4 @@
-import { gainRules, isVolunteer, minutes, openings, pairRule } from "./rules";
+import { gainRules, isVolunteer, lastResorts, minutes, openings, pairRule } from "./rules";
 import type { Id, Score, Shift, SolveInput } from "./types";
 
 /**
@@ -10,6 +10,7 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
   const before = new Map<Id, Id | null>(shifts.map(({ id }) => [id, null]));
   for (const { shiftId, staffId } of input.assignments) before.set(shiftId, staffId);
   const opened = openings(input);
+  const resorts = lastResorts(input);
   const movable = shifts.filter(
     ({ id, start }) => opened.shiftIds.includes(id) || (before.get(id) && start > input.now),
   );
@@ -25,14 +26,13 @@ export function bruteForce(input: SolveInput): { score: Score; key: string } | u
     if (!chainsHold(gains, lost)) return;
     for (const shift of gains) {
       const person = staff.find(({ id }) => id === after.get(shift.id))!;
-      if (opened.staffIds.includes(person.id)) return;
       const others = shifts.filter((s) => s !== shift && after.get(s.id) === person.id);
       if (gainRules(person, shift, others, input).length > 0) return;
     }
     const people = staff.filter(({ id }) => gains.some((shift) => after.get(shift.id) === id));
     const score: Score = {
       uncovered: movable.filter(({ id }) => !after.get(id)).length,
-      lastResorts: gains.filter(({ id }) => input.lastResortIds.includes(after.get(id)!)).length,
+      lastResorts: gains.filter(({ id }) => resorts.has(after.get(id)!)).length,
       peopleChanged: people.length,
       nonVolunteers: people.filter((p) =>
         gains.some((shift) => after.get(shift.id) === p.id && !isVolunteer(p, shift)),

@@ -9,6 +9,7 @@ import { closeIfDone, forgetCoverFor, record } from "@/server/repairs";
 import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 import { findFault, type Fault } from "@/solver/check";
+import { openings } from "@/solver/rules";
 import type { Id } from "@/solver/types";
 
 /** Everything a manager can do to find cover. */
@@ -229,11 +230,12 @@ export async function markOut(input: OutInput): Promise<SaveResult> {
         [teamId, incidentId, staffId, rows[0].during],
       );
       if (!rowCount) return; // They were already marked as out for all of it.
-      // They can't cover for anyone else now.
+      // They can't cover for anyone else then.
       await db.query(
-        `delete from responses
-         where team_id = $1 and incident_id = $2 and staff_id = $3 and response = 'yes'`,
-        [teamId, incidentId, staffId],
+        `delete from responses r using shifts s
+         where r.team_id = $1 and r.incident_id = $2 and r.staff_id = $3 and r.response = 'yes'
+           and s.team_id = $1 and s.id = r.shift_id and s.during && $4::tstzrange`,
+        [teamId, incidentId, staffId, rows[0].during],
       );
       await record(db, teamId, incidentId, [{ kind: "out", staffId, shiftId }]);
     });
@@ -377,14 +379,15 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
       await mustBeOpen(db, teamId, incidentId);
       const { rows: people } = await db.query(
         `select display_name as name, exists (
-           select 1 from absences
-           where incident_id = $3 and staff_id = staff.id and cancelled_at is null
+           select 1 from absences o join shifts s on s.team_id = $1 and s.id = any($4)
+           where o.incident_id = $3 and o.staff_id = staff.id and o.cancelled_at is null
+             and o.during && s.during
          ) as out
          from staff where team_id = $1 and id = $2 and active`,
-        [teamId, staffId, incidentId],
+        [teamId, staffId, incidentId, shiftIds],
       );
       if (!people[0]) throw new Refusal(gone);
-      if (people[0].out) throw new Refusal(`${people[0].name} is out too, so they can’t cover.`);
+      if (people[0].out) throw new Refusal(`${people[0].name} is out then, so they can’t cover.`);
       const { rows: shifts } = await db.query(
         "select lower(during) <= now() as started from shifts where team_id = $1 and id = any($2)",
         [teamId, shiftIds],
@@ -522,10 +525,10 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
          where team_id = $1 and incident_id = $2 and shift_id <> all($3)`,
         [teamId, incidentId, moved],
       );
-      const isOut = (staffId?: Id) => now.absences.some((absence) => absence.staffId === staffId);
+      const opened = openings(now).shiftIds;
       /** With whoever was out, so they can go back on it if they come in after all. */
       const empty = [
-        ...uncovered.map((shiftId) => ({ shiftId, staffId: isOut(owner.get(shiftId)) ? owner.get(shiftId) : undefined })),
+        ...uncovered.map((shiftId) => ({ shiftId, staffId: opened.includes(shiftId) ? owner.get(shiftId) : undefined })),
         ...(missed as { shiftId: Id; staffId?: Id }[]),
       ];
       await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [

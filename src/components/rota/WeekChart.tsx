@@ -61,7 +61,7 @@ export type Swap = {
   now?: string;
   /** Which of the sentences beside the week is about it. */
   step?: number;
-  /** It needs cover. Otherwise someone is only moving to cover another shift. */
+  /** It needs cover. Otherwise someone only comes off it to cover another shift. */
   open?: boolean;
   /** Whoever it's for has said yes. */
   agreed?: boolean;
@@ -559,7 +559,10 @@ function Shift({
   const quiet = fit === "busy" || (repair?.settled && !people.some(({ swap }) => swap));
   const needy = places.flatMap(({ id }) => (repair?.swaps.get(id)?.open ? id : []));
   /** Red until someone has agreed to cover, or whoever is out can come in after all. */
-  const red = places.some(({ id }) => outs?.has(id)) || needy.some((id) => !repair!.swaps.get(id)!.agreed);
+  const red =
+    places.some(({ id }) => outs?.has(id)) ||
+    needy.some((id) => !repair!.swaps.get(id)!.agreed) ||
+    people.some(({ swap }) => swap && !swap.now);
   const colour = quiet ? "bg-muted text-muted-foreground" : red ? "bg-shift-red text-white" : colourOf(team, ...skillIds);
   const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
   const tag =
@@ -669,7 +672,7 @@ function Shift({
 }
 
 /** A place that needs cover. It's red until someone new slides in. */
-const SwapTag = ({ swap: { was, now, step }, className }: { swap: Swap; className: string }) => (
+const SwapTag = ({ swap: { was, now, step, open }, className }: { swap: Swap; className: string }) => (
   <span data-swap className="flex max-w-full overflow-hidden rounded-md bg-shift-red text-white lg:rounded-lg">
     <span
       key={now ?? ""}
@@ -685,7 +688,7 @@ const SwapTag = ({ swap: { was, now, step }, className }: { swap: Swap; classNam
       <span className="truncate">{now ?? "Nobody"}</span>
       {was && (
         <span className="truncate text-xs font-normal @max-[10rem]:sr-only lg:text-sm">
-          {now ? `was ${was}’s` : `${was}’s out`}
+          {now ? `was ${was}’s` : open ? `${was}’s out` : `${was} comes off`}
         </span>
       )}
     </span>

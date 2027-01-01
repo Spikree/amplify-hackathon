@@ -118,6 +118,13 @@ export const shiftsLeft = (session: Session, staffId: Id, now: number) =>
     )
     .sort((a, b) => a.start - b.start);
 
+/** Who would come off a shift if it's left open. It's nobody if they're out. */
+export const comesOff = (session: Session, shiftId: Id) =>
+  session.assignments.find(
+    (assignment) =>
+      assignment.shiftId === shiftId && shiftsLeft(session, assignment.staffId, 0).includes(shiftById(shiftId)),
+  )?.staffId;
+
 const without = <T>(list: T[], item: T) => list.filter((other) => other !== item);
 
 function next(session: Session, action: Exclude<Action, { type: "undo" | "reset" }>): Session {
@@ -139,8 +146,10 @@ function next(session: Session, action: Exclude<Action, { type: "undo" | "reset"
       incident: {
         ...base,
         absences: [...base.absences, ...action.absences],
-        // Someone who is now out can't keep a promise to cover.
-        agreed: base.agreed.filter(({ to }) => !people.includes(to)),
+        // Someone who is out then can't keep a promise to cover.
+        agreed: base.agreed.filter(({ shiftId, to }) =>
+          action.absences.every(({ staffId, range }) => staffId !== to || !overlaps(range, shiftById(shiftId))),
+        ),
         planning: true,
         chosen: 0,
       },

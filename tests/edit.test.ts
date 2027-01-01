@@ -131,6 +131,29 @@ describe("the form", () => {
     const changes = writeShift({ ...form, places: undefined, days: [1, 4], staffIds: ["ana"], empty: 1 });
     expect(after(weekOf([]), changes).map(([, who, day]) => [who, day])).toEqual([["ana", 1], [null, 1], ["ana", 4], [null, 4]]);
   });
+
+  it("fills the empty places that are already there at those times", () => {
+    const gaps = weekOf([["a", null, 1, 9, 17, "keys"], ["b", null, 1, 9, 17], ["c", null, 1, 10, 17], ["d", "cal", 4, 9, 17]]);
+    const spare = gaps.shifts.filter(({ staffId }) => !staffId);
+    const add = { days: [1, 4], skillIds: ["till"], from: 9 * H, to: 17 * H, staffIds: ["ana"], empty: 0, spare };
+    // A till shift doesn't stop keys being needed, and other times are another shift.
+    expect(after(gaps, writeShift(add))).toEqual([
+      ["a", null, 1, 9, 17, "keys"],
+      ["b", "ana", 1, 9, 17],
+      ["c", null, 1, 10, 17],
+      ["d", "cal", 4, 9, 17],
+      ["new", "ana", 4, 9, 17],
+    ]);
+    // One for both skills does what either empty place was for.
+    const both = writeShift({ ...add, days: [1], skillIds: ["till", "keys"], staffIds: ["ana", "ben", "cal"] });
+    expect(both.map(({ before, after }) => [before?.id, after?.staffId, after?.skillIds])).toEqual([
+      ["a", "ana", ["keys", "till"]],
+      ["b", "ben", ["keys", "till"]],
+      [undefined, "cal", ["keys", "till"]],
+    ]);
+    // Adding an empty place is still one more.
+    expect(after(gaps, writeShift({ ...add, days: [1], staffIds: [], empty: 1 }))).toHaveLength(5);
+  });
 });
 
 describe("dragging a name", () => {
@@ -173,6 +196,36 @@ describe("dragging a name", () => {
     expect(skillChoices(now.team, "dee")).toHaveLength(2);
     expect(planFor(now, drag("dee"), at(3, 10))!.warnings).toEqual([]);
     expect(planFor(now, drag("dee"), at(3, 10), { skillIds: ["till"] })!.warnings).toEqual(["Doesn’t have Till"]);
+  });
+
+  it("fills an empty place at that time, if they can do it", () => {
+    const gap = weekOf([["a", "ben", 3, 9, 17], ["b", null, 6, 9, 17, "keys"]]);
+    const filled = [["a", "ben", 3, 9, 17], ["b", "ana", 6, 9, 17, "keys"]];
+    // The skills that were picked last don't make it another shift.
+    const ana = planFor(gap, drag("ana"), at(6, 10), { skillIds: ["till"] })!;
+    expect(ana).toMatchObject({ where: "b", words: "Keys on Sunday, 9am to 5pm" });
+    expect(ana.done).toBe("Ana is on Keys on Sunday, 9am to 5pm.");
+    expect(after(gap, ana.changes)).toEqual(filled);
+    // There's nothing to ask, because the place already has its skills.
+    expect(after(gap, planFor(gap, drag("ana"), at(6, 10))!.changes)).toEqual(filled);
+    // Drawing the same times fills it too. Other times are another shift.
+    const draw = (from: number) =>
+      after(gap, planFor(gap, { kind: "draw", day: 6, at: from * H, staffId: "ana" }, at(6, 17), { skillIds: ["keys"] })!.changes);
+    expect(draw(9)).toEqual(filled);
+    expect(draw(12)).toHaveLength(3);
+    // Ben doesn't have keys, so the empty place still needs someone who does.
+    expect(after(gap, planFor(gap, drag("ben"), at(6, 10))!.changes)).toHaveLength(3);
+    // So does a second place for nobody yet.
+    expect(after(gap, planNew(gap, { day: 6, from: 9 * H, to: 17 * H }, { skillIds: ["keys"] }).changes)).toHaveLength(3);
+    // They can't fill a place on a shift they're on already.
+    const both = weekOf([["a", "ana", 6, 9, 17], ["b", null, 6, 9, 17]]);
+    expect(planFor(both, drag("ana"), at(6, 10))!.refusal).toBe("Ana is already working at that time on Sunday.");
+    // Coming from another shift works the same way.
+    const swap = weekOf([["a", "ana", 3, 9, 17], ["b", null, 6, 9, 17, "keys"]]);
+    expect(after(swap, planFor(swap, drag("ana", place(swap, "a")), at(6, 10))!.changes)).toEqual([
+      ["a", null, 3, 9, 17],
+      ["b", "ana", 6, 9, 17, "keys"],
+    ]);
   });
 
   it("refuses to book someone twice, and only warns about the rest", () => {

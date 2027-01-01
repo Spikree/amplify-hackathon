@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { backendUrl } from "../local-backend";
-import { addShifts, nextWeek, saved, start } from "./cornerCafe";
+import { addShifts, fillHours, nextWeek, saved, start } from "./cornerCafe";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
 
@@ -170,4 +170,64 @@ test("finds someone for an empty shift, or stops looking", async ({ page, isMobi
   await saved(page, () => sheet.getByRole("button", { name: "Save changes" }).click());
   await expect(monday).toContainText("Cal");
   await expect(monday).not.toContainText("Nobody yet");
+});
+
+test("asks before it takes someone off their own shift, and adding someone fills the gap", async ({ page, isMobile }) => {
+  const email = await start(page);
+  addShifts(email);
+  fillHours(email);
+  const dialog = page.getByRole("dialog");
+  const findCover = async (length: string) => {
+    await page.getByRole("button", { name: "Someone’s out" }).click();
+    await dialog.getByRole("button", { name: /^Ana/ }).click();
+    await dialog.getByText(length, { exact: true }).click();
+    await saved(page, () => dialog.getByRole("button", { name: "Find cover" }).click());
+  };
+  await page.goto(`/app/rota?week=${nextWeek}`);
+
+  // Ben has no hours left for Monday, unless Ana takes Sunday. They're only out on Monday.
+  await findCover("Just this shift");
+  await expect(panel(page).getByRole("heading", { name: "Fixed if 2 people say yes" })).toBeVisible();
+  await expect(panel(page).getByText("Out for another shift, so only ask if they’re up to it.")).toHaveCount(1);
+  await expect(page.getByText("Ana works Till on Sunday, 9am to 5pm, instead of Ben.")).toBeVisible();
+
+  // Out all week, they can't. All that's left is to move the gap.
+  await panel(page).getByRole("button", { name: /^Ana can come in/ }).click();
+  await saved(page, () => page.getByRole("button", { name: "Yes, they can come in" }).click());
+  await findCover("The rest of that week");
+  await expect(panel(page).getByRole("heading", { name: "Nobody can cover this" })).toBeVisible();
+  await panel(page).getByText(/^Other ways to fix it/).click();
+  await panel(page).getByRole("radio", { name: "Ben Leaves Till on Sunday, 9am to 5pm empty" }).check();
+  await expect(page.getByText("Ben comes off Till on Sunday, 9am to 5pm, and nobody takes it.")).toBeVisible();
+  if (!isMobile) await expect(page.getByText("Ben comes off", { exact: true })).toBeVisible();
+  await expect(panel(page).getByText("They come off Till on Sunday, 9am to 5pm, and nobody takes it.")).toBeVisible();
+  await noSideways(page);
+  await saved(page, () => said(page, "Ben", "Said yes").click());
+
+  const change = panel(page).getByRole("button", { name: "Change the rota" });
+  const check = page.getByRole("alertdialog", { name: "Take Ben off Till on Sunday, 9am to 5pm?" });
+  await change.click();
+  await expect(check).toBeVisible();
+  await check.getByRole("button", { name: "Cancel" }).click();
+  await expect(check).toHaveCount(0);
+  await change.click();
+  await saved(page, () => check.getByRole("button", { name: "Yes, leave it empty" }).click());
+  await expect(page.getByText(/^Rota changed, with 2 shifts still open/)).toBeVisible();
+
+  // Adding someone at that time fills the empty place. It isn't another shift.
+  if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Sun" }).click();
+  const sunday = page.getByRole("button", { name: /^(Warning)?(Keys and )?Till on Sunday, 9am to 5pm/ });
+  await expect(sunday).toContainText("Nobody yet");
+  await page.getByRole("button", { name: "Add shifts", exact: true }).click();
+  const days = dialog.getByRole("group", { name: "Days" });
+  for (const day of ["Monday", "Sunday"]) {
+    const box = days.getByRole("checkbox", { name: day });
+    if ((await box.isChecked()) !== (day === "Sunday")) await days.getByText(day.slice(0, 3), { exact: true }).click();
+  }
+  await dialog.getByRole("checkbox", { name: "Till" }).check();
+  await dialog.getByRole("checkbox", { name: /^Cal/ }).check();
+  await saved(page, () => dialog.getByRole("button", { name: "Add shifts" }).click());
+  await expect(sunday).toHaveCount(1);
+  await expect(sunday).toContainText("Cal");
+  await expect(sunday).not.toContainText("Nobody yet");
 });

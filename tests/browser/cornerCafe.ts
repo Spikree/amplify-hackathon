@@ -69,3 +69,26 @@ export function addShifts(email: string) {
      from made join staff s on s.team_id = made.team_id and s.display_name = 'Ana'`,
   ]);
 }
+
+/** Ben can only work eight hours, which is Till on Sunday of next week. Cal can only work one. */
+export function fillHours(email: string) {
+  execFileSync("aws", [
+    "amplifygen3", "local", "db", "query",
+    `with t as (
+       select m.team_id as id from team_managers m join auth."user" u on u.id = m.user_id where u.email = '${email}'
+     ), less as (
+       update staff set max_week_minutes = case display_name when 'Ben' then 480 else 60 end
+       from t where team_id = t.id and display_name in ('Ben', 'Cal')
+     ), made as (
+       insert into shifts (team_id, rota_week_id, skill_id, during)
+       select t.id, w.id, k.id, tstzrange(
+         ('${nextWeek}'::date + interval '6 days 9 hours') at time zone 'Europe/London',
+         ('${nextWeek}'::date + interval '6 days 17 hours') at time zone 'Europe/London')
+       from t join rota_weeks w on w.team_id = t.id join skills k on k.team_id = t.id and k.name = 'Till'
+       returning id, team_id, during
+     )
+     insert into assignments (shift_id, team_id, staff_id, during)
+     select made.id, made.team_id, s.id, made.during
+     from made join staff s on s.team_id = made.team_id and s.display_name = 'Ben'`,
+  ]);
+}

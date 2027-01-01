@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { WeekChart, type Swap } from "@/components/rota/WeekChart";
 import { Button } from "@/components/ui/button";
-import { chosenRepair } from "@/repair/calls";
+import { chosenRepair, givenUpIn } from "@/repair/calls";
 import { whoIsOut, type Absence, type LeftEmpty, type OpenRepair } from "@/repair/saved";
 import { answersSoFar, changeWords, needWords, replyWords, teamVoice } from "@/repair/team";
 import { fixWords, inOrder, together } from "@/repair/words";
@@ -88,6 +88,10 @@ export function RepairWeek({
     ),
   );
   const answered = answersSoFar(answers);
+  /** Nobody comes off a shift that was already open. */
+  const comesOff = (id: Id) => (opened.includes(id) ? undefined : byId.get(id)?.staffId);
+  const givenUp = new Map(fix && givenUpIn(fix, comesOff).map(({ shiftId, staffId }) => [shiftId, staffId]));
+  givenUp.forEach((staffId, shiftId) => swaps.set(shiftId, { was: nameOf(staffId) }));
 
   const people = peopleOut(repair.out, left, team.zone, voice);
   const empty = emptyShifts(repair.wanted, voice);
@@ -119,10 +123,14 @@ export function RepairWeek({
           {fix && (
             <Steps
               lines={steps.map((same) => ({ shiftId: same[0].shiftId, text: changeWords(voice, same) }))}
-              empty={together(voice, fix.uncoveredShiftIds, (id) => id, () => "").map((ids) => ({
-                shiftId: ids[0],
-                text: list(shiftNames(ids)),
-              }))}
+              empty={together(voice, fix.uncoveredShiftIds, (id) => id, (id) => givenUp.get(id) ?? "").map((ids) => {
+                const from = givenUp.get(ids[0]);
+                const names = list(shiftNames(ids));
+                return {
+                  shiftId: ids[0],
+                  text: from ? `${nameOf(from)} comes off ${names}, and nobody takes it.` : `Still empty: ${names}.`,
+                };
+              })}
             />
           )}
         </div>
@@ -142,7 +150,9 @@ export function RepairWeek({
               contactOf={(id) => ({
                 ...(contacts[id] ?? { phone: null, email: null }),
                 canAsk: team.staff.some((person) => person.id === id && person.canAsk),
+                isOut: repair.out.some(({ staffId }) => staffId === id),
               })}
+              comesOff={comesOff}
               act={act}
               busy={applying}
             />

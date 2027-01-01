@@ -101,9 +101,11 @@ describe("checking a repair before it's saved", () => {
     // Nobody can cover their own shift while they're out.
     const own = [{ shiftId: "open", from: "sam", to: "sam" }];
     expect(check({}, own)).toBe(broken);
-    // Someone else who's out can't help, even at another time.
-    const out = { absences: [...rota.absences, { staffId: "cal", range: range(33, 41) }] };
-    expect(check(out, [swap[1], { ...swap[0], to: "cal" }], ["late", "cal's"])).toBe(broken);
+    // Someone else who's out can only help at another time.
+    const out = (from: number, to: number) => ({ absences: [...rota.absences, { staffId: "cal", range: range(from, to) }] });
+    const calHelps = [swap[1], { ...swap[0], to: "cal" }];
+    expect(check(out(33, 41), calHelps, ["late", "cal's"])).toBeUndefined();
+    expect(check(out(16, 41), calHelps, ["late", "cal's"])).toBe(broken);
   });
 
   it("allows shifts that started after everyone agreed", () => {

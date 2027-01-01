@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { askedAbout, callList, chosenRepair, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
+import { askedAbout, callList, chosenRepair, givenUpIn, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
 import { skillJobs, solverInput, whoIsOut, type Answer } from "@/repair/saved";
 import { aboutWords, changeWords, needWords, resultWords, stepWords, teamVoice } from "@/repair/team";
-import { duration, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import { askFor, duration, giveUpWords, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
 import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
 import { plan } from "@/solver/plan";
 import { openings } from "@/solver/rules";
@@ -290,6 +290,24 @@ describe("words", () => {
     expect(resultWords(past(step("left_empty", "x"), step("back", "x")))).toBe("Came in after all");
     expect(resultWords(past(step("back")))).toBe("Called off");
     expect(stepWords(step("back", "x"), past(), String)).toBe("ana could come in after all, and went back on 1 shift");
+  });
+
+  it("says who would come off a shift that nobody else takes", () => {
+    const moves = { ...repair(change("mon", "ben")), uncoveredShiftIds: ["tue", "wed"] };
+    // Tuesday was Ben's. Wednesday needed someone already.
+    const givenUp = givenUpIn(moves, (id) => (id === "tue" ? "ben" : undefined));
+    expect(givenUp).toEqual([{ shiftId: "tue", staffId: "ben" }]);
+    expect(giveUpWords(voice, givenUp, moves.changes)).toEqual({
+      title: `Take BEN off ${voice.shiftName("tue")}?`,
+      lines: [
+        `BEN can’t do both, so to cover ${voice.shiftName("mon")} they’d come off ${voice.shiftName("tue")}. Nobody can take that, so it would be empty.`,
+      ],
+    });
+    expect(askFor(voice, moves.changes, moves.changes, "ben", givenUp)).toEqual([
+      `Work ${voice.shiftName("mon")}.`,
+      `They come off ${voice.shiftName("tue")}, and nobody takes it.`,
+    ]);
+    expect(askFor(voice, moves.changes, moves.changes, "ben")).toHaveLength(1);
   });
 
   it("says why someone was picked, and why nobody can", () => {

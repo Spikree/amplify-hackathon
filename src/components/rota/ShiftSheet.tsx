@@ -22,6 +22,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import {
+  asPlace,
   fitRank,
   issuesWith,
   minutesByPerson,
@@ -123,7 +124,8 @@ export function ShiftSheet({
     // Someone who has left the team can't be put on it again.
     const chosen = team.staff.flatMap(({ id }) => (staffIds.has(id) ? id : []));
     if (!chosen.length && !empty) return "Choose someone, or add an empty place.";
-    const changes = writeShift({ places, days, skillIds, from, to, staffIds: chosen, empty });
+    const spare = places ? [] : now.shifts.filter(({ week, staffId }) => week === now.week && !staffId).map(asPlace);
+    const changes = writeShift({ places, days, skillIds, from, to, staffIds: chosen, empty, spare });
     return refusalOf(issuesWith(now, changes)) ?? changes;
   }
 

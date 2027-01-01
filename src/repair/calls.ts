@@ -35,6 +35,16 @@ export const optionsFor = (arranging: Arranging) =>
     index === arranging.chosen || arranging.agreed.every(isIn(repair.changes)) ? { repair, index } : [],
   );
 
+/** Someone who comes off a shift that nobody else takes, to have time for another one. */
+export type GivenUp = { shiftId: Id; staffId: Id };
+
+/** `comesOff` says who would come off a shift. It's nobody if they're out, or it was empty already. */
+export const givenUpIn = ({ uncoveredShiftIds }: Repair, comesOff: (shiftId: Id) => Id | null | undefined) =>
+  uncoveredShiftIds.flatMap((shiftId): GivenUp[] => {
+    const staffId = comesOff(shiftId);
+    return staffId ? [{ shiftId, staffId }] : [];
+  });
+
 export type Call = {
   staffId: Id;
   /** Everything the repair needs them for, soonest first. */

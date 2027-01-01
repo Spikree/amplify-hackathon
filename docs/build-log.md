@@ -449,3 +449,20 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** all 224 logic and backend tests and 59 browser tests pass. New ones compare the solver with one that tries everything, on 250 random rotas with several skills. Others cover saving, copying a week, another team's skills, bad input, and who can cover.
 
 **Cost:** $0.
+
+## 2027-01-01: Asking before a gap moves, and filling empty places
+
+**What we did:** we fixed three problems found by using the rota. Nothing was deployed, and there are no new packages or database changes.
+
+- **A repair could take someone off their own shift and leave it empty.** One of the "other ways to fix it" covered Friday by taking that person off Sunday, because they had no hours left for both. The page only said that one shift would stay open. Now the choice names the shift it leaves empty, the steps and the call list say so, and a pop-up asks before the rota changes.
+- **Covered missed a repair that would have filled everything.** Anyone who was out was left out of the whole search, even for other days. The person out on Friday could have worked Sunday. Now they can be asked about other times, but only when nobody else can do it.
+- **Putting someone on at a time that was already short made a second shift.** The empty one stayed, and so did its warning. Now they fill the empty place, whether they're dragged, tapped, drawn or added in the form.
+
+**What went wrong and how we fixed it:**
+
+- The reason shown next to a name counted hours from the shift they would give up. It doesn't any more.
+- Dropping someone on a shift they were already on did nothing if it also had an empty place. A browser test caught it, and it says they're already working again.
+
+**How we checked it:** the solver still matches one that tries everything, on all the random rotas. All 229 logic and backend tests and 61 browser tests pass, including new ones for each problem.
+
+**Cost:** $0.

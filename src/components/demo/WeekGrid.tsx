@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Steps } from "@/components/repair/Steps";
 import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, shifts, skillOf, team } from "@/demo/data";
-import { personById, type Session } from "@/demo/session";
+import { comesOff, personById, type Session } from "@/demo/session";
 import { hoursOf, jobOf, shiftName, startOf, story } from "@/demo/words";
 import { chosenRepair } from "@/repair/calls";
 import { inOrder } from "@/repair/words";
@@ -90,7 +90,7 @@ export function WeekGrid({
       !!incident?.absences.some((a) => a.staffId === usual && overlaps(a.range, shift));
     const given = repair?.uncoveredShiftIds.includes(shift.id) ?? false;
     const empty = usual === undefined || given || (out && !move);
-    return { usual, move, empty, who: empty ? undefined : (move?.to ?? usual) };
+    return { usual, move, empty, out, who: empty ? undefined : (move?.to ?? usual) };
   }
 
   return (
@@ -280,6 +280,7 @@ function NameTag({
   usual,
   move,
   empty,
+  out,
   who,
   day,
   step,
@@ -291,6 +292,8 @@ function NameTag({
   usual?: Id;
   move?: Change;
   empty: boolean;
+  /** Whoever usually works it can't come in. */
+  out: boolean;
   who?: Id;
   day: string;
   step?: number;
@@ -337,7 +340,7 @@ function NameTag({
         {move || empty ? <strong className="font-semibold">{name}</strong> : name}
         {(move || empty) && wasName && (
           <span className="hidden text-sm sm:inline">
-            {empty ? `${wasName}’s out` : `was ${wasName}’s`}
+            {!empty ? `was ${wasName}’s` : out ? `${wasName}’s out` : `${wasName} comes off`}
           </span>
         )}
       </span>
@@ -346,7 +349,8 @@ function NameTag({
 }
 
 /** Says in words what the chart is showing: how to read it, then what went wrong and what fixes it. */
-function Story({ session: { incident }, settled }: { session: Session; settled: boolean }) {
+function Story({ session, settled }: { session: Session; settled: boolean }) {
+  const { incident } = session;
   if (!incident)
     return (
       <div className="pb-5">
@@ -386,7 +390,14 @@ function Story({ session: { incident }, settled }: { session: Session; settled: 
       {repair && (
         <Steps
           lines={story(repair)}
-          empty={repair.uncoveredShiftIds.map((shiftId) => ({ shiftId, text: shiftName(shiftId) }))}
+          empty={repair.uncoveredShiftIds.map((shiftId) => {
+            const from = comesOff(session, shiftId);
+            const name = shiftName(shiftId);
+            return {
+              shiftId,
+              text: from ? `${personById(from).name} comes off ${name}, and nobody takes it.` : `Still empty: ${name}.`,
+            };
+          })}
         />
       )}
     </div>

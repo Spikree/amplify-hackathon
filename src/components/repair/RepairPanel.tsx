@@ -1,16 +1,28 @@
+import { useState } from "react";
 import { Check } from "lucide-react";
 import { Names } from "@/components/team/ShowMore";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   askedAbout,
   chosenRepair,
+  givenUpIn,
   optionsFor,
   readyToApply,
   type Arranging,
   type Call,
+  type GivenUp,
 } from "@/repair/calls";
 import type { Reply } from "@/repair/saved";
-import { askFor, count, together, whyNobody, whyThem, type Voice } from "@/repair/words";
+import { askFor, count, giveUpWords, together, whyNobody, whyThem, type Voice } from "@/repair/words";
 import { list } from "@/rota/week";
 import type { Id, Repair } from "@/solver/types";
 
@@ -22,8 +34,8 @@ export type Act = (
     | { type: "drop_promises" | "apply" },
 ) => void;
 
-/** How to reach someone, and whether they've said it's OK to ask. */
-export type Contact = { phone: string | null; email: string | null; canAsk: boolean };
+/** How to reach someone, whether they've said it's OK to ask, and whether they're out for another shift. */
+export type Contact = { phone: string | null; email: string | null; canAsk: boolean; isOut?: boolean };
 
 /** Who to call, and what to do with each answer. It's the same for the demo and a real rota. */
 export function RepairPanel({
@@ -31,6 +43,7 @@ export function RepairPanel({
   calls,
   voice,
   contactOf,
+  comesOff,
   act,
   busy = false,
 }: {
@@ -38,11 +51,15 @@ export function RepairPanel({
   calls: Call[];
   voice: Voice;
   contactOf: (staffId: Id) => Contact;
+  /** Who would come off a shift if it's left open. It's nobody if they're out, or it was empty already. */
+  comesOff: (shiftId: Id) => Id | null | undefined;
   act: Act;
   /** The rota is being changed right now. */
   busy?: boolean;
 }) {
   const { plan, chosen } = arranging;
+  /** The repair that's waiting for a yes to emptying someone's own shift. */
+  const [checking, setChecking] = useState<Repair>();
   const repair = chosenRepair(arranging);
   if (!plan || !repair) return <p className="font-semibold">Working out a repair…</p>;
 
@@ -58,10 +75,15 @@ export function RepairPanel({
     ({ shiftId }) => shiftId,
     ({ reasons }) => JSON.stringify(reasons),
   );
+  const givenUp = givenUpIn(repair, comesOff);
+  const giveUp = giveUpWords(voice, givenUp, repair.changes);
   const people = repair.score.peopleChanged;
   const nothing = people === 0 && open.length === 0;
   const namesIn = ({ changes }: Repair) =>
     list([...new Set(changes.map(({ to }) => voice.nameOf(to)))]) || "Leave it open";
+  /** What choosing it would cost, so it's clear before it's chosen. */
+  const emptiedBy = (other: Repair) =>
+    list(voice.shiftNames(givenUpIn(other, comesOff).map(({ shiftId }) => shiftId)));
 
   return (
     // Only fades if a new repair takes long enough to notice.
@@ -111,7 +133,7 @@ export function RepairPanel({
           <h3 className="font-semibold wrap-anywhere">
             Still open: {list(voice.shiftNames(same.map(({ shiftId }) => shiftId)))}
           </h3>
-          <ul className="mt-2 rounded-2xl bg-background px-4 py-1 leading-snug wrap-anywhere">
+          <ul className="mt-2 rounded-2xl bg-background px-4 py-1 leading-snug wrap-anywhere empty:hidden">
             {same[0].reasons.map(({ why, names }) => (
               <li key={why} className="border-b py-2.5 last:border-b-0">
                 <strong className="font-semibold">{why}</strong>
@@ -137,6 +159,7 @@ export function RepairPanel({
                 key={call.staffId}
                 call={call}
                 repair={repair}
+                givenUp={givenUp}
                 voice={voice}
                 contact={contactOf(call.staffId)}
                 onReply={(reply) => act({ type: "reply", staffId: call.staffId, reply })}
@@ -152,7 +175,7 @@ export function RepairPanel({
           className="w-full"
           aria-disabled={!ready}
           aria-describedby="apply-note"
-          onClick={() => ready && act({ type: "apply" })}
+          onClick={() => ready && (givenUp.length ? setChecking(repair) : act({ type: "apply" }))}
         >
           {busy ? "Changing the rota…" : nothing ? "Done" : people === 0 ? "Leave it open" : "Change the rota"}
         </Button>
@@ -190,6 +213,9 @@ export function RepairPanel({
                   <span className="min-w-0 wrap-anywhere">
                     {namesIn(repair)}
                     {index === 0 && <strong className="font-semibold"> (best)</strong>}
+                    {emptiedBy(repair) && (
+                      <span className="block text-sm text-destructive">Leaves {emptiedBy(repair)} empty</span>
+                    )}
                   </span>
                 </label>
               ))}
@@ -197,6 +223,28 @@ export function RepairPanel({
           </fieldset>
         </details>
       )}
+
+      {/* If the repair changes while this is open, it's a different question. */}
+      <AlertDialog open={checking === repair && ready} onOpenChange={() => setChecking(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="wrap-anywhere">{giveUp.title}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">{giveUp.lines.join(" ")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setChecking(undefined);
+                act({ type: "apply" });
+              }}
+            >
+              Yes, leave it empty
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -210,12 +258,14 @@ const replies: { reply: Reply; label: string }[] = [
 function CallCard({
   call,
   repair,
+  givenUp,
   voice,
-  contact: { phone, email, canAsk },
+  contact: { phone, email, canAsk, isOut },
   onReply,
 }: {
   call: Call;
   repair: Repair;
+  givenUp: GivenUp[];
   voice: Voice;
   contact: Contact;
   onReply: (reply: Reply) => void;
@@ -243,6 +293,7 @@ function CallCard({
       </p>
       {tryAgain && <p className="font-medium">Didn’t answer before. Worth another try.</p>}
       {!canAsk && <p className="pb-1 leading-snug font-medium">Hasn’t said it’s OK to ask.</p>}
+      {isOut && <p className="pb-1 leading-snug font-medium">Out for another shift, so only ask if they’re up to it.</p>}
       {earlier.length > 0 && (
         <p className="flex gap-2 pb-1 leading-snug">
           <Check className="mt-0.5 size-4 shrink-0 text-shift-green" strokeWidth={3} aria-hidden="true" />
@@ -251,7 +302,7 @@ function CallCard({
           </span>
         </p>
       )}
-      {askFor(voice, askedAbout(call), repair.changes, staffId).map((line) => (
+      {askFor(voice, askedAbout(call), repair.changes, staffId, givenUp).map((line) => (
         <p key={line} className="leading-snug wrap-anywhere">
           {line}
         </p>

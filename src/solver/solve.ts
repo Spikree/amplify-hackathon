@@ -4,6 +4,7 @@ import {
   gainRules,
   isFixed,
   isVolunteer,
+  lastResorts,
   minutes,
   missingSkills,
   openings,
@@ -50,6 +51,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     if (s !== undefined) original[s] = staffId;
   }
   const opened = openings(input);
+  const resorts = lastResorts(input);
   const isOpening = new Set(opened.shiftIds);
   const owner = original.map((id, s) =>
     id === null || isOpening.has(shifts[s].id) ? -1 : (personAt.get(id) ?? -1),
@@ -74,15 +76,11 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
       clashes[a][b] = clashes[b][a] = 1;
       if (weekOf[a] !== weekOf[b]) onEdge[a] = onEdge[b] = true;
     }
-  const lastResort = staff.map(({ id }) => input.lastResortIds.includes(id));
+  const lastResort = staff.map(({ id }) => resorts.has(id));
   const volunteers = shifts.map((shift) => staff.map((person) => isVolunteer(person, shift)));
   const candidates = shifts.map((shift, s) =>
     staff
-      .flatMap((person, p) =>
-        !opened.staffIds.includes(person.id) && fixedRules(person, shift, input).length === 0
-          ? p
-          : [],
-      )
+      .flatMap((person, p) => (fixedRules(person, shift, input).length === 0 ? p : []))
       .sort(
         (a, b) =>
           Number(lastResort[a]) - Number(lastResort[b]) ||
@@ -604,7 +602,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
     changes,
     uncoveredShiftIds: uncovered,
     score: toScore(cost),
-    reasons: explain(changes, input),
+    reasons: explain(changes, uncovered, input),
   });
   return {
     best: repair(winner),
@@ -616,7 +614,7 @@ export function solve(input: SolveInput, elapsedMs: () => number): SolveResult {
       .slice(0, KEEP - 1)
       .map(repair),
     provenBest: proven,
-    blockers: findBlockers(winner, input, opened.staffIds),
+    blockers: findBlockers(winner, input),
     lockedConflict,
   };
 }
@@ -631,14 +629,13 @@ const toScore = ([uncovered, lastResorts, peopleChanged, nonVolunteers, recentCo
 });
 
 /** Why each person can't simply take a shift that stays uncovered: the first rule in the way. */
-function findBlockers({ changes, uncovered }: Found, input: SolveInput, absent: Id[]): Blocker[] {
+function findBlockers({ changes, uncovered }: Found, input: SolveInput): Blocker[] {
   const owner = new Map(input.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
   for (const { shiftId, to } of changes) owner.set(shiftId, to);
   return uncovered.flatMap((shiftId) => {
     owner.delete(shiftId);
     const shift = input.shifts.find(({ id }) => id === shiftId)!;
     return input.staff.flatMap((staff): Blocker[] => {
-      if (absent.includes(staff.id)) return [{ shiftId, staffId: staff.id, rule: "ABSENT" }];
       const others = input.shifts.filter((s: Shift) => owner.get(s.id) === staff.id);
       const [rule] = gainRules(staff, shift, others, input);
       const missing = rule === "MISSING_SKILL" && { skillIds: missingSkills(staff, shift) };

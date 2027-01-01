@@ -66,8 +66,8 @@ These are product rules, not legal advice. Say so in the app.
 Compare in this order. Move to the next line only on a tie.
 
 1. Fewest uncovered shifts
-2. Fewest shifts given to a **last resort**: someone who didn't answer, or who hasn't said it's OK to ask them about cover
-3. Fewest people whose shifts change, not counting the absent person
+2. Fewest shifts given to a **last resort**: someone who didn't answer, who hasn't said it's OK to ask them about cover, or who is out for another shift
+3. Fewest people whose shifts change, not counting whoever is out, unless they take another shift
 4. Fewest of those people who did not volunteer
 5. Lowest total of recent covers (last 28 days) among people gaining a shift
 6. Least total time moved
@@ -142,6 +142,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Nothing needs dragging.** Everything on the rota can also be done with clicks, taps or the keyboard.
 - **Changes to the rota save by themselves and can be undone.** Copying last week is the exception: it only works on an empty week, and can't be undone.
 - **A shift can need several skills.** The people on it need them between them, so nobody has to have them all. The rota warns if nobody on a shift has one of its skills. If someone is out, whoever covers has to bring the skills that would be missing. If nobody on the shift had a skill to begin with, that doesn't stop a repair.
+- **Adding someone fills an empty place first.** If a place is empty at that time and they have a skill for it, they take it, and it isn't another shift.
 - **Opening hours** are set for each day: open, open 24 hours or closed. Closing can be after midnight.
 - **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
 - **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.
@@ -149,6 +150,8 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Finding cover on the saved rota** works like the demo. "Someone's out" is on the Overview, the rota and each shift. The manager picks the person, then one shift, that day or the rest of the week.
 - **Every step is saved as it happens,** so the page can be closed, or another manager can carry on. A team has one repair at a time, and anyone else who is out joins it.
 - **People who haven't said it's OK to ask** are only suggested when nobody else can cover, and the call list says so.
+- **Someone who is out can still cover at another time.** They're only suggested when nobody else can, and the call list says they're out.
+- **Nobody comes off their own shift without the manager agreeing.** If a repair would leave that shift empty, the choice says so, and changing the rota asks first.
 - **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
 - **Empty shifts:** "Find cover" on a place that was never filled works the same way, in the same repair as anyone who is out. "Stop looking" leaves it empty.
 - **A shift turns red when someone is out for it,** and stays red until someone agrees to cover it. If it was left empty, it stays red with a note saying who is out.

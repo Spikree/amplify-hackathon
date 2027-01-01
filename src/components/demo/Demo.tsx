@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, DEMO_START, examples } from "@/demo/data";
 import {
   callsFor,
+  comesOff,
   personById,
   playCase,
   shiftById,
@@ -208,7 +209,13 @@ export function Demo() {
               arranging={incident}
               calls={callsFor(incident)}
               voice={voice}
-              contactOf={(id) => ({ phone: personById(id).phone, email: null, canAsk: true })}
+              contactOf={(id) => ({
+                phone: personById(id).phone,
+                email: null,
+                canAsk: true,
+                isOut: incident.absences.some(({ staffId }) => staffId === id),
+              })}
+              comesOff={(shiftId) => comesOff(session, shiftId)}
               act={act}
             />
           ) : incident ? (

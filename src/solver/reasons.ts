@@ -1,9 +1,10 @@
 import { gapBetween, isVolunteer, weekMinutes } from "./rules";
-import type { Change, Reason, SolveInput } from "./types";
+import type { Change, Id, Reason, SolveInput } from "./types";
 
 /** Facts behind each choice, for the app to put into words. */
-export function explain(changes: Change[], input: SolveInput): Reason[] {
+export function explain(changes: Change[], uncovered: Id[], input: SolveInput): Reason[] {
   const owner = new Map(input.assignments.map(({ shiftId, staffId }) => [shiftId, staffId]));
+  for (const shiftId of uncovered) owner.delete(shiftId);
   for (const { shiftId, to } of changes) owner.set(shiftId, to);
 
   return changes.flatMap(({ shiftId, to }) => {

@@ -215,12 +215,35 @@ test("a second person who is out joins the same repair, and can't keep a promise
     ["out", mine.ana, open],
     ["out", mine.ben, till],
   ]);
-  expect(await say("yes", mine.ben, open)).toMatchObject({ message: "Ben is out too, so they can’t cover." });
+  expect(await say("yes", mine.ben, open)).toMatchObject({ message: "Ben is out then, so they can’t cover." });
   expect(await actions.cancelOut([both.out[0].id])).toEqual(ok);
   expect((await incident()).out).toHaveLength(1);
   expect(await actions.cancelOut([both.out[0].id])).toMatchObject(no);
   expect(await actions.cancelOut([both.out[1].id])).toEqual(ok);
   expect(await getOpenRepair()).toBeNull();
+});
+
+test("someone who is out can still cover at another time", async () => {
+  const { week, open, till } = await monday();
+  const [sunday] = await add(week, { staffId: mine.ben, day: 6 });
+  await out(mine.ana, open);
+  // Ana is only out on Monday morning. Being marked out again doesn't undo what they said about Sunday.
+  expect(await say("yes", mine.ana, sunday)).toEqual(ok);
+  expect(await say("yes", mine.ana, till)).toMatchObject({ message: "Ana is out then, so they can’t cover." });
+  expect(await out(mine.ana, open, "day")).toEqual(ok);
+  expect(await say("yes", mine.ben, open)).toEqual(ok);
+  expect(await say("yes", mine.cal, till)).toEqual(ok);
+  expect(await saidSoFar()).toContainEqual([mine.ana, sunday, "yes"]);
+  const swap = {
+    id: crypto.randomUUID(),
+    incidentId: (await incident()).id,
+    changes: [[open, mine.ben], [till, mine.cal], [sunday, mine.ana]].map(([shiftId, staffId]) => ({ shiftId, staffId })),
+    uncovered: [],
+    versions: [{ week, version: await version(week) }],
+    provenBest: false,
+  };
+  expect(await actions.applyRepair(swap)).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [open]: mine.ben, [till]: mine.cal, [sunday]: mine.ana });
 });
 
 test("someone can only be out for a shift of their own that hasn't started", async () => {
@@ -376,6 +399,7 @@ test("a yes is for one exact shift, so changing it by hand means asking again", 
 test("changes the rota once everyone has said yes, however many times it's asked", async () => {
   const cafe = await monday();
   const repair = await agreedSwap(cafe);
+  const { covers: before } = await incident();
   const results = await Promise.all([1, 2, 3].map(() => at(alex, () => actions.applyRepair(repair))));
   expect(results).toEqual([ok, ok, ok]);
   expect(await whoIsOn(cafe.week)).toEqual({ [cafe.open]: mine.ben, [cafe.till]: mine.cal });
@@ -392,8 +416,8 @@ test("changes the rota once everyone has said yes, however many times it's asked
   // Everyone who covered is further down the list next time.
   await out(mine.ben, cafe.open);
   const { covers } = await incident();
-  expect(covers[mine.ben]).toBeGreaterThan(0);
-  expect(covers[mine.ana]).toBeUndefined();
+  expect(covers[mine.ben]).toBe((before[mine.ben] ?? 0) + 1);
+  expect(covers[mine.ana]).toBe(before[mine.ana]);
 });
 
 test("two managers finishing at once only change the rota once", async () => {

@@ -114,7 +114,8 @@ function putOn(places: Place[], staffId: Id): Change {
 
 /**
  * What the side panel's form says a shift should be. `places` is the shift being changed, if it
- * isn't new. Whoever stays on it keeps the same place.
+ * isn't new. Whoever stays on it keeps the same place. On a new one, people go in any places in
+ * `spare` that are for the same times and need nothing more.
  */
 export function writeShift({
   places = [],
@@ -124,6 +125,7 @@ export function writeShift({
   to,
   staffIds,
   empty,
+  spare = [],
 }: {
   places?: Place[];
   days: number[];
@@ -133,15 +135,31 @@ export function writeShift({
   staffIds: Id[];
   /** Places to fill later. */
   empty: number;
+  /** Places that are empty now. */
+  spare?: Place[];
 }): Change[] {
-  const spare = places.filter(({ staffId }) => !staffId || !staffIds.includes(staffId));
+  const left = places.filter(({ staffId }) => !staffId || !staffIds.includes(staffId));
+  const unfilled = [...spare];
+  /** An empty place that this would fill. */
+  const filled = (day: number) => {
+    const at = unfilled.findIndex(
+      (place) =>
+        sameTimes({ ...place, skillIds: [] }, { skillIds: [], day, from, to }) &&
+        place.skillIds.every((id) => skillIds.includes(id)),
+    );
+    return at < 0 ? undefined : unfilled.splice(at, 1)[0];
+  };
   const wanted = days.flatMap((day) =>
     [...staffIds, ...Array<null>(empty).fill(null)].map((staffId): Change => {
-      const before = (staffId && places.find((place) => place.staffId === staffId)) || spare.shift() || null;
+      const before =
+        (staffId && places.find((place) => place.staffId === staffId)) ||
+        left.shift() ||
+        (staffId && filled(day)) ||
+        null;
       return { before, after: { id: before?.id ?? newId(), skillIds: inSkillOrder(skillIds), staffId, day, from, to } };
     }),
   );
-  return [...wanted, ...removeAll(spare)].filter(
+  return [...wanted, ...removeAll(left)].filter(
     ({ before, after }) => !before || !after || before.staffId !== after.staffId || !sameTimes(before, after),
   );
 }
@@ -381,6 +399,17 @@ export function planNew(
   return judged(now, plan, changes);
 }
 
+/** An empty place at this time that someone has a skill for, on a shift they aren't on yet. */
+const emptyFor = (now: Week, staffId: Id, isThen: (place: Slot) => boolean) =>
+  now.shifts.find(
+    (shift) =>
+      shift.week === now.week &&
+      !shift.staffId &&
+      isThen(shift) &&
+      now.team.staff.some(({ id, skillIds }) => id === staffId && skillIds.some((skill) => shift.skillIds.includes(skill))) &&
+      !shiftWith(now, shift.id).some((place) => place.staffId === staffId),
+  );
+
 /**
  * What would happen if `held` was let go on `spot`, or null for nothing. `copy` leaves the
  * original where it is. `tapping` takes someone off a shift they're already on. `skillIds` is for
@@ -412,6 +441,11 @@ export function planFor(
     });
     if (spot.on === "team") return from ? off(from, "team") : null;
     const leave = from && !copy ? [takeOff(from, !isExtra(from.id))] : [];
+    // Somebody is needed then already, so this is who it is.
+    const gap =
+      spot.on === "time" &&
+      emptyFor(now, staffId, ({ day, from, to }) => day === spot.day && from <= spot.at && spot.at < to);
+    if (gap) return planFor(now, held, { on: "shift", placeId: gap.id }, { copy, isExtra });
     if (spot.on === "time")
       return planNew(now, slotAt(now, spot.day, spot.at), { staffId, skillIds: skillIds ?? from?.skillIds, leave });
     const places = shiftWith(now, spot.placeId);
@@ -432,7 +466,12 @@ export function planFor(
     const [start, end] = [held.at, spot.at].map((at) => round(at, NEW_STEP)).sort((a, b) => a - b);
     if (start === end) return null;
     const slot = onItsDay({ day: held.day, from: start, to: Math.min(end, start + DAY - STEP) });
-    return planNew(now, slot, { staffId: held.staffId, skillIds });
+    const { staffId } = held;
+    const gap =
+      staffId &&
+      emptyFor(now, staffId, ({ day, from, to }) => day === slot.day && from === slot.from && to === slot.to);
+    if (gap) return planFor(now, { kind: "person", staffId }, { on: "shift", placeId: gap.id });
+    return planNew(now, slot, { staffId, skillIds });
   }
 
   const { places } = held;

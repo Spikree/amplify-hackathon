@@ -42,7 +42,7 @@ export function findFault(input: SolveInput, changes: Change[], uncovered: Id[])
   for (const { shiftId, to } of changes) owner.set(shiftId, to);
   const allowed = changes.every(({ shiftId, to }) => {
     const person = people.get(to);
-    if (!person || opened.staffIds.includes(to)) return false;
+    if (!person) return false;
     const others = input.shifts.filter(({ id }) => id !== shiftId && owner.get(id) === to);
     return gainRules(person, shifts.get(shiftId)!, others, input).length === 0;
   });

@@ -1,5 +1,6 @@
-import { groupBy, inHours, restWords } from "@/rota/week";
+import { groupBy, inHours, list, restWords } from "@/rota/week";
 import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
+import type { GivenUp } from "./calls";
 
 /**
  * Says what a repair needs, in plain words. The solver only gives facts, and these are the same
@@ -93,12 +94,30 @@ export const askFor = (
   asked: Change[],
   all: Change[],
   staffId: Id,
+  givenUp: GivenUp[] = [],
 ) => [
   ...shiftNames(asked.map(({ shiftId }) => shiftId)).map((name) => `Work ${name}.`),
   ...all
     .filter(({ from }) => from === staffId)
     .map(({ shiftId, to }) => `${nameOf(to)} takes their ${shiftName(shiftId)}.`),
+  ...givenUp
+    .filter((shift) => shift.staffId === staffId)
+    .map(({ shiftId }) => `They come off ${shiftName(shiftId)}, and nobody takes it.`),
 ];
+
+/** What to check before a repair leaves someone's own shift empty. */
+export function giveUpWords({ nameOf, shiftName, shiftNames }: Voice, givenUp: GivenUp[], changes: Change[]) {
+  const people = [...new Set(givenUp.map(({ staffId }) => staffId))];
+  const names = list(people.map(nameOf));
+  return {
+    title:
+      givenUp.length === 1 ? `Take ${names} off ${shiftName(givenUp[0].shiftId)}?` : `Leave ${count(givenUp.length, "more shift")} empty?`,
+    lines: people.map((staffId) => {
+      const own = (of: { shiftId: Id }[]) => list(shiftNames(of.map(({ shiftId }) => shiftId)));
+      return `${nameOf(staffId)} can’t do both, so to cover ${own(changes.filter(({ to }) => to === staffId))} they’d come off ${own(givenUp.filter((shift) => shift.staffId === staffId))}. Nobody can take that, so it would be empty.`;
+    }),
+  };
+}
 
 /** Why this person was picked, in words taken straight from the solver's facts. */
 export function whyThem({ has }: Voice, reasons: Reason[], staffId: Id): string {
