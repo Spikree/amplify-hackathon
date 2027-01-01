@@ -546,3 +546,17 @@ The browser tests also caught a crash when opening "Add shifts" before anyone wa
 **How we checked it:** new tests cover a wrong, replaced or turned-off link, someone who has left, another team, bad input, and that nothing about anyone else is sent. A browser test opens the link in a separate browser, changes the rota, and checks that the page keeps up. It also checks that the secret is never in an address sent to the server. All 276 logic and backend tests and 71 browser tests pass.
 
 **Cost:** $0.
+
+## 2027-01-01: Safer manager invites, and the preview brought up to date
+
+**What we did:** an invite for a manager now has its secret after a `#`, like a staff link, so it can't end up in Amplify's access log. Then we used the `aws-amplify` skill to deploy everything so far to the preview site. It added staff links there, with their database change. Production still hasn't been deployed.
+
+The preview has been online since 31 December, with its own database and logins. Earlier notes here that say "Nothing was deployed" are about that step only.
+
+**What changed for managers:** they invite people the same way, and an invite still works once, for 7 days. Invites made before this no longer open, so any that weren't used need making again.
+
+**What went wrong and how we fixed it:** nothing failed. One thing to watch for: Next.js keeps a page for a while after someone leaves it, so going back to an invite after logging in could still have shown "Sign up" for a moment. The page now forgets what it knew when they leave.
+
+**How we checked it:** a new test opens invites with no login, with an account, from another team, and with bad or cancelled links. The browser test follows an invite through signing up to joining, and checks that the secret is never in an address sent to the server. All 277 logic and backend tests and 71 browser tests pass. On the live preview, all 12 database changes are applied, every public page opens, and made-up links are turned away. Nobody has joined a team with a real invite there yet.
+
+**Cost:** $0, inside the free plan. The build took 17 seconds.
