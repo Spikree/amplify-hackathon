@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { peopleOut, type Need } from "@/components/repair/CallOff";
 import { Face } from "@/components/team/Face";
 import { tryChange } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { changeShifts } from "@/lib/rota";
+import { whoIsOut, type Absence, type LeftEmpty } from "@/repair/saved";
+import { namesOf, teamVoice } from "@/repair/team";
 import {
   applyChanges,
   copyDay,
@@ -89,6 +92,9 @@ export function RotaWeek({
   outButton,
   onOut,
   onFindCover,
+  absences,
+  left,
+  onNeed,
   notice,
 }: {
   team: RotaTeam;
@@ -107,6 +113,11 @@ export function RotaWeek({
   onOut: (placeIds: Id[]) => void;
   /** These places are empty, and need someone. */
   onFindCover: (placeIds: Id[]) => void;
+  /** Everyone who is out, and the shifts that were left empty. */
+  absences: Absence[];
+  left: LeftEmpty[];
+  /** Someone who was out can come in after all. */
+  onNeed: (need: Need) => void;
   /** Goes above the week. */
   notice?: ReactNode;
 }) {
@@ -131,6 +142,8 @@ export function RotaWeek({
 
   const now = { week, team, shifts: placed };
   const own = placed.filter((shift) => shift.week === week);
+  const outs = over ? new Map<Id, Absence[]>() : whoIsOut(own, absences, left);
+  const nameOf = namesOf(team.staff);
   const problems = over ? [] : findProblems({ ...now, now: time });
 
   function save(changes: Change[], words: string) {
@@ -221,7 +234,7 @@ export function RotaWeek({
     if (!picked) {
       const places = shiftWith(now, placeId);
       // The first tap is for dragging its ends, and the next one opens it.
-      if (!finger.current || !event.detail || places.some(({ id }) => id === selected)) return openForm({ places });
+      if (!finger.current || !event.detail || places.some(({ id }) => outs.has(id)) || places.some(({ id }) => id === selected)) return openForm({ places });
       setSelected(placeId);
       return setSaid(`${shiftWords(team, places[0])}. Press it again to change it.`);
     }
@@ -269,7 +282,8 @@ export function RotaWeek({
 
   /** The places on the shift in the side panel, unless it has started. */
   const toCome = placed.filter(({ id, start }) => start > time && form?.places?.some((place) => place.id === id));
-  const taken = toCome.flatMap(({ id, staffId }) => (staffId ? id : []));
+  const taken = toCome.flatMap(({ id, staffId }) => (staffId && !outs.has(id) ? id : []));
+  const outHere = [...new Set(form?.places?.flatMap(({ id }) => outs.get(id) ?? []))];
   const empty = toCome.flatMap(({ id, staffId }) => (staffId ? [] : id));
   const planWith = (held: Held, skillId?: Id) => (spot: Spot, copy: boolean) =>
     planFor(now, held, spot, { copy, tapping: !drag, skillId, isExtra });
@@ -366,6 +380,7 @@ export function RotaWeek({
                 setDay(day);
                 setSelected(undefined);
               }}
+              outs={new Map([...outs].map(([id, [{ staffId }]]) => [id, nameOf(staffId)]))}
               editing={{
                 person: person?.staffId,
                 fits: person && fitsFor(now, person.staffId, person.from?.id),
@@ -441,6 +456,8 @@ export function RotaWeek({
           onSave={change}
           onOut={taken.length ? () => onOut(taken) : undefined}
           onFindCover={empty.length ? () => onFindCover(empty) : undefined}
+          needs={peopleOut(outHere, left, team.zone, teamVoice(team, week, placed))}
+          onNeed={onNeed}
           onClose={() => setForm(null)}
         />
       )}

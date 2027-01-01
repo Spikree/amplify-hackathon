@@ -6,7 +6,7 @@ import type { Place } from "@/rota/edit";
 import { addDays, dayAt, instantAt, mondayOf } from "@/rota/time";
 import { getToken } from "@/server/auth";
 import { closeDb, inTransaction, type Db } from "@/server/db";
-import { getOpenRepair, getPastRepairs } from "@/server/repairs";
+import { getLeftEmpty, getOpenRepair, getPastRepairs } from "@/server/repairs";
 import { getRota } from "@/server/rota";
 import { getTeam, type Team } from "@/server/team";
 import { backendUrl } from "../local-backend";
@@ -443,6 +443,61 @@ test("leaves a shift empty when nobody can cover it", async () => {
   const [past] = await getPastRepairs();
   expect(past).toMatchObject({ coveredAt: null, closedAt: expect.any(Number) });
   expect(past.steps.at(-1)).toMatchObject({ kind: "left_empty", shiftIds: [late] });
+});
+
+test("someone who comes in after all goes back on a shift that was left empty", async () => {
+  const cafe = await monday();
+  const [late, last] = await add(
+    cafe.week,
+    { staffId: mine.ana, skillId: mine.keys, day: 1 },
+    { staffId: mine.ana, skillId: mine.keys, day: 2 },
+  );
+  await out(mine.ana, cafe.open, "week");
+  const { id, out: absent } = await incident();
+  const leave = async () => ({
+    id: crypto.randomUUID(),
+    incidentId: id,
+    changes: [],
+    uncovered: [cafe.open, late, last],
+    versions: [{ week: cafe.week, version: await version(cafe.week) }],
+    provenBest: true,
+  });
+  expect(await actions.applyRepair(await leave())).toEqual(ok);
+  expect(await getLeftEmpty([id])).toEqual(
+    expect.arrayContaining([cafe.open, late, last].map((shiftId) => ({ staffId: mine.ana, shiftId }))),
+  );
+  // Since then, Ben took one, and has agreed to another.
+  const place = (await placeOf(cafe.week, late))!;
+  await changeShifts({ week: cafe.week, changes: [{ before: place, after: { ...place, staffId: mine.ben } }] });
+  expect(await actions.wantCover([last])).toEqual(ok);
+  expect(await say("yes", mine.ben, last)).toEqual(ok);
+
+  const before = await version(cafe.week);
+  expect(await actions.cancelOut(absent.map(({ id }) => id))).toEqual(ok);
+  expect(await whoIsOn(cafe.week)).toEqual({
+    [cafe.open]: mine.ana,
+    [cafe.till]: mine.ben,
+    [late]: mine.ben,
+    [last]: mine.ana,
+  });
+  expect(await version(cafe.week)).toBe(before + 1);
+  // Nobody is needed for it any more.
+  expect(await getOpenRepair()).toBeNull();
+  const past = (await getPastRepairs()).find((repair) => repair.id === id)!;
+  expect(past.steps.at(-1)).toMatchObject({ kind: "back", staffId: mine.ana });
+  expect(past.steps.at(-1)!.shiftIds.toSorted()).toEqual([cafe.open, last].toSorted());
+});
+
+test("nobody goes back on a shift if they're already working then", async () => {
+  const week = freshWeek();
+  const [open] = await add(week, { staffId: mine.ana });
+  await out(mine.ana, open);
+  const { id, out: absent } = await incident();
+  const versions = [{ week, version: await version(week) }];
+  await actions.applyRepair({ id: crypto.randomUUID(), incidentId: id, changes: [], uncovered: [open], versions, provenBest: true });
+  const [other] = await add(week, { staffId: mine.ana, from: 600, to: 700 });
+  expect(await actions.cancelOut(absent.map(({ id }) => id))).toEqual(ok);
+  expect(await whoIsOn(week)).toEqual({ [open]: null, [other]: mine.ana });
 });
 
 test("finishes once the manager has sorted it out by hand", async () => {

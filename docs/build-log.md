@@ -415,3 +415,18 @@ We used the `aws-amplify` skill for the database: each team has one repair at a 
 - Pressing "Find cover" on a shift further down left the answer out of sight at the top of the page. The page now goes there.
 
 **Cost:** $0.
+
+## 2027-01-01: Red shifts, and coming in after all
+
+**What we did:** a shift now turns red when someone is out for it, and stays red until someone agrees to cover it. Pressing it lets the manager say the person can come in after all. Nothing was deployed and no packages were added.
+
+**What went wrong and how we fixed it:**
+
+- After leaving a shift open and then saying the person could come in after all, the shift still said "Nobody yet". The app forgot they were out but never put them back. It now puts them back on any of their shifts that nobody has taken, unless they are already working then.
+- Adding them again by hand made a second place next to the empty one. Ticking a name now fills the empty place first.
+
+**Worth knowing:** this builds on the "Find cover" button for empty shifts, so taking that feature out now needs a few edits by hand as well as reverting its commit.
+
+**How we checked it:** all 135 logic, 82 backend and 57 browser tests pass, including new ones for both problems. We also looked at it on desktop and phone sizes.
+
+**Cost:** $0.

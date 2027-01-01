@@ -1,5 +1,5 @@
 import "server-only";
-import type { OpenRepair, PastRepair, Reply, StepKind } from "@/repair/saved";
+import type { LeftEmpty, OpenRepair, PastRepair, Reply, StepKind } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { Db } from "./db";
 import { readAsManager } from "./team";
@@ -61,6 +61,21 @@ export async function getOpenRepair(): Promise<OpenRepair | null> {
     })),
     covers: Object.fromEntries(covers.map(({ staff_id, covers }) => [staff_id, covers])),
   };
+}
+
+/** Shifts that were left empty in these repairs, and who was out. */
+export async function getLeftEmpty(incidentIds: string[]): Promise<LeftEmpty[]> {
+  if (!incidentIds.length) return [];
+  const events = await readAsManager<{ staff_id: string; shift_id: string }[]>(
+    `events?${new URLSearchParams({
+      select: "staff_id,shift_id",
+      incident_id: `in.(${[...new Set(incidentIds)]})`,
+      kind: "eq.left_empty",
+      staff_id: "not.is.null",
+      order: "id",
+    })}`,
+  );
+  return events.map(({ staff_id, shift_id }) => ({ staffId: staff_id, shiftId: shift_id }));
 }
 
 /** The last 20 repairs that are finished, newest first, with what happened in each. */

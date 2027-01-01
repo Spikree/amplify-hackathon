@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { CallOff, emptyShifts, peopleOut, type Need } from "@/components/repair/CallOff";
 import { OutDialog } from "@/components/repair/OutDialog";
 import { OutNotice } from "@/components/repair/OutNotice";
 import { RepairWeek, type Open } from "@/components/repair/RepairWeek";
@@ -12,8 +13,8 @@ import { Problem } from "@/components/team/parts";
 import { tryChange, useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
 import { applyRepair, wantCover } from "@/lib/repairs";
-import { solverInput, weeksOf, type OpenRepair } from "@/repair/saved";
-import { namesOf, needWords } from "@/repair/team";
+import { solverInput, weeksOf, type Absence, type LeftEmpty, type OpenRepair } from "@/repair/saved";
+import { namesOf, needWords, teamVoice } from "@/repair/team";
 import { count } from "@/repair/words";
 import { dayAt, weekdayOf } from "@/rota/time";
 import { placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
@@ -30,6 +31,8 @@ export function RotaPage({
   shifts,
   now,
   open,
+  absences,
+  left: leftEmpty,
   startOut,
 }: {
   team: RotaTeam;
@@ -40,6 +43,10 @@ export function RotaPage({
   now: number;
   /** Left out when nobody is looking for cover. */
   open?: Open;
+  /** Everyone who is out, even if their shifts have been dealt with. */
+  absences: Absence[];
+  /** Shifts that nobody covered for them. */
+  left: LeftEmpty[];
   /** A link can open the page with "Who's out?" already asked. */
   startOut: boolean;
 }) {
@@ -48,12 +55,20 @@ export function RotaPage({
   const [byHand, setByHand] = useState(false);
   /** The places on the shift it was opened from, if it was. */
   const [marking, setMarking] = useState<{ among?: Id[] } | null>(startOut ? {} : null);
+  /** What the solver would be asked, while a repair is under way. */
+  const input = useMemo(
+    () => open && solverInput({ team, shifts, repair: open.repair, now }),
+    [open, team, shifts, now],
+  );
   /** Shifts that still need cover, soonest first. */
   const left = useMemo(() => {
-    if (!open) return [];
-    const ids = openings(solverInput({ team, shifts, repair: open.repair, now })).shiftIds;
+    if (!input) return [];
+    const ids = openings(input).shiftIds;
     return placeShifts(shifts, week, team.zone).filter(({ id }) => ids.includes(id)).sort((a, b) => a.start - b.start);
-  }, [open, team, shifts, week, now]);
+  }, [input, team, shifts, week]);
+  /** Someone who was out, and can come in after all. */
+  const [coming, setComing] = useState<Need>();
+  const voice = useMemo(() => teamVoice(team, week, placeShifts(shifts, week, team.zone)), [team, week, shifts]);
   // Narrow screens show one day at a time, so they start with one that needs cover.
   const [day, setDay] = useState(() => left.find((shift) => shift.week === week)?.day ?? today ?? 0);
 
@@ -89,6 +104,8 @@ export function RotaPage({
           day={day}
           onDay={setDay}
           open={open}
+          absences={absences}
+          left={leftEmpty}
           header={
             <WeekHeader week={week} thisWeek={thisWeek}>
               {outButton}
@@ -111,11 +128,27 @@ export function RotaPage({
           outButton={outButton}
           onOut={(among) => setMarking({ among })}
           onFindCover={findCover}
+          absences={absences}
+          left={leftEmpty}
+          onNeed={setComing}
           notice={
             open && (
               <StillLooking team={team} week={week} left={left} repair={open.repair} onBack={showRepair} />
             )
           }
+        />
+      )}
+      {coming && (
+        <CallOff
+          needs={[coming]}
+          all={
+            open
+              ? [...peopleOut(open.repair.out, leftEmpty, team.zone, voice), ...emptyShifts(open.repair.wanted, voice)]
+              : []
+          }
+          promised={input?.lockedChanges ?? []}
+          nameOf={voice.nameOf}
+          onClose={() => setComing(undefined)}
         />
       )}
       {marking && (

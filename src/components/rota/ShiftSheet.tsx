@@ -2,6 +2,7 @@
 
 import { Search, UserRoundSearch, UserRoundX } from "lucide-react";
 import { useId, useState } from "react";
+import { NeedList, type Need } from "@/components/repair/CallOff";
 import { Problem, TextField } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -53,6 +54,8 @@ export function ShiftSheet({
   onSave,
   onOut,
   onFindCover,
+  needs,
+  onNeed,
   onClose,
 }: {
   now: Week;
@@ -64,6 +67,10 @@ export function ShiftSheet({
   onOut?: () => void;
   /** Finds someone for its empty places. Left out if there aren't any, or it has started. */
   onFindCover?: () => void;
+  /** Whoever is out for this shift. */
+  needs: Need[];
+  /** One of them can come in after all. */
+  onNeed: (need: Need) => void;
   onClose: () => void;
 }) {
   const { team } = now;
@@ -79,6 +86,24 @@ export function ShiftSheet({
   const [staffIds, setStaffIds] = useState(
     () => new Set(places ? places.flatMap(({ staffId }) => staffId ?? []) : (slot?.staffId ?? [])),
   );
+  const wasEmpty = places?.filter(({ staffId }) => !staffId).length ?? 0;
+  const [empty, setEmpty] = useState(String(wasEmpty));
+  /** Whoever has been put in a place that was empty. */
+  const [filling, setFilling] = useState<Set<Id>>(new Set());
+  /** Someone new takes an empty place if there is one, and leaves it empty again if they're unticked. */
+  function choose(staffId: Id, on: boolean) {
+    const next = new Set(staffIds);
+    const filled = new Set(filling);
+    if (on) next.add(staffId);
+    else next.delete(staffId);
+    setStaffIds(next);
+    const isNew = !places?.some((place) => place.staffId === staffId);
+    if (on && isNew && filling.size < wasEmpty && Number(empty) > 0) {
+      filled.add(staffId);
+      setEmpty(String(Number(empty) - 1));
+    } else if (!on && filled.delete(staffId)) setEmpty(String(Number(empty) + 1));
+    setFilling(filled);
+  }
   const pickDay = (day: number, on: boolean) =>
     setDays(places ? [day] : on ? [...days, day] : days.filter((other) => other !== day));
   const from = minutesOf(start);
@@ -103,7 +128,7 @@ export function ShiftSheet({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            const changes = finish(Number(new FormData(event.currentTarget).get("empty")));
+            const changes = finish(Number(empty));
             if (typeof changes === "string") return setProblem(changes);
             onSave(changes, places ? "Shift saved." : days.length === 1 ? "Shift added." : `Added on ${days.length} days.`);
             onClose();
@@ -116,6 +141,18 @@ export function ShiftSheet({
             </SheetDescription>
           </SheetHeader>
           <FieldGroup className="flex-1 overflow-y-auto p-6">
+            {needs.length > 0 && (
+              <section aria-label="Who’s out" className="rounded-2xl bg-muted px-4 pt-3 pb-1">
+                <h3 className="font-semibold">Who’s out</h3>
+                <NeedList
+                  needs={needs}
+                  onPick={(need) => {
+                    onClose();
+                    onNeed(need);
+                  }}
+                />
+              </section>
+            )}
             <Field>
               <FieldLabel htmlFor={skillInput}>Skill needed</FieldLabel>
               <NativeSelect
@@ -178,17 +215,17 @@ export function ShiftSheet({
                   : []
               }
               chosen={staffIds}
-              onChange={setStaffIds}
+              onChange={choose}
             />
             <TextField
               label="Empty places to fill later"
-              name="empty"
               type="number"
               inputMode="numeric"
               required
               min={0}
               max={50}
-              defaultValue={places?.filter(({ staffId }) => !staffId).length ?? 0}
+              value={empty}
+              onChange={(event) => setEmpty(event.target.value)}
             />
           </FieldGroup>
           <SheetFooter className="border-t">
@@ -260,7 +297,7 @@ function People({
   now: Week;
   check: (staffId: Id) => Issue[];
   chosen: Set<Id>;
-  onChange: (chosen: Set<Id>) => void;
+  onChange: (staffId: Id, on: boolean) => void;
 }) {
   const { team } = week;
   const [search, setSearch] = useState("");
@@ -313,12 +350,7 @@ function People({
               name={person.name}
               notes={person.notes}
               checked={chosen.has(person.id)}
-              onChange={(on) => {
-                const next = new Set(chosen);
-                if (on) next.add(person.id);
-                else next.delete(person.id);
-                onChange(next);
-              }}
+              onChange={(on) => onChange(person.id, on)}
             />
           ))}
         </ul>

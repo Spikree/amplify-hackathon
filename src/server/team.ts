@@ -23,7 +23,7 @@ export type Person = Row<
   /** Time away that isn't over yet. */
   staff_windows: { id: string; during: string }[];
   /** The same, for when they were marked as out. */
-  absences: { id: string; during: string }[];
+  absences: { id: string; incident_id: string; during: string }[];
 };
 export type Skill = Row<"skills", "id" | "name">;
 export type Invite = Row<"team_invites", "id" | "created_by" | "expires_at">;
@@ -57,7 +57,7 @@ const teamQuery = new URLSearchParams({
   select: [
     "id,name,timezone,min_rest_minutes,max_week_minutes",
     "skills(id,name)",
-    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during),absences(id,during))",
+    "staff(id,display_name,phone,email,contact_agreed_at,max_week_minutes,staff_skills(skill_id),staff_windows(id,during),absences(id,incident_id,during))",
     "opening_hours(weekday,opens,closes)",
     "team_invites(id,created_by,expires_at)",
   ].join(),

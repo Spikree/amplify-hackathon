@@ -83,8 +83,11 @@ test("says why nobody can cover, and can be sorted by hand or called off", async
   await expect(notice).toContainText("1 shift still needs cover.");
   await notice.getByRole("button", { name: "Find cover" }).click();
 
-  await panel(page).getByRole("button", { name: "Ana can come in after all" }).click();
-  await saved(page, () => page.getByRole("button", { name: "Yes, stop looking" }).click());
+  // The shift that needs cover can be pressed to say that it doesn't any more.
+  const comeIn = page.getByRole("button", { name: "Yes, they can come in" });
+  await page.getByRole("button", { name: /^Keys on Tuesday.*Doesn’t need cover any more\?$/ }).click();
+  await expect(page.getByRole("alertdialog", { name: "Ana can come in after all?" })).toBeVisible();
+  await saved(page, () => comeIn.click());
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Ana/ })).toBeAttached();
 
@@ -95,11 +98,21 @@ test("says why nobody can cover, and can be sorted by hand or called off", async
   await sheet.getByRole("button", { name: "Find cover" }).click();
   await saved(page, () => panel(page).getByRole("button", { name: "Leave it open" }).click());
   await expect(page.getByText("Rota changed, with 1 shift still open.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Nobody yet/ })).toBeAttached();
+  const open = page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Ana’s out/ });
+  await expect(open).toBeAttached();
 
-  // The staff page still knows, and can forget it.
+  // The staff page still knows.
   await page.goto("/app/staff");
   await expect(page.getByRole("row", { name: /Ana/ })).toContainText("Out Tuesday");
+
+  // Coming in after all puts them back on the shift nobody took.
+  await page.goto(`/app/rota?week=${nextWeek}`);
+  if (isMobile) await page.getByRole("group", { name: "Day to show" }).getByRole("button", { name: "Tue" }).click();
+  await open.click();
+  await sheet.getByRole("button", { name: "Ana can come in after all" }).click();
+  await saved(page, () => comeIn.click());
+  await expect(page.getByRole("button", { name: /^Keys on Tuesday, 9am to 5pm Ana(?!’)/ })).toBeVisible();
+  await expect(page.getByText("Nobody yet")).toHaveCount(0);
 });
 
 test("finds someone for an empty shift, or stops looking", async ({ page, isMobile }) => {
@@ -145,4 +158,16 @@ test("finds someone for an empty shift, or stops looking", async ({ page, isMobi
   await saved(page, () => page.getByRole("button", { name: "Yes, stop looking" }).click());
   await expect(panel(page)).toHaveCount(0);
   await expect(monday).toContainText("Nobody yet");
+
+  // Picking someone by hand fills the empty place, and unpicking them empties it again.
+  await open();
+  const empty = sheet.getByLabel("Empty places to fill later");
+  await sheet.getByRole("checkbox", { name: /^Cal/ }).check();
+  await expect(empty).toHaveValue("0");
+  await sheet.getByRole("checkbox", { name: /^Cal/ }).uncheck();
+  await expect(empty).toHaveValue("1");
+  await sheet.getByRole("checkbox", { name: /^Cal/ }).check();
+  await saved(page, () => sheet.getByRole("button", { name: "Save changes" }).click());
+  await expect(monday).toContainText("Cal");
+  await expect(monday).not.toContainText("Nobody yet");
 });

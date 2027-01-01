@@ -97,7 +97,7 @@ export function stepWords({ kind, staffId, shiftIds }: Step, { steps }: PastRepa
     case "out":
       return `${name} was marked as out`;
     case "back":
-      return `${name} could come in after all`;
+      return `${name} could come in after all${shiftIds.length ? `, and went back on ${shifts}` : ""}`;
     case "left_team":
       return "Someone who was out was removed from the team";
     case "wanted":
@@ -130,6 +130,9 @@ export function resultWords({ openedAt, coveredAt, steps }: PastRepair) {
     const minute = 60_000;
     return `Covered in ${duration(took < minute ? took : Math.round(took / minute) * minute)}`;
   }
-  const empty = steps.flatMap(({ kind, shiftIds }) => (kind === "left_empty" ? shiftIds : [])).length;
-  return empty ? `${count(empty, "shift")} left empty` : "Called off";
+  const during = (wanted: Step["kind"]) => steps.flatMap(({ kind, shiftIds }) => (kind === wanted ? shiftIds : []));
+  const left = during("left_empty");
+  const back = during("back");
+  const empty = left.filter((id) => !back.includes(id)).length;
+  return empty ? `${count(empty, "shift")} left empty` : left.length ? "Came in after all" : "Called off";
 }

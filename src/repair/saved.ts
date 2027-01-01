@@ -1,5 +1,6 @@
 import { dayAt, mondayOf } from "@/rota/time";
 import { asShift, asStaff, settingsOf, type RotaShift, type RotaTeam } from "@/rota/week";
+import { overlaps } from "@/solver/rules";
 import type { Id, Range, SolveInput } from "@/solver/types";
 
 /** What's saved about finding cover: who is out, what people said, and what happened. Pure logic. */
@@ -8,6 +9,8 @@ export type Reply = "yes" | "no" | "no_answer";
 export type Absence = { id: Id; staffId: Id; range: Range };
 /** A shift that was empty already, and needs someone. */
 export type Wanted = { shiftId: Id; skillId: Id; range: Range };
+/** A shift that nobody covered, and who was out. */
+export type LeftEmpty = { shiftId: Id; staffId: Id };
 export type Answer = { staffId: Id; shiftId: Id; reply: Reply };
 
 /** Everything that goes in the permanent log. */
@@ -56,6 +59,21 @@ export type OpenRepair = {
  */
 export const weeksOf = ({ out, wanted }: Pick<OpenRepair, "out" | "wanted">, zone: string) =>
   [...new Set([...out, ...wanted].map(({ range }) => mondayOf(dayAt(range.start, zone))))].sort();
+
+/**
+ * The places someone is out for, each with what was marked. They're still on some of them, and
+ * others were left empty.
+ */
+export const whoIsOut = (shifts: (Range & { id: Id; staffId: Id | null })[], absences: Absence[], left: LeftEmpty[]) =>
+  new Map(
+    shifts.flatMap((shift): [Id, Absence[]][] => {
+      const during = absences.filter(({ range }) => overlaps(range, shift));
+      const wasOn = (staffId: Id) => left.some((place) => place.shiftId === shift.id && place.staffId === staffId);
+      const own = during.filter(({ staffId }) => (shift.staffId ? shift.staffId === staffId : wasOn(staffId)));
+      // Two people could each have left it empty. One name is enough.
+      return own.length ? [[shift.id, own.filter(({ staffId }) => staffId === own[0].staffId)]] : [];
+    }),
+  );
 
 /** The answers once someone has said something new. What they said about other shifts still stands. */
 export const withAnswer = (answers: Answer[], staffId: Id, shiftIds: Id[], reply: Reply): Answer[] => [

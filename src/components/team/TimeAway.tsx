@@ -39,7 +39,7 @@ export function TimeAway({ person, zone }: { person: Person; zone: string }) {
       remove: () =>
         save(
           () => cancelOut([id]),
-          () => toast.success(`${name} can come in after all. Check who’s on their shifts now.`),
+          () => toast.success(`${name} is back on their shifts, apart from any that someone else has taken.`),
         ),
     })),
   ];

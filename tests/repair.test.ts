@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askedAbout, callList, chosenRepair, optionsFor, readyToApply, type Arranging } from "@/repair/calls";
-import { solverInput, type Answer } from "@/repair/saved";
-import { aboutWords, changeWords, needWords, teamVoice } from "@/repair/team";
+import { solverInput, whoIsOut, type Answer } from "@/repair/saved";
+import { aboutWords, changeWords, needWords, resultWords, stepWords, teamVoice } from "@/repair/team";
 import { duration, inOrder, together, whyNobody, whyThem, type Voice } from "@/repair/words";
 import { placeShifts, type RotaPerson, type RotaTeam } from "@/rota/week";
 import { plan } from "@/solver/plan";
@@ -218,6 +218,25 @@ describe("words", () => {
     expect(aboutWords(past([{ staffId: "ana" }, { staffId: "ana" }]), nameOf)).toBe("ana");
     expect(aboutWords(past([], "x"), nameOf)).toBe("1 empty shift");
     expect(aboutWords(past([{ staffId: "ana" }], "x", "y"), nameOf)).toBe("ana and 2 empty shifts");
+  });
+
+  it("knows which shifts someone is out for, even ones left empty", () => {
+    const shift = (id: Id, staffId: Id | null, start: number) => ({ id, staffId, ...range(start, start + 8) });
+    const shifts = [shift("on", "ana", 9), shift("left", null, 9), shift("never", null, 9), shift("covered", "ben", 9), shift("later", "ana", 33)];
+    const ana = { id: "a", staffId: "ana", range: range(0, 24) };
+    const left = ["left", "covered", "later"].map((shiftId) => ({ shiftId, staffId: "ana" }));
+    expect(Object.fromEntries(whoIsOut(shifts, [ana], left))).toEqual({ on: [ana], left: [ana] });
+    expect(whoIsOut(shifts, [], left).size).toBe(0);
+  });
+
+  it("remembers when someone came in after the rota had changed", () => {
+    const step = (kind: "left_empty" | "back", ...shiftIds: Id[]) => ({ kind, at: 0, staffId: "ana", shiftIds });
+    const past = (...steps: ReturnType<typeof step>[]) => ({ id: "r", openedAt: 0, coveredAt: null, closedAt: 1, out: [], steps });
+    expect(resultWords(past(step("left_empty", "x", "y")))).toBe("2 shifts left empty");
+    expect(resultWords(past(step("left_empty", "x", "y"), step("back", "x")))).toBe("1 shift left empty");
+    expect(resultWords(past(step("left_empty", "x"), step("back", "x")))).toBe("Came in after all");
+    expect(resultWords(past(step("back")))).toBe("Called off");
+    expect(stepWords(step("back", "x"), past(), String)).toBe("ana could come in after all, and went back on 1 shift");
   });
 
   it("says why someone was picked, and why nobody can", () => {

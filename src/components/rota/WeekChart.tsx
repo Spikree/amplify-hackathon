@@ -61,12 +61,18 @@ export type Swap = {
   now?: string;
   /** Which of the sentences beside the week is about it. */
   step?: number;
+  /** It needs cover. Otherwise someone is only moving to cover another shift. */
+  open?: boolean;
+  /** Whoever it's for has said yes. */
+  agreed?: boolean;
 };
 /** Shown instead of editing while someone is out. */
 export type Repairing = {
   swaps: Map<Id, Swap>;
   /** There's a repair to look at, so everything it doesn't touch fades away. */
   settled: boolean;
+  /** A shift that needs cover was pressed. */
+  onShift: (placeIds: Id[]) => void;
 };
 
 /** How many hours the shortest shift is. */
@@ -97,6 +103,7 @@ export function WeekChart({
   day: shownDay,
   onDay,
   editing,
+  outs,
   repair,
 }: {
   team: RotaTeam;
@@ -107,6 +114,8 @@ export function WeekChart({
   day: number;
   onDay: (day: number) => void;
   editing?: Editing;
+  /** Places that someone is out for, with their name. */
+  outs?: Map<Id, string>;
   repair?: Repairing;
 }) {
   const [wholeWeek, setWholeWeek] = useState(false);
@@ -374,6 +383,7 @@ export function WeekChart({
                               room={roomFor(((block.to - block.from) / 60) * tall, lines)}
                               selected={selected}
                               editing={editing}
+                              outs={outs}
                               repair={repair}
                             />
                             {selected && <Handles />}
@@ -388,11 +398,18 @@ export function WeekChart({
           </ul>
         </div>
       </div>
-      {repair?.settled && (
-        <div className="border-t p-4 max-lg:hidden">
-          <Button variant="secondary" size="sm" aria-pressed={wholeWeek} onClick={() => setWholeWeek(!wholeWeek)}>
+      {repair && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t p-4">
+          <Button
+            variant="secondary"
+            size="sm"
+            className={`max-lg:hidden ${repair.settled ? "" : "invisible"}`}
+            aria-pressed={wholeWeek}
+            onClick={() => setWholeWeek(!wholeWeek)}
+          >
             {wholeWeek ? "Show only what changes" : "Show the whole week"}
           </Button>
+          <p className="text-sm text-muted-foreground">Not out after all? Press their shift.</p>
         </div>
       )}
       {editing && (
@@ -497,6 +514,7 @@ function Shift({
   room,
   selected,
   editing,
+  outs,
   repair,
 }: {
   team: RotaTeam;
@@ -509,15 +527,16 @@ function Shift({
   room: number;
   selected: boolean;
   editing?: Editing;
+  outs?: Map<Id, string>;
   repair?: Repairing;
 }) {
   const [{ id, skillId }] = places;
   const people = places
-    .filter(({ id, staffId }) => staffId || repair?.swaps.has(id))
+    .filter(({ id, staffId }) => staffId || repair?.swaps.has(id) || outs?.has(id))
     .map(({ id, staffId }) => {
       const swap = repair?.swaps.get(id);
       const name = team.staff.find((person) => person.id === staffId)?.name ?? "Removed";
-      return { id, staffId, name, swap, first: (swap ? 2 : 0) + Number(warned.has(id)) };
+      return { id, staffId, name, swap, first: (swap || outs?.has(id) ? 2 : 0) + Number(warned.has(id)) };
     })
     // Whatever changes, then anyone with a warning, so they're never hidden in "more".
     .sort((a, b) => b.first - a.first || a.name.localeCompare(b.name));
@@ -532,7 +551,10 @@ function Shift({
   // Grey, for whoever is held and already working then, or if a repair doesn't touch it. The
   // skill's name is still there.
   const quiet = fit === "busy" || (repair?.settled && !people.some(({ swap }) => swap));
-  const colour = quiet ? "bg-muted text-muted-foreground" : colourOf(team, skillId);
+  const needy = places.flatMap(({ id }) => (repair?.swaps.get(id)?.open ? id : []));
+  /** Red until someone has agreed to cover, or whoever is out can come in after all. */
+  const red = places.some(({ id }) => outs?.has(id)) || needy.some((id) => !repair!.swaps.get(id)!.agreed);
+  const colour = quiet ? "bg-muted text-muted-foreground" : red ? "bg-shift-red text-white" : colourOf(team, skillId);
   const landed = (id: Id) => (editing?.landed.has(id) ? "landed" : "");
   const tag =
     "flex min-h-6 max-w-full items-center gap-1 rounded-md px-1.5 text-sm leading-tight font-semibold lg:min-h-7.5 lg:rounded-lg lg:px-2.5 lg:text-[0.9375rem]";
@@ -553,6 +575,10 @@ function Shift({
       {shown.map(({ id, staffId, name, swap }, i) =>
         swap ? (
           <SwapTag key={id} swap={swap} className={tag} />
+        ) : outs?.has(id) ? (
+          <span key={id} className={`ring-2 ring-white ring-inset ${tag} ${i < fitting ? "" : "max-lg:hidden"}`}>
+            <span className="lg:truncate">{outs.get(id)}’s out</span>
+          </span>
         ) : (
           <span
             key={id}
@@ -584,7 +610,18 @@ function Shift({
     </>
   );
   const look = `flex min-w-0 flex-1 flex-wrap content-start items-center gap-0.5 rounded-lg p-0.5 text-left max-lg:overflow-hidden lg:gap-1 lg:rounded-xl lg:p-1 ${colour}`;
-  if (!editing) return <div className={look}>{contents}</div>;
+  if (!editing && !needy.length) return <div className={look}>{contents}</div>;
+  if (!editing)
+    return (
+      <button
+        type="button"
+        onClick={() => repair!.onShift(needy)}
+        className={`${look} cursor-pointer transition-[filter] hover:brightness-90`}
+      >
+        {contents}
+        <span className="sr-only">. Doesn’t need cover any more?</span>
+      </button>
+    );
   return (
     <button
       type="button"

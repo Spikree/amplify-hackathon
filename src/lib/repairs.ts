@@ -226,7 +226,41 @@ export async function markOut(input: OutInput): Promise<SaveResult> {
   });
 }
 
-/** They can come in after all. It works for anyone who is out, even once the rota has changed. */
+/** Puts people back on any shift that was left empty when they were out, unless they're busy. Used by: cancelOut. */
+async function putBack(db: Db, teamId: string, absenceIds: Id[]) {
+  const { rows } = await db.query(
+    `with free as (
+       select distinct s.id, s.rota_week_id, s.during, o.staff_id, o.incident_id
+       from absences o
+       join staff p on p.id = o.staff_id and p.active
+       join events e on e.incident_id = o.incident_id and e.staff_id = o.staff_id and e.kind = 'left_empty'
+       join shifts s on s.team_id = $1 and s.id = e.shift_id and s.during && o.during
+       where o.team_id = $1 and o.id = any($2) and upper(s.during) > now()
+         and not exists (
+           select 1 from assignments a
+           where a.shift_id = s.id or (a.staff_id = o.staff_id and a.during && s.during)
+         )
+     ), changed as (
+       update rota_weeks set version = version + 1
+       where team_id = $1 and id in (select rota_week_id from free)
+     ), unneeded as (
+       delete from responses r using incidents i
+       where i.team_id = $1 and i.closed_at is null and r.incident_id = i.id and r.response = 'yes'
+         and r.shift_id in (select id from free)
+     ), back as (
+       insert into assignments (shift_id, team_id, staff_id, during)
+       select id, $1, staff_id, during from free
+     )
+     select id as "shiftId", staff_id as "staffId", incident_id as "incidentId" from free`,
+    [teamId, absenceIds],
+  );
+  return rows as { shiftId: Id; staffId: Id; incidentId: Id }[];
+}
+
+/**
+ * They can come in after all. It works for anyone who is out, even once the rota has changed. Then
+ * they go back on any of their shifts that nobody took.
+ */
 export async function cancelOut(absenceIds: string[]): Promise<SaveResult> {
   return save(() => {
     const absences = check(someIds, absenceIds);
@@ -239,10 +273,17 @@ export async function cancelOut(absenceIds: string[]): Promise<SaveResult> {
         [teamId, absences],
       );
       if (rows.length !== absences.length) throw new Refusal(gone);
+      const taken = await putBack(db, teamId, absences);
       const back = new Map(rows.map((row) => [`${row.incidentId} ${row.staffId}`, row]));
       for (const { incidentId, staffId } of back.values()) {
         await forgetCoverFor(db, teamId, incidentId, staffId);
-        await record(db, teamId, incidentId, [{ kind: "back", staffId }]);
+        const own = taken.filter((shift) => shift.incidentId === incidentId && shift.staffId === staffId);
+        await record(
+          db,
+          teamId,
+          incidentId,
+          own.length ? own.map(({ shiftId }) => ({ kind: "back", staffId, shiftId })) : [{ kind: "back", staffId }],
+        );
       }
       await closeIfDone(db, teamId);
     });
@@ -460,14 +501,19 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
            delete from assignments a using absences o
            where a.team_id = $1 and o.team_id = $1 and o.incident_id = $2 and o.cancelled_at is null
              and a.staff_id = o.staff_id and a.during && o.during and a.shift_id <> all($3)
-           returning a.shift_id
+           returning a.shift_id, a.staff_id
          )
-         select shift_id as "shiftId" from emptied
-         union select shift_id from wanted_shifts
+         select shift_id as "shiftId", staff_id as "staffId" from emptied
+         union select shift_id, null from wanted_shifts
          where team_id = $1 and incident_id = $2 and shift_id <> all($3)`,
         [teamId, incidentId, moved],
       );
-      const empty = [...uncovered, ...missed.map(({ shiftId }) => shiftId as string)];
+      const isOut = (staffId?: Id) => now.absences.some((absence) => absence.staffId === staffId);
+      /** With whoever was out, so they can go back on it if they come in after all. */
+      const empty = [
+        ...uncovered.map((shiftId) => ({ shiftId, staffId: isOut(owner.get(shiftId)) ? owner.get(shiftId) : undefined })),
+        ...(missed as { shiftId: Id; staffId?: Id }[]),
+      ];
       await db.query("delete from assignments where team_id = $1 and shift_id = any($2)", [
         teamId,
         moved,
@@ -484,7 +530,7 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
          where team_id = $1 and id in (
            select rota_week_id from shifts where team_id = $1 and id = any($2)
          )`,
-        [teamId, [...moved, ...empty]],
+        [teamId, [...moved, ...empty.map(({ shiftId }) => shiftId)]],
       );
 
       await db.query(
@@ -513,7 +559,7 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
       await record(db, teamId, incidentId, [
         { kind: "repair_applied" },
         ...changes.map(({ shiftId, staffId }) => ({ kind: "cover_applied" as const, staffId, shiftId })),
-        ...empty.map((shiftId) => ({ kind: "left_empty" as const, shiftId })),
+        ...empty.map((shift) => ({ kind: "left_empty" as const, ...shift })),
       ]);
     });
   });

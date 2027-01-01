@@ -150,8 +150,9 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **People who haven't said it's OK to ask** are only suggested when nobody else can cover, and the call list says so.
 - **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
 - **Empty shifts:** "Find cover" on a place that was never filled works the same way, in the same repair as anyone who is out. "Stop looking" leaves it empty.
-- **If someone can come in after all,** they leave the repair, and it's called off if nobody else is out.
-- **Once the rota has changed,** it can only be changed back by hand, because people have been told.
+- **A shift turns red when someone is out for it,** and stays red until someone agrees to cover it. If it was left empty, it stays red with a note saying who is out.
+- **If someone can come in after all,** press the red shift, or use the repair or the Staff page. They go back on any of their shifts that nobody has taken. The repair is called off if nobody else is out.
+- **Once the rota has changed,** shifts that someone else has taken can only be changed back by hand, because people have been told.
 - **History:** the Overview shows the last 20 times cover was needed, what happened, and how long it took. It never says why someone was off.
 - **Removing someone** empties their upcoming shifts. The time zone can't change once there are shifts or time away.
 - **Staff link:** each person gets a private link, with no account. They can see their own shifts and add or remove volunteer windows. They cannot see anyone's phone number. The manager can replace the link at any time.
