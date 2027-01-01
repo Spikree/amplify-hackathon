@@ -560,3 +560,26 @@ The preview has been online since 31 December, with its own database and logins.
 **How we checked it:** a new test opens invites with no login, with an account, from another team, and with bad or cancelled links. The browser test follows an invite through signing up to joining, and checks that the secret is never in an address sent to the server. All 277 logic and backend tests and 71 browser tests pass. On the live preview, all 12 database changes are applied, every public page opens, and made-up links are turned away. Nobody has joined a team with a real invite there yet.
 
 **Cost:** $0, inside the free plan. The build took 17 seconds.
+
+## 2027-01-01: A limit on login tries
+
+**What we did:** an internet address that keeps getting passwords wrong, or keeps asking for emails, now has to wait. We used the `aws-amplify` skill to compare Amplify's options, add one table to count tries in, and deploy it all to the preview site. There are no new packages or services, and production still hasn't been deployed.
+
+- Five wrong passwords for one email: that address waits 15 minutes, for that email only.
+- Thirty wrong passwords for any emails: that address waits 15 minutes, then an hour, then a day.
+- Twenty sign-ups, confirmation emails or password resets in a day: that address waits a day.
+
+**Decisions:**
+
+- **Amplify's database does the counting.** Its own login limit sees our server as one visitor, and its firewall only takes custom rules on a paid plan.
+- **Nothing counts against the account itself.** The first plan also limited one email from anywhere, which would have let a stranger lock a manager out.
+- **No permanent bans,** because everyone on the same Wi-Fi usually shares an address. The wait gets longer instead.
+
+**What went wrong and how we fixed it:**
+
+- The usual way to read a visitor's address, `x-forwarded-for`, can be faked. We put a temporary page on the preview to see what arrives, and a made-up address came first in the list. Amplify also sends `cloudfront-viewer-address`, which stayed right, so we use that. The temporary page is gone.
+- An older browser test failed about one time in ten. It changed the opening hours before the page had finished loading, and that change is lost. The test now waits. **Still to do:** the same can happen to someone on a slow connection: the page shows the new time but saves the old one.
+
+**How we checked it:** 11 new backend tests cover each limit, many tries at the same moment, faked addresses, and our own faults not counting. All 288 logic and backend tests and 73 browser tests pass. On the live preview, the sixth wrong password was refused even with a different faked address each time, and logging in still works after the site has been quiet for over five minutes.
+
+**Cost:** $0, inside the free plan.
