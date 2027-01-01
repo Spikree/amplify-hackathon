@@ -1,5 +1,5 @@
 import "server-only";
-import type { LeftEmpty, OpenRepair, PastRepair, Reply, StepKind } from "@/repair/saved";
+import { mostPast, type LeftEmpty, type OpenRepair, type PastRepair, type Reply, type StepKind } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { Db } from "./db";
 import { skillsOf } from "./rota";
@@ -83,27 +83,32 @@ export async function getLeftEmpty(incidentIds: string[]): Promise<LeftEmpty[]> 
   return events.map(({ staff_id, shift_id }) => ({ staffId: staff_id, shiftId: shift_id }));
 }
 
-/** The last 20 repairs that are finished, newest first, with what happened in each. */
+/** Finished repairs, newest first, with what happened in each. Only the last `mostPast` of them. */
 export async function getPastRepairs(): Promise<PastRepair[]> {
   const incidents = await readIncidents({
     select: "id,opened_at,covered_at,closed_at,absences(id,staff_id,during)",
     closed_at: "not.is.null",
     order: "opened_at.desc",
-    limit: "20",
+    limit: String(mostPast),
     "absences.order": "during,id",
   });
-  if (!incidents.length) return [];
-  const events = await readAsManager<SavedEvent[]>(
-    `events?${new URLSearchParams({
-      select: "incident_id,kind,staff_id,shift_id,at",
-      incident_id: `in.(${incidents.map(({ id }) => id)})`,
-      order: "id",
-    })}`,
+  // A few at a time, so that neither the address nor the answer gets too long.
+  const batches = Array.from({ length: Math.ceil(incidents.length / 20) }, (_, i) => incidents.slice(i * 20, i * 20 + 20));
+  const events = await Promise.all(
+    batches.map((batch) =>
+      readAsManager<SavedEvent[]>(
+        `events?${new URLSearchParams({
+          select: "incident_id,kind,staff_id,shift_id,at",
+          incident_id: `in.(${batch.map(({ id }) => id)})`,
+          order: "id",
+        })}`,
+      ),
+    ),
   );
+  const eventsOf = Map.groupBy(events.flat(), ({ incident_id }) => incident_id);
   return incidents.map(({ id, opened_at, covered_at, closed_at, absences }) => {
     const steps: PastRepair["steps"] = [];
-    for (const { incident_id, kind, staff_id, shift_id, at } of events) {
-      if (incident_id !== id) continue;
+    for (const { kind, staff_id, shift_id, at } of eventsOf.get(id) ?? []) {
       const time = Date.parse(at);
       const last = steps.at(-1);
       // One answer about several shifts is one step.

@@ -1,10 +1,9 @@
-import { ChevronDown } from "lucide-react";
-import { ShowMore } from "@/components/team/ShowMore";
 import { Tray } from "@/components/Tray";
 import type { PastRepair } from "@/repair/saved";
 import { aboutWords, resultWords, stepWords } from "@/repair/team";
 import { clock, dayAt, dayNames, minutesInto, rangeWords, weekdayOf } from "@/rota/time";
 import type { Id } from "@/solver/types";
+import { PastList } from "./PastList";
 
 /** "Mon 10:32am" */
 function timeWords(at: number, zone: string) {
@@ -25,44 +24,21 @@ export function PastRepairs({
   const title = "When you needed cover";
   return (
     <Tray title={title}>
-      <ul className="py-1.5">
-        <ShowMore most={5} title={title} count={`The last ${past.length} times`} as="li" className="block px-5 py-3">
-          {past.map((repair) => (
-            <li key={repair.id}>
-              <details className="group">
-                <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-3 leading-snug -outline-offset-3 transition-colors hover:bg-accent [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold wrap-anywhere">
-                      {aboutWords(repair, nameOf)}
-                    </span>
-                    <span className="block text-sm text-muted-foreground">
-                      {[...new Set(repair.out.map(({ range }) => rangeWords(range, zone)))].join("; ")}
-                    </span>
-                    <span className="block text-sm">{resultWords(repair)}</span>
-                  </span>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
-                  />
-                </summary>
-                <ol className="px-5 pb-3 text-sm leading-snug">
-                  {repair.steps.map((step, i) => (
-                    <li key={i} className="flex gap-3 border-t py-1.5">
-                      <time
-                        dateTime={new Date(step.at).toISOString()}
-                        className="w-22 shrink-0 text-muted-foreground tabular-nums"
-                      >
-                        {timeWords(step.at, zone)}
-                      </time>
-                      <span className="min-w-0 wrap-anywhere">{stepWords(step, repair, nameOf)}</span>
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </li>
-          ))}
-        </ShowMore>
-      </ul>
+      <PastList
+        title={title}
+        past={past.map((repair) => ({
+          id: repair.id,
+          openedAt: repair.openedAt,
+          about: aboutWords(repair, nameOf),
+          when: [...new Set(repair.out.map(({ range }) => rangeWords(range, zone)))].join("; "),
+          result: resultWords(repair),
+          steps: repair.steps.map((step) => ({
+            at: new Date(step.at).toISOString(),
+            time: timeWords(step.at, zone),
+            text: stepWords(step, repair, nameOf),
+          })),
+        }))}
+      />
     </Tray>
   );
 }

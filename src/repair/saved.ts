@@ -42,6 +42,9 @@ export type PastRepair = {
   steps: Step[];
 };
 
+/** How many finished ones the Overview can show. */
+export const mostPast = 200;
+
 /** What's saved while a team is finding cover. There's at most one of these at a time. */
 export type OpenRepair = {
   id: Id;

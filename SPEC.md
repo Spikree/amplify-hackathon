@@ -178,7 +178,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **A shift turns red when someone is out for it,** and stays red until someone agrees to cover it. If it was left empty, it stays red with a note saying who is out.
 - **If someone can come in after all,** press the red shift, or use the repair or the Staff page. They go back on any of their shifts that nobody has taken. The repair is called off if nobody else is out.
 - **Once the rota has changed,** shifts that someone else has taken can only be changed back by hand, because people have been told.
-- **History:** the Overview shows the last 20 times cover was needed, what happened, and how long it took. It never says why someone was off.
+- **History:** the Overview shows the last 200 times cover was needed, what happened, and how long it took. The full list can be narrowed to the past 24 hours, week, 2 weeks or 90 days, by when the manager started looking for cover. It never says why someone was off.
 - **Removing someone** empties their upcoming shifts. The time zone can't change once there are shifts or time away.
 - **Staff link:** each person can have a private link to a page with their own shifts, with no account. They can't change anything there, or see anyone else's name, shifts or number. If they can't make a shift or want more, they talk to their manager.
 - **How far ahead a staff link shows** is the manager's choice in Settings, from this week only to the next 12 weeks. It starts as this week and next week.

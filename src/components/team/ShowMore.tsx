@@ -15,12 +15,15 @@ type Titles = {
   title: string;
   /** How many there are, in words, like "12 skills". */
   count: string;
+  /** Goes above the list and stays put while it scrolls, like a filter. */
+  tools?: ReactNode;
 };
 
 /** A long list in a pop-up of its own. */
 export const Popup = ({
   title,
   count,
+  tools,
   trigger,
   children,
 }: Titles & {
@@ -33,7 +36,8 @@ export const Popup = ({
     <DialogContent className="flex max-h-[80svh] flex-col gap-0 overflow-hidden p-0">
       <DialogHeader className="border-b p-6 pr-18">
         <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
-        <DialogDescription>{count}</DialogDescription>
+        <DialogDescription aria-live="polite">{count}</DialogDescription>
+        {tools}
       </DialogHeader>
       {/* Focusable, so it can be scrolled with the keyboard. */}
       <ul tabIndex={0} aria-label={title} className="min-h-0 overflow-y-auto py-2 -outline-offset-3">
@@ -49,6 +53,7 @@ export function ShowMore({
   most,
   title,
   count,
+  tools,
   list = children,
   as: Wrap = "span",
   className,
@@ -71,6 +76,7 @@ export function ShowMore({
         <Popup
           title={title}
           count={count}
+          tools={tools}
           trigger={
             <button
               type="button"

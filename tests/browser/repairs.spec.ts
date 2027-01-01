@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { backendUrl } from "../local-backend";
 import { addShifts, addSunday, fillHours, nextWeek, saved, start } from "./cornerCafe";
@@ -389,4 +390,34 @@ test("asks before it takes someone off their own shift, and adding someone fills
   await expect(sunday).toHaveCount(1);
   await expect(sunday).toContainText("Cal");
   await expect(sunday).not.toContainText("Nobody yet");
+});
+
+test("the full history can be narrowed down by when cover was needed", async ({ page }) => {
+  const email = await start(page);
+  // Seven times: 1 hour, 3 days, 10 days, 60 days and 100 days ago, and two from last year.
+  execFileSync("aws", [
+    "amplifygen3", "local", "db", "query",
+    `insert into incidents (team_id, opened_at, closed_at)
+     select m.team_id, now() - make_interval(hours => h), now() - make_interval(hours => h) + interval '1 minute'
+     from team_managers m join auth."user" u on u.id = m.user_id, unnest(array[1, 72, 240, 1440, 2400, 9000, 9100]) h
+     where u.email = '${email}'`,
+  ]);
+  await page.reload();
+  await page.getByRole("button", { name: "2 more" }).click();
+  const popup = page.getByRole("dialog", { name: "When you needed cover" });
+  const rows = popup.getByRole("listitem");
+  await expect(popup.getByText("The last 7 times")).toBeVisible();
+  await expect(rows).toHaveCount(7);
+  for (const [period, count, words] of [
+    ["Past 24 hours", 1, "1 time in the past 24 hours"],
+    ["Past week", 2, "2 times in the past week"],
+    ["Past 2 weeks", 3, "3 times in the past 2 weeks"],
+    ["Past 90 days", 4, "4 times in the past 90 days"],
+    ["Any time", 7, "The last 7 times"],
+  ] as const) {
+    await popup.getByLabel("Show", { exact: true }).selectOption(period);
+    await expect(rows).toHaveCount(count);
+    await expect(popup.getByText(words)).toBeVisible();
+  }
+  await noSideways(page);
 });

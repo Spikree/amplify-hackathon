@@ -285,6 +285,33 @@ test("someone who can come in after all frees whoever was going to cover for the
   ]);
 });
 
+test("the history goes back further than one batch, newest first, with the right steps in each", async () => {
+  const { id: teamId } = await team();
+  const before = (await getPastRepairs()).map(({ id }) => id);
+  const many = await inTransaction(async (db) => {
+    const { rows } = await db.query(
+      `insert into incidents (team_id, opened_at, closed_at)
+       select $1, now() + make_interval(mins => n), now() + make_interval(mins => n + 1)
+       from generate_series(1, 45) n returning id, opened_at`,
+      [teamId],
+    );
+    await db.query(
+      `insert into events (team_id, incident_id, actor, kind, staff_id)
+       select $1, id, 'manager', kind, $3 from unnest($2::uuid[]) id, unnest(array['out', 'back']) kind order by id, kind desc`,
+      [teamId, rows.map(({ id }) => id), mine.ana],
+    );
+    return rows.sort((a, b) => b.opened_at - a.opened_at).map(({ id }): string => id);
+  });
+  try {
+    const past = await getPastRepairs();
+    expect(past.map(({ id }) => id)).toEqual([...many, ...before]);
+    for (const { steps } of past.slice(0, 45)) expect(steps.map(({ kind }) => kind)).toEqual(["out", "back"]);
+  } finally {
+    // The other tests here look at the newest one.
+    await inTransaction((db) => db.query("delete from incidents where id = any($1)", [many]));
+  }
+});
+
 test("cover only needs the skills that nobody else on the shift brings", async () => {
   const week = freshWeek();
   const skillIds = [mine.till, mine.keys];
