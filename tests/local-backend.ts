@@ -23,25 +23,30 @@ export const newEmail = () => `test-${crypto.randomUUID().slice(0, 8)}@covered-t
 
 const json = async (url: string) => (await fetch(url)).json();
 
-export async function emailsTo(address: string): Promise<string[]> {
+async function emailsTo(address: string): Promise<string[]> {
   const query = encodeURIComponent(`to:"${address}"`);
   const { messages } = await json(`${mailUrl}/api/v1/search?query=${query}`);
   return messages.map(({ ID }: { ID: string }) => ID);
 }
 
-/** The link in the newest email to this address, once there are at least `count` of them. */
-export async function linkSentTo(address: string, count = 1): Promise<string> {
+/** The newest email to this address, once there are at least `count` of them. */
+export async function emailSentTo(address: string, count = 1): Promise<string> {
   for (let tries = 0; tries < 50; tries++) {
     const ids = await emailsTo(address);
     if (ids.length >= count) {
-      const { Text } = await json(`${mailUrl}/api/v1/message/${ids[0]}`);
-      const link = /https?:\/\/\S+/.exec(Text)?.[0];
-      if (!link) throw new Error("The email has no link.");
-      return link;
+      const { Text, HTML } = await json(`${mailUrl}/api/v1/message/${ids[0]}`);
+      return `${Text}\n${HTML}`;
     }
     await new Promise((done) => setTimeout(done, 100));
   }
   throw new Error("The email didn't arrive.");
+}
+
+/** The code in the newest email to this address. */
+export async function codeSentTo(address: string, count = 1): Promise<string> {
+  const code = /\b\d{8}\b/.exec(await emailSentTo(address, count))?.[0];
+  if (!code) throw new Error("The email has no code.");
+  return code;
 }
 
 export const testPassword = "correct horse";
@@ -49,15 +54,18 @@ export const testPassword = "correct horse";
 /** Signs someone up without the screens, for tests about something else. */
 export async function confirmedAccount(name = "Alex"): Promise<string> {
   const email = newEmail();
-  await fetch(`${backendUrl}/auth/sign-up/email`, {
-    method: "POST",
-    headers: {
-      apikey: backendEnv.AMPLIFY_BACKEND_PUBLISHABLE_KEY,
-      "content-type": "application/json",
-      origin: backendUrl!,
-    },
-    body: JSON.stringify({ name, email, password: testPassword }),
-  });
-  await fetch(await linkSentTo(email));
+  const ask = (path: string, body: object) =>
+    fetch(`${backendUrl}/auth/${path}`, {
+      method: "POST",
+      headers: {
+        apikey: backendEnv.AMPLIFY_BACKEND_PUBLISHABLE_KEY,
+        "content-type": "application/json",
+        origin: backendUrl!,
+      },
+      body: JSON.stringify(body),
+    });
+  await ask("sign-up/email", { name, email, password: testPassword });
+  await ask("email-otp/send-verification-otp", { email, type: "email-verification" });
+  await ask("email-otp/verify-email", { email, otp: await codeSentTo(email) });
   return email;
 }

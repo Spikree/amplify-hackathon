@@ -153,7 +153,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 
 ## 4. Stage 2: real use
 
-- A manager signs up, confirms their email, creates a team, and adds staff, skills and shifts.
+- A manager signs up, confirms their email with a code we send them, creates a team, and adds staff, skills and shifts.
 - A team can have several equal managers. They invite each other with a link that works once, for 7 days. A team always keeps at least one. Each person can run one team for now.
 - Managers see only their own team, and only managers see phone numbers and emails.
 - Managers can note that someone agreed to be contacted about cover. Phone numbers and emails can be saved either way.

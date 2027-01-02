@@ -597,7 +597,7 @@ Everything a manager does is a Server Action:
 
 | File | Does |
 |---|---|
-| `src/lib/auth.ts` | Sign up, log in, log out and reset a password |
+| `src/lib/auth.ts` | Sign up, confirm an email, log in, log out and reset a password |
 | `src/lib/team.ts` | Teams, skills, staff, staff links, managers and invites |
 | `src/lib/rota.ts` | Shifts, copying a week, opening hours and time away |
 | `src/lib/repairs.ts` | Mark someone as out or back in, look for someone for an empty shift, save or undo an answer, start again, change the rota |
@@ -608,9 +608,11 @@ Every action and route validates its input with a schema, and finds the team fro
 
 ## 7. Security and privacy
 
-- Managers confirm their email before their first login. Resetting a password logs out every device.
+- Managers confirm their email before their first login, with an 8-digit code we email them. Another code sets a new password, which logs out every device. A code works once, for 15 minutes, and three wrong tries use it up.
+- **Emails hold a code, not a link,** because Amplify opens its own error page for a link that has expired, and has no setting for that.
+- **Our server checks that an email is confirmed.** Amplify can only check it with links, so that setting is off. `startSession()` ends the session of anyone who hasn't typed their code, and `getManager()` treats them as logged out. They have no team either, so the database shows them nothing.
 - The session is in an `HttpOnly` cookie. Every page and action that needs a manager calls `requireManager()`. Layouts don't count, because they aren't run again on each visit.
-- Signing up and asking for a reset give the same answer whether or not the email has an account.
+- Signing up, asking for a code and typing a wrong one give the same answer whether or not the email has an account.
 - **Too many tries make an internet address wait.** Amplify has its own limit, but it sees our server as one address. `src/server/limits.ts` counts in our database instead:
 
   | What is counted, for each address | Limit | Wait |
@@ -668,7 +670,7 @@ Details and sources are in `docs/build-log.md`.
 | Rota | Gaps in opening hours, closing after midnight, each warning, copying a week, past weeks, time away, two managers saving at once |
 | Changing the rota | What each drag, press and copy does, undoing it, a change from an out-of-date page |
 | Database | Double booking refused, chain swap allowed, teams never mix, the log can't change, the data API shows managers only their own team and saves nothing |
-| Login | Sign up, confirm, log in, log out, reset, bad input, a forged site address, the backend out of reach |
+| Login | Sign up, confirm, log in, log out, reset, a code that is wrong, old or used, signing up with someone else's email, bad input, a forged site address, the backend out of reach |
 | Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
 | Just asking one person | Agreed exceptions against brute force on 300 random rotas, every offer on 400 passes the server's check, the other rules still hold, a plain yes isn't enough |
 | Swapping shifts | Against trying every pair on 400 random rotas, and agreed swaps against brute force. Both halves agreed, only one, one person changing their mind, either shift changed by hand |

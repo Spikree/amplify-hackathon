@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { backendUrl, confirmedAccount, linkSentTo, newEmail, testPassword } from "../local-backend";
+import { backendUrl, codeSentTo, confirmedAccount, newEmail, testPassword } from "../local-backend";
 
 test.skip(!backendUrl, "Needs the local backend: run `aws amplifygen3 local run` first.");
 
@@ -101,8 +101,8 @@ test("sets up a team, then a second manager joins from an invite", async ({ page
   await fill(other, "Password", testPassword);
   await press(other, "Sign up");
   await expect(other.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await other.goto(await linkSentTo(email));
-  await logIn(other, email);
+  await fill(other, "Code", await codeSentTo(email));
+  await press(other, "Confirm email");
   await other.getByRole("link", { name: "Open your invite" }).click();
   await press(other, "Join Corner Cafe");
   await expect(other).toHaveURL("/app");

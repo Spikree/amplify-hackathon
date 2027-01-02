@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { askBackend, endSession, startSession, type Answer } from "@/server/auth";
 import { limitEmails, limitLogin, type Wait } from "@/server/limits";
@@ -8,10 +7,18 @@ import { limitEmails, limitLogin, type Wait } from "@/server/limits";
 /**
  * Everything the login screens can ask for. Anyone can call these directly, so each one
  * checks what it was given.
+ *
+ * Emails carry a code to type in, not a link. Amplify's links open Amplify's own pages when they
+ * have expired, and we can't change that.
  */
-export type AuthResult = { ok: true } | { ok: false; message: string };
+export type AuthResult =
+  /** `confirm` means the password was right, but they still need to type the code we emailed. */
+  { ok: true; confirm?: true } | { ok: false; message: string };
 
 // ---------- Helpers: only used in this file ----------
+
+/** Amplify only says what is wrong with a code if the email has an account, so we never do. */
+const wrongCode = "That code is wrong or has expired. Check it, or send a new one.";
 
 /** What people see for each error code. Used by: explain, and the checks in the main functions. */
 const messages: Record<string, string> = {
@@ -19,7 +26,9 @@ const messages: Record<string, string> = {
   PASSWORD_TOO_SHORT: "Use at least 8 characters for your password.",
   PASSWORD_TOO_LONG: "Use 128 characters or fewer for your password.",
   INVALID_EMAIL: "Enter an email address, like alex@example.com.",
-  INVALID_TOKEN: "This link has expired or has already been used. Ask for a new one.",
+  INVALID_OTP: wrongCode,
+  OTP_EXPIRED: wrongCode,
+  TOO_MANY_ATTEMPTS: wrongCode,
   TOO_MANY_TRIES: "Too many tries. Wait a minute, then try again.",
 };
 
@@ -41,30 +50,24 @@ function explain(answer: Answer | Wait): AuthResult {
   return failed(messages[answer.code] ?? "Something went wrong on our side. Try again in a minute.");
 }
 
-/** Text that isn't blank or too long. Used by: isEmail, signUp, logIn, resetPassword. */
+/** Text that isn't blank or too long. Used by: isEmail, signUp, logIn, confirmEmail. */
 const isText = (value: unknown, most = 254): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= most;
 
-/** Looks like an email address. Used by: signUp, sendConfirmation, logIn, requestPasswordReset. */
+/** Looks like an email address. Used by: every main function except logOut. */
 const isEmail = (value: unknown): value is string =>
   isText(value) && /^\S+@\S+\.\S+$/.test(value.trim());
 
-/**
- * A page on this site, for a link in an email. The backend refuses any address that isn't
- * ours, so a forged one can't send people somewhere else.
- * Used by: confirmedPage, requestPasswordReset.
- */
-async function ourPage(path: string) {
-  const origin = (await headers()).get("origin");
-  if (!origin) throw new Error("No origin on the request.");
-  return new URL(path, origin).href;
-}
+/** Looks like a code from one of our emails. Used by: confirmEmail, resetPassword. */
+const isCode = (value: unknown): value is string => typeof value === "string" && /^\d{8}$/.test(value);
 
-/** Where a confirmation link leads. Used by: signUp, sendConfirmation, logIn. */
-const confirmedPage = () => ourPage("/login?confirmed=1");
+/** Emails a code that proves the email is theirs. Used by: signUp, sendCode, logIn. */
+const emailCode = (email: string) =>
+  askBackend("email-otp/send-verification-otp", { email: email.trim(), type: "email-verification" });
 
 // ---------- Main functions: used by the login screens ----------
 
+/** Makes an account, and emails a code to confirm it. */
 export async function signUp(details: {
   name: string;
   email: string;
@@ -74,36 +77,63 @@ export async function signUp(details: {
   if (!isText(name, 80)) return failed("Enter your name, in 80 characters or fewer.");
   if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
   if (typeof password !== "string") return failed(messages.PASSWORD_TOO_SHORT);
-  // The answer is the same whether or not the email already has an account.
-  const callbackURL = await confirmedPage();
   return explain(
-    await limitEmails(() =>
-      askBackend("sign-up/email", { name: name.trim(), email: email.trim(), password, callbackURL }),
-    ),
+    await limitEmails(async () => {
+      // The answer is the same whether or not the email already has an account.
+      const made = await askBackend("sign-up/email", {
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
+      return made.ok ? emailCode(email) : made;
+    }),
   );
 }
 
-export async function sendConfirmation(email: string): Promise<AuthResult> {
+/** Emails a new code to confirm an account. The one before stops working. */
+export async function sendCode(email: string): Promise<AuthResult> {
   if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
-  const callbackURL = await confirmedPage();
-  return explain(
-    await limitEmails(() => askBackend("send-verification-email", { email: email.trim(), callbackURL })),
-  );
+  return explain(await limitEmails(() => emailCode(email)));
+}
+
+/** Confirms an email with the code we sent there, and logs in. */
+export async function confirmEmail(details: {
+  email: string;
+  password: string;
+  code: string;
+}): Promise<AuthResult> {
+  const { email, password, code } = details ?? {};
+  if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
+  if (!isText(password, 1000)) return failed(messages.INVALID_EMAIL_OR_PASSWORD);
+  if (!isCode(code)) return failed(wrongCode);
+  const login = { email: email.trim(), password, code };
+  // The code comes first, so only the owner of the email finds out if it already had an account.
+  const checked = await askBackend("email-otp/check-verification-otp", {
+    email: login.email,
+    type: "email-verification",
+    otp: code,
+  });
+  // Nothing is confirmed if the password is wrong: whoever chose it may not own the email.
+  const answer = checked.ok ? await startSession(login) : checked;
+  if (!answer.ok && answer.code === "INVALID_EMAIL_OR_PASSWORD")
+    return failed(
+      "You already have an account, with a different password. Log in with that one, or set a new one.",
+    );
+  return explain(answer);
 }
 
 export async function logIn(details: { email: string; password: string }): Promise<AuthResult> {
   const { email, password } = details ?? {};
   if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
   if (!isText(password, 1000)) return failed(messages.INVALID_EMAIL_OR_PASSWORD);
-  const callbackURL = await confirmedPage();
   const answer = await limitLogin(email.trim(), () =>
-    startSession({ email: email.trim(), password, callbackURL }),
+    startSession({ email: email.trim(), password }),
   );
-  // Only someone with the right password gets this far, and the backend sends the link again.
-  if (!answer.ok && answer.code === "EMAIL_NOT_VERIFIED")
-    return failed(
-      `Confirm your email first. Open the link we sent to ${email.trim()}, then log in. It may be in your spam folder.`,
-    );
+  // Only someone with the right password gets this far.
+  if (!answer.ok && answer.code === "EMAIL_NOT_VERIFIED") {
+    const sent = await emailCode(email);
+    return sent.ok ? { ok: true, confirm: true } : explain(sent);
+  }
   return explain(answer);
 }
 
@@ -112,20 +142,25 @@ export async function logOut() {
   redirect("/login");
 }
 
+/** Emails a code for setting a new password, if the email has an account. */
 export async function requestPasswordReset(email: string): Promise<AuthResult> {
   if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
-  const redirectTo = await ourPage("/reset-password");
   return explain(
-    await limitEmails(() => askBackend("request-password-reset", { email: email.trim(), redirectTo })),
+    await limitEmails(() => askBackend("email-otp/request-password-reset", { email: email.trim() })),
   );
 }
 
+/** Sets a new password with the code we emailed, and logs out everywhere. */
 export async function resetPassword(details: {
-  token: string;
+  email: string;
+  code: string;
   password: string;
 }): Promise<AuthResult> {
-  const { token, password } = details ?? {};
-  if (!isText(token, 1000)) return failed(messages.INVALID_TOKEN);
+  const { email, code, password } = details ?? {};
+  if (!isEmail(email)) return failed(messages.INVALID_EMAIL);
+  if (!isCode(code)) return failed(wrongCode);
   if (typeof password !== "string") return failed(messages.PASSWORD_TOO_SHORT);
-  return explain(await askBackend("reset-password", { token, newPassword: password }));
+  return explain(
+    await askBackend("email-otp/reset-password", { email: email.trim(), otp: code, password }),
+  );
 }

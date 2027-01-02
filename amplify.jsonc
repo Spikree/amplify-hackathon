@@ -15,8 +15,23 @@
       "appName": "Covered",
       "emailAndPassword": {
         "enabled": true,
-        // Nobody can log in until they open the link we email them.
-        "requireEmailVerification": true
+        // With this on, Amplify emails a link, and an old link opens Amplify's own error page.
+        // So we email a code instead, and our server lets nobody in until they have typed it:
+        // see startSession and getManager in src/server/auth.ts.
+        "requireEmailVerification": false,
+        // Also gives the same answer for an email that already has an account.
+        "autoSignIn": false
+      },
+      "plugins": {
+        "emailOtp": {
+          "enabled": true,
+          // A code never makes an account.
+          "disableSignUp": true,
+          // A code can also set a new password, so it's too long to guess.
+          "otpLength": 8,
+          // 15 minutes.
+          "expiresIn": 900
+        }
       }
     }
   }

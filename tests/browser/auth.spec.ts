@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   backendUrl,
+  codeSentTo,
   confirmedAccount,
-  linkSentTo,
   newEmail,
   testPassword as password,
 } from "../local-backend";
@@ -23,20 +23,23 @@ async function logIn(page: Page, email: string, word = password) {
   await press(page, "Log in");
 }
 
-test("signs up, confirms the email, logs in and logs out", async ({ page, context }) => {
+test("signs up with a code from an email, and logs out", async ({ page, context }) => {
   const email = newEmail();
   await page.goto("/signup");
   await fillIn(page, { "Your name": "Alex Reed", Email: email, Password: password });
   await press(page, "Sign up");
   await expect(heading(page, "Check your email")).toBeVisible();
+  await expect(heading(page, "Check your email")).toBeFocused();
 
-  await logIn(page, email);
-  await expect(page.getByText("Confirm your email first.")).toBeVisible();
-
-  await page.goto(await linkSentTo(email));
-  await expect(page.getByText("Email confirmed.")).toBeVisible();
-  await fillIn(page, { Email: email, Password: password });
-  await press(page, "Log in");
+  await fillIn(page, { Code: "1234" });
+  await press(page, "Confirm email");
+  await expect(page.getByLabel("Code", { exact: true })).toHaveAccessibleDescription("Enter the 8 numbers in the email.");
+  await fillIn(page, { Code: "00000000" });
+  await press(page, "Confirm email");
+  await expect(page.getByText("That code is wrong or has expired.")).toBeVisible();
+  const code = await codeSentTo(email);
+  await fillIn(page, { Code: ` ${code.slice(0, 4)} ${code.slice(4)}` });
+  await press(page, "Confirm email");
   await expect(heading(page, "Welcome, Alex Reed")).toBeVisible();
 
   const [session] = await context.cookies();
@@ -64,17 +67,27 @@ test("keeps people out without a login, or with the wrong password", async ({ pa
   await expect(page).toHaveURL("/login");
 });
 
-test("sets a new password from an emailed link, once", async ({ page }) => {
+test("someone who never confirmed their email can do it when they log in", async ({ page }) => {
+  const email = newEmail();
+  await page.goto("/signup");
+  await fillIn(page, { "Your name": "Alex", Email: email, Password: password });
+  await press(page, "Sign up");
+  await expect(heading(page, "Check your email")).toBeVisible();
+
+  await logIn(page, email);
+  await expect(heading(page, "Confirm your email")).toBeVisible();
+  await fillIn(page, { Code: await codeSentTo(email, 2) });
+  await press(page, "Confirm email");
+  await expect(heading(page, "Welcome, Alex")).toBeVisible();
+});
+
+test("sets a new password with a code from an email", async ({ page }) => {
   const email = await confirmedAccount();
   await page.goto("/forgot-password");
   await fillIn(page, { Email: email });
-  await press(page, "Send the link");
+  await press(page, "Send the code");
   await expect(heading(page, "Check your email")).toBeVisible();
-
-  const link = await linkSentTo(email, 2);
-  await page.goto(link);
-  const form = page.url();
-  await fillIn(page, { "New password": "a better password" });
+  await fillIn(page, { Code: await codeSentTo(email, 2), "New password": "a better password" });
   await press(page, "Change password");
   await expect(heading(page, "Password changed")).toBeVisible();
 
@@ -82,28 +95,30 @@ test("sets a new password from an emailed link, once", async ({ page }) => {
   await expect(page.getByText("That email and password don’t match.")).toBeVisible();
   await logIn(page, email, "a better password");
   await expect(heading(page, "Welcome, Alex")).toBeVisible();
-
-  // The used link stops at Amplify's own error page, and the old form no longer works either.
-  await page.goto(link);
-  await expect(page.getByText("This link is invalid or has expired.")).toBeVisible();
-  await page.goto(form);
-  await fillIn(page, { "New password": "a third password" });
-  await press(page, "Change password");
-  await expect(page.getByText("expired or has already been used")).toBeVisible();
 });
 
-test("offers the link again after a minute", async ({ page }) => {
+test("offers a new code after a minute, and the one before stops working", async ({ page }) => {
   await page.clock.install();
+  const email = newEmail();
   await page.goto("/signup");
-  await fillIn(page, { "Your name": "Alex", Email: newEmail(), Password: password });
+  await fillIn(page, { "Your name": "Alex", Email: email, Password: password });
   await press(page, "Sign up");
-  const again = page.getByRole("button", { name: "Send it again" });
+  const again = page.getByRole("button", { name: "Send a new code" });
   await expect(again).toHaveAttribute("aria-disabled", "true");
+  const old = await codeSentTo(email);
   await page.clock.runFor(61_000);
   await expect(again).toHaveAttribute("aria-disabled", "false");
   await again.click();
-  await expect(page.getByText("Sent again.")).toBeVisible();
+  await expect(page.getByText("Only the newest code works.")).toBeVisible();
   await expect(again).toHaveAttribute("aria-disabled", "true");
+
+  const code = await codeSentTo(email, 2);
+  await fillIn(page, { Code: old });
+  await press(page, "Confirm email");
+  await expect(page.getByText("That code is wrong or has expired.")).toBeVisible();
+  await fillIn(page, { Code: code });
+  await press(page, "Confirm email");
+  await expect(heading(page, "Welcome, Alex")).toBeVisible();
 });
 
 test("says how long to wait after too many wrong passwords", async ({ page }) => {

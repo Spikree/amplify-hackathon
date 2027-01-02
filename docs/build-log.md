@@ -599,3 +599,20 @@ The preview has been online since 31 December, with its own database and logins.
 **How we checked it:** a new browser test delays the page's code and changes a time as early as it can. It also checks the fade. It failed before the fix and passes now. An older test that failed about one time in ten because of this no longer needs to work around it.
 
 **Cost:** $0.
+
+## 2027-01-01: Codes instead of links in emails
+
+**What went wrong:** an expired or used link in one of our emails opened Amplify's own "Sign-in failed" page. We had left it, because we thought only our own email server could change that.
+
+**How we fixed it:** we used the `aws-amplify` skill to look again. Amplify has no setting for that page, but it can email a code instead of a link. So signing up and setting a new password now send an 8-digit code, which people type into our own page. A code works once, for 15 minutes. A wrong or old one gets a plain message, and a button to send another. Nothing is deployed yet, and there are no new packages.
+
+**Decisions:**
+
+- **Our server checks that an email is confirmed.** Amplify's own check only works with links: with it on, the links come back. Anyone who hasn't typed their code is logged straight out again, and has no team, so the database shows them nothing.
+- **Whoever owns the email gets the account.** If someone signs up with an email that isn't theirs, the owner can take it over by setting a new password.
+
+**How we checked it:** new backend tests follow the real emails in the local inbox. They cover codes that are wrong, old, used or for someone else, and that no email has a link in it. Browser tests sign up, confirm later and set a new password, on desktop and phone sizes.
+
+**Still to do:** check it on the preview after the next deploy, with a real email address.
+
+**Cost:** $0.

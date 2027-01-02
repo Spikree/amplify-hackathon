@@ -1,8 +1,8 @@
 import { randomInt } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
-import { logIn, requestPasswordReset, sendConfirmation, signUp } from "@/lib/auth";
+import { logIn, requestPasswordReset, sendCode, signUp } from "@/lib/auth";
 import { closeDb, inTransaction } from "@/server/db";
-import { confirmedAccount, newEmail, testOrigin, testPassword } from "../local-backend";
+import { confirmedAccount, newEmail, testPassword } from "../local-backend";
 
 vi.mock("@/server/db", async (original) => {
   const real = await original<typeof import("@/server/db")>();
@@ -21,7 +21,7 @@ const wait = (words: string) => ({ ok: false, message: `Too many tries. Try agai
 /** Addresses kept for examples, so they can't be anybody's. */
 const newAddress = () => `203.0.${randomInt(256)}.${randomInt(256)}-${randomInt(1e9)}`;
 const from = (address?: string) =>
-  void (request.headers = { origin: testOrigin, ...(address && { "cloudfront-viewer-address": `${address}:443` }) });
+  void (request.headers = address ? { "cloudfront-viewer-address": `${address}:443` } : {});
 const guess = (email: string) => logIn({ email, password: "not the password" });
 const times = <T>(count: number, work: (i: number) => Promise<T>) =>
   Promise.all(Array.from({ length: count }, (_, i) => work(i)));
@@ -131,7 +131,7 @@ test("one address can ask for twenty emails a day, of any kind", async () => {
   answers(200);
   const ask = [
     () => signUp({ name: "Alex", email: newEmail(), password: testPassword }),
-    () => sendConfirmation(newEmail()),
+    () => sendCode(newEmail()),
     () => requestPasswordReset(newEmail()),
   ];
   expect(await times(20, (i) => ask[i % 3]())).toEqual(Array(20).fill(ok));

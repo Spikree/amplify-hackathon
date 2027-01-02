@@ -25,11 +25,16 @@ const COOKIE_DAYS = 30;
  */
 type SafePath =
   | "sign-up/email"
-  | "send-verification-email"
-  | "request-password-reset"
-  | "reset-password";
+  | "email-otp/send-verification-otp"
+  | "email-otp/check-verification-otp"
+  | "email-otp/verify-email"
+  | "email-otp/request-password-reset"
+  | "email-otp/reset-password";
 
-/** Sends a request, and tries again while the database wakes up. Used by: tryPost, endSession. */
+/**
+ * Sends a request, and tries again while the database wakes up.
+ * Used by: tryPost, startSession, endSession.
+ */
 const post = (path: SafePath | "sign-in/email" | "sign-out", body: object, cookie?: string) =>
   sendToBackend(`/auth/${path}`, {
     method: "POST",
@@ -70,7 +75,7 @@ const unreachable: Answer = { ok: false, code: "UNREACHABLE" };
 const sessionCookie = async () =>
   (await cookies()).getAll().find(({ name, value }) => name.endsWith(COOKIE_NAME) && value);
 
-/** The session cookie as the backend expects it. Used by: endSession, getToken. */
+/** The session cookie as the backend expects it. Used by: startSession, endSession, getToken. */
 const asHeader = ({ name, value }: { name: string; value: string }) =>
   `${name}=${encodeURIComponent(value)}`;
 
@@ -92,13 +97,19 @@ export async function askBackend(path: SafePath, body: object): Promise<Answer> 
   return response ? readAnswer(response) : unreachable;
 }
 
-/** Logs in, and saves the session in a cookie. */
-export async function startSession(body: {
+/**
+ * Logs in, and saves the session in a cookie. Someone who hasn't confirmed their email yet only
+ * gets in with the code we sent there.
+ */
+export async function startSession({
+  code,
+  ...login
+}: {
   email: string;
   password: string;
-  callbackURL: string;
+  code?: string;
 }): Promise<Answer> {
-  const response = await tryPost("sign-in/email", body);
+  const response = await tryPost("sign-in/email", login);
   if (!response) return unreachable;
   if (!response.ok) return readAnswer(response);
   // Next.js reads the cookies for us, and leaves out any it can't decode.
@@ -106,14 +117,25 @@ export async function startSession(body: {
   const session = new NextResponse(null, { headers: response.headers }).cookies
     .getAll()
     .find(({ name, value }) => name.endsWith(COOKIE_NAME) && value);
-  if (session) {
-    (await cookies()).set(session.name, session.value, {
-      ...cookieOptions(session.name),
-      maxAge: COOKIE_DAYS * 24 * 60 * 60,
-    });
-    return { ok: true };
+  if (!session) return { ok: false, code: "NO_SESSION_COOKIE" };
+
+  const { user } = (await response.json().catch(() => ({}))) as { user?: { emailVerified?: boolean } };
+  if (!user?.emailVerified) {
+    const confirmed: Answer = code
+      ? await askBackend("email-otp/verify-email", { email: login.email, otp: code })
+      : { ok: false, code: "EMAIL_NOT_VERIFIED" };
+    if (!confirmed.ok) {
+      // Nobody is given this session, so it's fine if ending it fails.
+      await post("sign-out", {}, asHeader(session)).catch(() => {});
+      return confirmed;
+    }
   }
-  return { ok: false, code: "NO_SESSION_COOKIE" };
+
+  (await cookies()).set(session.name, session.value, {
+    ...cookieOptions(session.name),
+    maxAge: COOKIE_DAYS * 24 * 60 * 60,
+  });
+  return { ok: true };
 }
 
 /** Logs out, here and on the backend. */

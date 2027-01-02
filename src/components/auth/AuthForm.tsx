@@ -10,6 +10,8 @@ export type Field = {
   name: string;
   label: string;
   type: "text" | "email" | "password";
+  /** Brings up the number keys on a phone. */
+  digits?: boolean;
   autoComplete: string;
   hint?: string;
   /** Says what is wrong, or nothing if the value is fine. */
@@ -48,6 +50,20 @@ export const newPasswordField: Field = {
   autoComplete: "new-password",
   hint: "At least 8 characters.",
   check: (value) => (value.length >= 8 ? undefined : "Use at least 8 characters."),
+};
+
+/** People may copy or type a code with spaces in it. */
+export const withoutSpaces = (code: string) => code.replace(/\s/g, "");
+
+export const codeField: Field = {
+  name: "code",
+  label: "Code",
+  type: "text",
+  digits: true,
+  autoComplete: "one-time-code",
+  hint: "The 8 numbers in the email.",
+  check: (value) =>
+    /^\d{8}$/.test(withoutSpaces(value)) ? undefined : "Enter the 8 numbers in the email.",
 };
 
 export function AuthForm({
@@ -129,7 +145,7 @@ export function AuthForm({
 }
 
 function FieldRow({
-  field: { name, label, type, autoComplete, hint },
+  field: { name, label, type, digits, autoComplete, hint },
   value,
   error,
   onChange,
@@ -153,6 +169,7 @@ function FieldRow({
           id={name}
           name={name}
           type={secret && visible ? "text" : type}
+          inputMode={digits ? "numeric" : undefined}
           autoComplete={autoComplete}
           autoCapitalize={type === "text" ? "words" : "none"}
           spellCheck={false}
@@ -161,7 +178,7 @@ function FieldRow({
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={Boolean(error)}
           aria-describedby={note ? `${name}-note` : undefined}
-          className={secret ? "pr-20" : ""}
+          className={secret ? "pr-20" : digits ? "tracking-[0.25em] tabular-nums" : ""}
         />
         {secret && (
           <button

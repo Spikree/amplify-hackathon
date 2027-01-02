@@ -64,7 +64,7 @@ aws amplifygen3 backend info -e preview
 
 - The backend's status should be `READY`, and every migration should be applied.
 - The last command prints the backend's address. Adding `/health` to it should answer 200.
-- On the site, sign up with a real email address, confirm it, log in, log out and reset the password. Made-up addresses, such as ones at `example.com`, are never sent anything.
+- On the site, sign up with a real email address, type in the code it's sent, log out, log in, and set a new password with another code. Made-up addresses, such as ones at `example.com`, are never sent anything.
 
 ## To production
 
@@ -95,14 +95,13 @@ Never edit a migration that has been applied anywhere. Write another one.
 | 100 database hours a month | The backend pauses until the 1st of next month |
 | 5 minutes without visitors | The database sleeps, and the next visit takes a few seconds longer |
 | 7 days without use | The backend pauses until you run `aws amplifygen3 backend resume` |
-| 1 confirm or reset email a minute per address | Extra ones are skipped without an error |
+| 5 login emails a minute per address | No more until the minute is up |
 | 100 login emails a day | No more until the next day |
 
 Open the site at least once a week while the competition is being judged. `app get` shows how many database hours have been used.
 
 ## Known gaps
 
-- An expired or used email link opens Amplify's own "Sign-in failed" page, not one of ours. It tells people to ask for a new link. Changing that needs our own email server.
 - Someone using many internet addresses can still guess passwords slowly, or use up the 100 login emails a day. Stopping that needs Amplify's paid firewall.
 
 ## If git is ever connected

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect } from "vitest";
-import { confirmedAccount, testOrigin, testPassword } from "../local-backend";
+import { confirmedAccount, testPassword } from "../local-backend";
 
 /** Stands in for the parts of Next.js that need a browser. Use it with `vi.mock`. */
 
@@ -15,7 +15,7 @@ export const as = (jar: Jar) => void (current = jar);
 /** Only `work` comes from this browser, so several can be used at once. */
 export const at = <T>(jar: Jar, work: () => T) => own.run(jar, work);
 
-export const headers = async () => new Headers({ origin: testOrigin });
+export const headers = async () => new Headers();
 export const cookies = async () => {
   const jar = own.getStore() ?? current;
   return {
