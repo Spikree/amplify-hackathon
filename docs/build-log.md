@@ -616,3 +616,32 @@ The preview has been online since 31 December, with its own database and logins.
 **Still to do:** check it on the preview after the next deploy, with a real email address.
 
 **Cost:** $0.
+
+## 2027-01-01: Weak spots on the saved rota
+
+**What we did:** the demo could find weak spots, but the real rota couldn't. Now each week has a "Find weak spots" button. It tries each person being out on each day they still have to work, and marks every name with what would happen. It lists the gaps, and the training that would clear the most of them. It only tests: nothing is sent or saved, and the rota never changes. This step didn't need the `aws-amplify` skill, and there are no new packages.
+
+**What's different from the demo:**
+
+- Shifts that have started aren't tested, and places that are empty already aren't blamed on anyone.
+- Several people can share a shift, so a gap is listed once, with everyone it's about.
+- Training names the skill first, then everyone who could learn it.
+
+**What went wrong and how we fixed it:**
+
+- With 150 people there are over 700 tests, and searching for each one was slow. In most of them one person can simply take the shift, so it checks for that first, which takes under a millisecond.
+- Working out the training froze the page for about a second for a team that size. It did the same work again for every person. Now it does it once, which takes about a tenth of a second at most.
+- We also tried a change to the solver to speed up the hard tests. It gave the same answers on 35,000 random rotas but saved no time, so we took it out.
+- An older browser test failed when the computer was very busy. It reloaded the page while the last change was still saving. The app was fine, and the test now waits.
+
+**How we checked it:** the quick check gives the same answer as the full search on 500 random rotas, and the training matches a full re-test for 150 random teams. A browser test finds a weak spot on a saved rota, opens it, and checks that nothing was sent and an earlier change can still be undone. All 307 logic and backend tests and 83 browser tests pass.
+
+**Cost:** $0.
+
+## 2027-01-02: The week always fits the screen
+
+**What went wrong:** one 1-hour shift made the whole rota scroll sideways. Every hour was made wide enough for the shortest shift to show its skill, times and a name.
+
+**How we fixed it:** on a wide screen, the week now always fits. A short shift grows taller instead, with its words on more lines. Only a very short one cuts them off, and hovering over it or opening it shows the rest. The pages a manager uses are also wider, so there's less empty space at the sides, and the bars are taller with bigger text. Phones work as before. No Amplify change was needed.
+
+**Cost:** $0.

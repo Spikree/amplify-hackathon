@@ -22,7 +22,7 @@ import { list } from "@/rota/week";
 import type { StressResult } from "@/solver/stress";
 import type { Id } from "@/solver/types";
 import { OutDialog } from "./OutDialog";
-import { dayOfCase, StressCaseDetail, StressPanel } from "./StressPanel";
+import { dayOfCase, StressCase, StressResults } from "./StressResults";
 import { useDemo } from "./useDemo";
 import { useStress } from "./useStress";
 import { ratingKey, WeekGrid } from "./WeekGrid";
@@ -137,15 +137,15 @@ export function Demo() {
             {run.status === "running" ? "Testing the week" : "Test finished"}
           </p>
           {playing ? (
-            <StressCaseDetail
+            <StressCase
               key={`${playing.result.case.staffId}-${playing.result.case.dayKey}`}
-              run={run}
+              session={run.session}
               result={playing.result}
               settled={playing.settled}
               onBack={() => setPlaying(undefined)}
             />
           ) : (
-            <StressPanel
+            <StressResults
               run={run}
               stale={stress.stale}
               onCancel={stress.cancel}

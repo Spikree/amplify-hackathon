@@ -94,7 +94,7 @@ function canKeep({ shiftId, to }: Change, input: SolveInput) {
   });
 }
 
-function scoreOf(changes: Change[], uncovered: Id[], input: SolveInput): Score {
+export function scoreOf(changes: Change[], uncovered: Id[], input: SolveInput): Score {
   const resorts = lastResorts(input);
   const gains = changes.map(({ shiftId, to }) => ({
     shift: input.shifts.find(({ id }) => id === shiftId)!,

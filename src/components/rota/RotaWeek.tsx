@@ -93,7 +93,7 @@ export function RotaWeek({
   onDay: setDay,
   shifts,
   now: time,
-  outButton,
+  buttons,
   onOut,
   onFindCover,
   absences,
@@ -112,7 +112,8 @@ export function RotaWeek({
   /** This week's shifts, and the weeks on either side. */
   shifts: RotaShift[];
   now: number;
-  outButton: ReactNode;
+  /** Go in the header, before "Add shifts". */
+  buttons: ReactNode;
   /** Someone on one of these places is out. */
   onOut: (placeIds: Id[]) => void;
   /** These places need someone: they're empty, or whoever is on them can't work then. */
@@ -343,7 +344,7 @@ export function RotaWeek({
   return (
     <>
       <WeekHeader week={week} thisWeek={thisWeek}>
-        {outButton}
+        {buttons}
         {!over && team.skills.length > 0 && (
           <Button onClick={() => openForm({ start: { days: [day] } })}>
             <Plus />

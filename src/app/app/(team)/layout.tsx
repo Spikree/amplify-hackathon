@@ -6,7 +6,7 @@ import { requireTeam } from "@/server/team";
 
 export default function Layout({ children }: LayoutProps<"/app">) {
   return (
-    <div className="[--wrap:75rem]">
+    <div className="[--wrap:100rem]">
       <Suspense fallback={<div className="h-27 border-b md:h-17" />}>
         <Header />
       </Suspense>

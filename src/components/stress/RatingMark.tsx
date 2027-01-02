@@ -17,3 +17,27 @@ export function RatingMark({ rating }: { rating: StressRating }) {
     </span>
   );
 }
+
+/** What the marks on the chart mean. */
+export const HowToReadRatings = () => (
+  <>
+    <h2 className="text-heading">What if one person was out?</h2>
+    <p className="max-w-[46rem] pt-1 text-muted-foreground">
+      Each name shows what would happen if they couldn’t come in that day. A weak spot is a gap in the rota, not in
+      the person.
+    </p>
+    <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-3 text-sm font-medium">
+      {(["safe", "fragile", "breaks"] as const).map((rating) => (
+        <li key={rating} className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`grid size-6 place-items-center rounded-full font-bold ${ratings[rating].colour}`}
+          >
+            {ratings[rating].sign}
+          </span>
+          {ratings[rating].words}
+        </li>
+      ))}
+    </ul>
+  </>
+);

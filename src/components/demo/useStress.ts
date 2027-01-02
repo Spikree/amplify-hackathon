@@ -8,6 +8,7 @@ import {
   isWeak,
   rankTraining,
   rate,
+  resultOf,
   stressBase,
   stressCases,
   trainings,
@@ -62,10 +63,9 @@ export function useStress(current: Session) {
 
     const results: StressResult[] = [];
     workers.solveAll(
-      cases.map((item) => caseInput(base, item)),
+      cases.map((item) => () => caseInput(base, item)),
       (index, result) => {
-        const { best: repair, blockers } = result;
-        results.push({ case: cases[index], rating: rate(result), repair, blockers });
+        results.push(resultOf(cases[index], base.shifts, result));
         setRun((run) => run && { ...run, results: [...results] });
       },
       () => tryTraining(results.filter(isWeak)),
@@ -80,7 +80,7 @@ export function useStress(current: Session) {
       workers!.solveAll(
         options.flatMap((option) => {
           const trained = withTraining(base, option);
-          return weak.map((item) => caseInput(trained, item.case));
+          return weak.map((item) => () => caseInput(trained, item.case));
         }),
         (index, result) => {
           after[Math.floor(index / weak.length)][index % weak.length] = rate(result);

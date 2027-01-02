@@ -135,7 +135,10 @@ export function solverInput({
   team: RotaTeam;
   /** Every week with a shift to cover, and the weeks on either side. */
   shifts: RotaShift[];
-  repair: Pick<OpenRepair, "out" | "answers" | "covers"> & { wanted: Pick<Wanted, "shiftId">[] };
+  repair: Pick<OpenRepair, "answers" | "covers"> & {
+    out: Pick<Absence, "staffId" | "range">[];
+    wanted: Pick<Wanted, "shiftId">[];
+  };
   now: number;
 }): SolveInput {
   const owner = new Map(shifts.map(({ id, staffId }) => [id, staffId]));

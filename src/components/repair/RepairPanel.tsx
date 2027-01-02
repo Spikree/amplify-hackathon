@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { Names } from "@/components/team/ShowMore";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -28,13 +27,12 @@ import {
   giveUpWords,
   limitWords,
   swapWords,
-  together,
-  whyNobody,
   whyThem,
   type Voice,
 } from "@/repair/words";
 import { list } from "@/rota/week";
 import type { Id, Repair } from "@/solver/types";
+import { WhyNobody } from "./WhyNobody";
 
 /** What a manager can do here. */
 export type Act = (
@@ -103,13 +101,6 @@ export function RepairPanel({
   const waiting = calls.filter(({ toAsk }) => toAsk.length).length;
   const ready = readyToApply(arranging) && !busy;
   const open = repair.uncoveredShiftIds;
-  /** Shifts that nobody can cover for the same reasons are only explained once. */
-  const gaps = together(
-    voice,
-    open.map((shiftId) => ({ shiftId, reasons: whyNobody(voice, blockers, shiftId) })),
-    ({ shiftId }) => shiftId,
-    ({ reasons }) => JSON.stringify(reasons),
-  );
   const givenUp = givenUpIn(repair, comesOff);
   const giveUp = giveUpWords(voice, givenUp, repair.changes);
   const people = repair.score.peopleChanged;
@@ -195,22 +186,7 @@ export function RepairPanel({
         </fieldset>
       )}
 
-      {gaps.map((same) => (
-        <div key={same[0].shiftId}>
-          <h3 className="font-semibold wrap-anywhere">
-            Still open: {list(voice.shiftNames(same.map(({ shiftId }) => shiftId)))}
-          </h3>
-          <ul className="mt-2 rounded-2xl bg-background px-4 py-1 leading-snug wrap-anywhere empty:hidden">
-            {same[0].reasons.map(({ why, names }) => (
-              <li key={why} className="border-b py-2.5 last:border-b-0">
-                <strong className="font-semibold">{why}</strong>
-                {names.length > 0 && ": "}
-                <Names names={names} title={why} count={count(names.length, "person", "people")} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      <WhyNobody voice={voice} shiftIds={open} blockers={blockers} title={(shifts) => `Still open: ${shifts}`} />
 
       {calls.length > 0 && (
         <div>

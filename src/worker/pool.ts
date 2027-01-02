@@ -1,6 +1,9 @@
 import type { SolveInput, SolveResult } from "@/solver/types";
 import type { Done, Job } from "./stress.worker";
 
+/** Only made once a worker is free for it. All of a big team's at once would fill the memory. */
+export type MakeInput = () => SolveInput;
+
 /** Enough to be quick, while always leaving one core for the page. */
 const MOST_WORKERS = 4;
 
@@ -8,7 +11,7 @@ const MOST_WORKERS = 4;
 export function createPool() {
   const size = Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency || 2) - 1));
   let nextId = 0;
-  let queue: Job[] = [];
+  let queue: { id: number; input: MakeInput }[] = [];
   let waiting = new Map<number, (result: SolveResult) => void>();
   const idle: Worker[] = [];
   const workers = Array.from({ length: size }, () => {
@@ -25,13 +28,16 @@ export function createPool() {
   });
 
   function feed() {
-    while (idle.length > 0 && queue.length > 0) idle.pop()!.postMessage(queue.shift()!);
+    while (idle.length > 0 && queue.length > 0) {
+      const { id, input } = queue.shift()!;
+      idle.pop()!.postMessage({ id, input: input() } satisfies Job);
+    }
   }
 
   return {
     /** Solves every input, in any order. After `cancel`, `onEach` and `onAll` are never called. */
     solveAll(
-      inputs: SolveInput[],
+      inputs: MakeInput[],
       onEach: (index: number, result: SolveResult) => void,
       onAll: () => void,
     ) {

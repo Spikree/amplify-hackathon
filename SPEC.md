@@ -22,7 +22,7 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 | Stage | Contents | Target |
 |---|---|---|
 | **1** | Solver, `/demo`, call panel, event timeline, rota stress test | 2 Jan |
-| **2** | Manager login, saved rotas, staff links, permanent log | 6 Jan |
+| **2** | Manager login, saved rotas, staff links, permanent log, weak spots on a saved rota | 6 Jan |
 | **3** | Cancelled: photo to rota | |
 | **4** | Timed tests with real people, polish | 11 Jan |
 | **5** | Video, article, submission | 14 Jan |
@@ -119,7 +119,7 @@ Every action is recorded with its time, plus **time to cover**: from marking som
 ### Rota stress test
 Finds where the rota would struggle before anyone is off. Build it only after the solver passes its tests.
 
-**What it tests:** for each person and each day they work, pretend they are out for that day and solve it. An overnight shift belongs to the day it starts. The whole week is tested, as if it had not started yet. The real rota never changes.
+**What it tests:** for each person and each day they work, pretend they are out for that day and solve it. An overnight shift belongs to the day it starts. In the demo the whole week is tested, as if it had not started yet. On a saved rota, only the shifts still to come are. The real rota never changes.
 
 | Rating | Meaning |
 |---|---|
@@ -173,6 +173,9 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Someone who is out can still cover at another time.** They're only suggested when nobody else can, and the call list says they're out.
 - **Nobody comes off their own shift without the manager agreeing.** If a repair would leave that shift empty, the choice says so, and changing the rota asks first.
 - **If nobody can cover a shift,** it says why. The manager can leave it as an empty place on the rota.
+- **Finding weak spots on the saved rota** uses the stress test from section 3. Each name on the week shows what would happen without that person, and pressing it shows the fix. It only tests: nothing is saved, and the rota never changes.
+- **Each gap is listed once,** with everyone it's about, because several people can share a shift. Places that are empty already aren't tested, and the page says how many there are.
+- **Training on a saved rota** names the skill, then everyone who could learn it. It counts the weak spots that one more person with that skill would clear.
 - **Empty shifts:** "Find cover" on a place that was never filled works the same way, in the same repair as anyone who is out. "Stop looking" leaves it empty.
 - **There's always a way to find cover.** The line above the rota has a "Find cover" button whenever the problem is a shift nobody can work, or a time with no shift at all. For a time with no shift, the manager checks which skills it needs first. The same button is in the list of everything that needs attention, and on the red or empty shift itself.
 - **A shift turns red when someone is out for it,** and stays red until someone agrees to cover it. If it was left empty, it stays red with a note saying who is out.

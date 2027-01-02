@@ -37,14 +37,14 @@ src/
     types.ts  rules.ts  shareOut.ts  solve.ts  trades.ts  direct.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
   rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
     time.ts  week.ts  edit.ts
-  repair/        pure logic for finding cover: who to call, what to say, and what to ask the solver
-    calls.ts  words.ts  saved.ts  team.ts
+  repair/        pure logic for finding cover and weak spots: who to call, what to say, and what to ask the solver
+    calls.ts  words.ts  saved.ts  team.ts  weakSpots.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
   demo/          fictional cafe data and in-memory store
   server/        database, auth, repair and login limit services
   lib/           Server Actions: auth, team, rota, repairs, me
   app/           demo, app, me, api
-  components/    rota/ is the week, repair/ is finding cover on it, me/ is the staff link
+  components/    rota/ is the week, repair/ is finding cover on it, stress/ is finding weak spots, me/ is the staff link
 migrations/      the database, one file per change
 tests/
 docs/build-log.md
@@ -224,7 +224,7 @@ export type TrainingSuggestion = {
 **Building a case**
 - One case per person per local day on which one of their shifts starts, in the team's time zone.
 - The absence covers that whole day, extended to the end of any shift that starts that day. If a shift from the night before runs into it, the absence starts when that shift ends.
-- Set `now` to before the week's first shift. Keep existing absences and unavailable times. Leave `excludedStaffIds` and `lockedChanges` empty.
+- Set `now` to before the week's first shift. Keep existing absences and unavailable times. Leave `excludedStaffIds` and `lockedChanges` empty. A saved rota differs: see below.
 
 **Rating a result,** in this order:
 1. `provenBest` is false: `unknown`.
@@ -242,10 +242,19 @@ export type TrainingSuggestion = {
 
 **Running it**
 - Use up to 4 workers, and always leave one core free. Each worker solves one case at a time and posts its result, which drives the progress count.
+- Make each case's input only when a worker is free for it. All of a big team's at once would fill the memory.
+- `solveCase()` first checks if one person can simply take every shift. No search could beat that, so it stops there: under 1 ms instead of 20 to 80 ms for a team of 150. A test checks it against `solve()`.
 - Finish the main test and show it before starting training suggestions.
-- Cancel by emptying the queue and ignoring late answers. The workers stay loaded, so another run works offline. Each case has a 1-second limit. Results so far stay on screen, marked incomplete.
+- Cancel by emptying the queue and ignoring late answers. The workers stay loaded, so another run works offline. Each case has a 1-second limit in the demo, and 3 seconds on a saved rota. Results so far stay on screen, marked incomplete.
 - Give each run an ID and ignore messages from older runs.
 - Keep results in memory only. No server route, table or event is needed.
+
+**On a saved rota** (`src/repair/weakSpots.ts`)
+- Test only the shifts that haven't started. Keep the weeks on either side, so the rest between them still counts.
+- Anyone who is out or away comes off those shifts first, so each test is only about one person. Empty places aren't part of any test.
+- Several people can share a shift, so list each gap once, with everyone it's about.
+- Training needs no second run. A weak spot is cleared exactly when one person can take everything in it, so `trainingFor()` checks the rules for that directly. A test compares it with a full re-test for 150 random teams.
+- A small team takes under a second. One of 150 took 9 to 17 seconds on a busy laptop, and the page stays usable.
 
 ## 4. Repair flow
 
@@ -583,7 +592,7 @@ Notes:
 - **Empty shifts** only join a repair when a manager asks for that. Then they have a row in `wanted_shifts`, which goes if the manager stops looking or fills the shift by hand.
 - **Finding cover again:** `wantCover()` also takes a shift with someone on it, but only if they're out or away then. They're marked as out for that shift in the open repair, because whatever marked them before may belong to one that's finished.
 - **Dragging** is our own code on pointer events, in `src/components/rota/Carry.tsx`, with no library. The team list and the chart only mark what each part of them is. A finger also has to scroll the page, so it can only drag names, the handles of a shift that was tapped, and a shift it has held still for 0.3 seconds.
-- **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day.
+- **The rota chart** is the same page on every screen. CSS puts time across a wide one, and down a narrow one that shows a single day. A wide screen always fits the whole week, so a short shift puts its words on more lines. A very short one cuts them off, and shows them all on hover.
 - **Times:** the page sends clock times, and Postgres turns them into moments in the team's time zone, so weeks with a clock change come out right. The time zone can't change once there are shifts or time away.
 - **Size limit:** the data API returns at most 1,000 rows for each list, so a week can hold 1,000 shifts.
 - **Creating a team** adds the team and its first manager together, in one transaction.
@@ -663,7 +672,8 @@ Details and sources are in `docs/build-log.md`.
 |---|---|
 | Rules | Each rule: just inside, exactly on, and just past the limit |
 | Solver | The demo cases, 500 random rotas against brute force, same input gives same output |
-| Stress test | Each rating, an already uncovered shift, a two-shift day, an overnight shift, nobody missing a skill |
+| Stress test | Each rating, an already uncovered shift, a two-shift day, an overnight shift, nobody missing a skill, the quick check against the solver |
+| Weak spots on a saved rota | A week under way, the weeks on either side, someone who is out already, shifts that need several skills, each gap listed once, training against a full re-test |
 | Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
@@ -674,7 +684,7 @@ Details and sources are in `docs/build-log.md`.
 | Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
 | Just asking one person | Agreed exceptions against brute force on 300 random rotas, every offer on 400 passes the server's check, the other rules still hold, a plain yes isn't enough |
 | Swapping shifts | Against trying every pair on 400 random rotas, and agreed swaps against brute force. Both halves agreed, only one, one person changing their mind, either shift changed by hand |
-| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
+| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run, and see that a saved rota hasn't changed. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
 
 ## 12. Rules for the coding agent
 

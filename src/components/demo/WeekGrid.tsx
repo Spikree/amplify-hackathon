@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Steps } from "@/components/repair/Steps";
+import { HowToReadRatings, ratings as ratingLooks } from "@/components/stress/RatingMark";
 import { Button } from "@/components/ui/button";
 import { dayOf, dayRange, days, shifts, skillOf, team } from "@/demo/data";
 import { comesOff, personById, type Session } from "@/demo/session";
@@ -10,7 +11,6 @@ import { list } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
 import type { StressRating } from "@/solver/stress";
 import type { Change, Id, Shift } from "@/solver/types";
-import { ratings as ratingLooks } from "./RatingMark";
 
 const skillColour: Record<Id, string> = {
   keys: "bg-shift-yellow",
@@ -95,7 +95,13 @@ export function WeekGrid({
 
   return (
     <div>
-      {rated ? <HowToReadRatings /> : <Story session={session} settled={settled} />}
+      {rated ? (
+        <div className="pb-5">
+          <HowToReadRatings />
+        </div>
+      ) : (
+        <Story session={session} settled={settled} />
+      )}
 
       <div className="flex gap-1 pb-3 lg:hidden" role="group" aria-label="Day to show">
         {week.map(({ name, day, today }) => {
@@ -248,31 +254,6 @@ export function WeekGrid({
 
 /** Someone's result covers every shift they start that day. */
 export const ratingKey = (staffId: Id | undefined, day: number) => `${staffId} ${days[day]}`;
-
-function HowToReadRatings() {
-  return (
-    <div className="pb-5">
-      <p className="text-heading">What if one person was out?</p>
-      <p className="max-w-[46rem] pt-1 text-muted-foreground">
-        Each name shows what would happen if they couldn’t come in that day. A weak spot is a gap in
-        the rota, not in the person.
-      </p>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-3 text-sm font-medium">
-        {(["safe", "fragile", "breaks"] as const).map((rating) => (
-          <li key={rating} className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={`grid size-6 place-items-center rounded-full font-bold ${ratingLooks[rating].colour}`}
-            >
-              {ratingLooks[rating].sign}
-            </span>
-            {ratingLooks[rating].words}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /** Who is working a shift. When someone new covers it, their name slides in over the gap. */
 function NameTag({

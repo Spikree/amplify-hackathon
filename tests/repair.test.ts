@@ -159,7 +159,7 @@ describe("what the solver is asked", () => {
       team: team(...staff),
       shifts: [...shifts, { ...shifts[1], id: "empty", staffId: null, ...range(57, 65) }],
       repair: {
-        out: [{ id: "a", staffId: "ana", range: range(0, 48) }],
+        out: [{ staffId: "ana", range: range(0, 48) }],
         wanted: wanted.map((shiftId) => ({ shiftId })),
         answers,
         covers,
@@ -204,7 +204,7 @@ describe("what the solver is asked", () => {
         team: team(...people),
         shifts: [...shifts, { ...own, staffId }],
         repair: {
-          out: [{ id: "a", staffId: "ana", range: range(9, 17) }],
+          out: [{ staffId: "ana", range: range(9, 17) }],
           wanted: [],
           answers: withAnswer([], "ben", [{ shiftId: "mon", givesUp }], "yes"),
           covers: {},
@@ -262,7 +262,7 @@ describe("what the solver is asked", () => {
         solverInput({
           team: team(person("ana", { skillIds: both }), person("ben"), ...staff),
           shifts: places,
-          repair: { out: [{ id: "a", staffId: out, range: range(0, 24) }], wanted: [], answers: [], covers: {} },
+          repair: { out: [{ staffId: out, range: range(0, 24) }], wanted: [], answers: [], covers: {} },
           now: at(0),
         }),
         noClock,

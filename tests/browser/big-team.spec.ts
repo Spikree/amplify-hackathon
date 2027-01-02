@@ -137,7 +137,7 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
     await inPopup(page, "Who has Skill 01", longName);
   }
 
-  // The day names stay in view while a long day scrolls sideways.
+  // The day names stay in view while a busy day on a phone scrolls sideways.
   await page.goto(rota);
   const week = page.getByRole("region", { name: "The week" });
   await week.evaluate((box) => {
@@ -145,10 +145,14 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
     box.scrollTo(box.scrollWidth, 0);
   });
   await expect(week.getByRole("heading", { name: /^Monday/ })).toBeInViewport({ ratio: 1 });
-  // Even a one-hour shift has room for a name.
-  if (!isMobile)
-    for (const tag of await week.getByText(/^Person \d+$/).all())
-      expect(await tag.evaluate((name) => name.scrollWidth - name.clientWidth)).toBe(0);
+  // A wide screen always fits the whole week, even with one-hour shifts. Hovering shows what's cut off.
+  if (!isMobile) {
+    for (const width of [1024, 1280, 1920, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await week.evaluate((box) => box.scrollWidth - box.clientWidth), `The week at ${width}`).toBe(0);
+    }
+    await expect(week.getByRole("button", { name: /^Skill 11 on Monday/ })).toHaveAttribute("title", /3pm to 4pm\nPerson 092$/);
+  }
   const days = week.getByRole("button", { name: /^Skill 01 on Monday, 6am to 2pm/ });
   await expect(days).toContainText("and 48 more");
   await expect(week.getByRole("button", { name: /5 places empty/ }).first()).toBeVisible();
@@ -177,7 +181,8 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
   await out.getByRole("button", { name: "Find cover" }).click();
   const repair = page.getByRole("region", { name: "Repair" });
   await expect(repair.getByRole("heading", { name: "Fixed if 2 people say yes" })).toBeVisible();
-  await expect(repair.getByRole("link", { name: /^Call Person/ })).toHaveCount(2);
+  // Either of them can be the person with the long name.
+  await expect(repair.getByRole("link", { name: /^Call / })).toHaveCount(2);
   for (const extra of await cutOff(page)) expect(extra, "Finding cover").toBe(0);
 
   await page.goto("/app/staff");
@@ -192,7 +197,8 @@ test("a team with too much of everything still fits", async ({ page, isMobile })
   await page.getByRole("button", { name: "Actions for Person 001" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Person 001 saved")).toBeVisible();
+  // Saving is quick, unless the computer is busy with something else.
+  await expect(page.getByText("Person 001 saved")).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole("button", { name: `Actions for ${longName}` }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();

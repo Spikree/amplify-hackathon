@@ -11,9 +11,12 @@ export const metadata: Metadata = { title: "Settings | Covered" };
 
 export default function Page() {
   return (
-    <Suspense fallback={<Loading title="Settings" />}>
-      <Settings />
-    </Suspense>
+    // The forms are narrow, so a quarter of the spare space goes on their left.
+    <div className="ml-[max(0px,(100%-48rem)/4)] max-w-3xl">
+      <Suspense fallback={<Loading title="Settings" />}>
+        <Settings />
+      </Suspense>
+    </div>
   );
 }
 
@@ -22,13 +25,13 @@ async function Settings() {
   return (
     <>
       <PageHeader title="Settings" description="Repairs always follow these limits." />
-      <Tray className="max-w-3xl">
+      <Tray>
         <TeamForm team={team} zones={Intl.supportedValuesOf("timeZone")} />
       </Tray>
       <Tray
         title="Opening hours"
         note="The rota tells you if nobody is working while you’re open."
-        className="mt-6 max-w-3xl"
+        className="mt-6"
       >
         <OpeningHoursForm hours={team.opening_hours} />
       </Tray>

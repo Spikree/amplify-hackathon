@@ -1,14 +1,16 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { WeekChart, type Swap } from "@/components/rota/WeekChart";
+import { WeekAndPanel } from "@/components/rota/WeekAndPanel";
+import { WeekChart } from "@/components/rota/WeekChart";
 import { Button } from "@/components/ui/button";
-import { chosenRepair, givenUpIn, isIn } from "@/repair/calls";
+import { chosenRepair } from "@/repair/calls";
 import { whoIsOut, type Absence, type LeftEmpty, type OpenRepair } from "@/repair/saved";
-import { answersSoFar, changeWords, needWords, replyWords, teamVoice } from "@/repair/team";
-import { fixWords, inOrder, together } from "@/repair/words";
-import { list, placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
+import { answersSoFar, needWords, replyWords, teamVoice } from "@/repair/team";
+import { fixWords } from "@/repair/words";
+import { placeShifts, type RotaShift, type RotaTeam } from "@/rota/week";
 import { overlaps } from "@/solver/rules";
 import type { Id } from "@/solver/types";
 import { CallOff, emptyShifts, NeedList, peopleOut, type Need } from "./CallOff";
+import { comesOffIn, pictureOf } from "./picture";
 import { RepairPanel } from "./RepairPanel";
 import { Steps } from "./Steps";
 import { useRedFirst } from "./useRedFirst";
@@ -53,7 +55,7 @@ export function RepairWeek({
 }) {
   const placed = useMemo(() => placeShifts(shifts, week, team.zone), [shifts, week, team.zone]);
   const voice = useMemo(() => teamVoice(team, week, placed), [team, week, placed]);
-  const { nameOf, shiftNames } = voice;
+  const { nameOf } = voice;
   const { arranging, calls, answers, opened, applying, act, undoAnswer } = useRepair({
     team,
     shifts,
@@ -65,34 +67,16 @@ export function RepairWeek({
   const fix = redIsOver ? chosenRepair(arranging) : undefined;
 
   const own = placed.filter((shift) => shift.week === week);
-  const byId = new Map(placed.map((shift) => [shift.id, shift]));
-  /** The same cover on several days is one step. */
-  const steps = together(
-    voice,
-    fix ? inOrder(fix, (id) => byId.get(id)?.start ?? 0) : [],
-    ({ shiftId }) => shiftId,
-    ({ from, to }) => `${from} ${to}`,
-  );
-  const nameIfAny = (staffId: Id | null) => (staffId ? nameOf(staffId) : undefined);
   const outs = whoIsOut(own, absences, left);
-  const wasOn = (id: Id) => byId.get(id)?.staffId ?? outs.get(id)?.[0].staffId ?? null;
-  const swaps = new Map<Id, Swap>(opened.map((id) => [id, { was: nameIfAny(wasOn(id)), open: true }]));
-  steps.forEach((same, i) =>
-    same.forEach((change) =>
-      swaps.set(change.shiftId, {
-        was: nameIfAny(change.from),
-        now: nameOf(change.to),
-        step: i + 1,
-        open: opened.includes(change.shiftId),
-        agreed: isIn(arranging.agreed)(change),
-      }),
-    ),
-  );
+  const { swaps, steps } = pictureOf({
+    voice,
+    shifts: placed,
+    opened,
+    wasOn: (id) => placed.find((shift) => shift.id === id)?.staffId ?? outs.get(id)?.[0].staffId ?? null,
+    fix,
+    agreed: arranging.agreed,
+  });
   const answered = answersSoFar(answers);
-  /** Nobody comes off a shift that was already open. */
-  const comesOff = (id: Id) => (opened.includes(id) ? undefined : byId.get(id)?.staffId);
-  const givenUp = new Map(fix && givenUpIn(fix, comesOff).map(({ shiftId, staffId }) => [shiftId, staffId]));
-  givenUp.forEach((staffId, shiftId) => swaps.set(shiftId, { was: nameOf(staffId) }));
 
   // They might still be marked as out from before. Coming in after all has to clear that too.
   const stillOut = absences.filter(({ staffId, range }) =>
@@ -114,95 +98,84 @@ export function RepairWeek({
   return (
     <>
       {header}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-6">
-        <div className="px-1 pb-2">
-          <h2 className="text-heading wrap-anywhere">
-            {needWords(repair, nameOf, team.skills, team.zone)}
-            {fix &&
-              (fix.changes.length === 0
-                ? fix.uncoveredShiftIds.length > 0 && " Nobody can cover."
-                : fix.uncoveredShiftIds.length > 0
-                  ? " Here’s what can be fixed:"
-                  : " Here’s the fix:")}
-          </h2>
-          {fix && (
-            <Steps
-              lines={steps.map((same) => ({ shiftId: same[0].shiftId, text: changeWords(voice, same) }))}
-              empty={together(voice, fix.uncoveredShiftIds, (id) => id, (id) => givenUp.get(id) ?? "").map((ids) => {
-                const from = givenUp.get(ids[0]);
-                const names = list(shiftNames(ids));
-                return {
-                  shiftId: ids[0],
-                  text: from ? `${nameOf(from)} comes off ${names}, and nobody takes it.` : `Still empty: ${names}.`,
-                };
-              })}
-            />
-          )}
-        </div>
+      <WeekAndPanel
+        label="Repair"
+        words={
+          <>
+            <h2 className="text-heading wrap-anywhere">
+              {needWords(repair, nameOf, team.skills, team.zone)}
+              {fix &&
+                (fix.changes.length === 0
+                  ? fix.uncoveredShiftIds.length > 0 && " Nobody can cover."
+                  : fix.uncoveredShiftIds.length > 0
+                    ? " Here’s what can be fixed:"
+                    : " Here’s the fix:")}
+            </h2>
+            {fix && <Steps {...steps} />}
+          </>
+        }
+        panel={
+          <>
+            <p role="status" className="sr-only">
+              {fix && !arranging.planning ? fixWords(fix) : "Working out who can cover"}
+            </p>
+            {fix ? (
+              <RepairPanel
+                arranging={arranging}
+                calls={calls}
+                voice={voice}
+                contactOf={(id) => ({
+                  ...(contacts[id] ?? { phone: null, email: null }),
+                  canAsk: team.staff.some((person) => person.id === id && person.canAsk),
+                  isOut: repair.out.some(({ staffId }) => staffId === id),
+                })}
+                comesOff={comesOffIn(placed, opened)}
+                act={act}
+                busy={applying}
+              />
+            ) : (
+              <p className="text-heading">Working out who can cover.</p>
+            )}
 
-        <section
-          aria-label="Repair"
-          className="flex min-w-0 flex-col gap-6 rounded-3xl bg-muted p-5 sm:p-6 xl:sticky xl:top-21 xl:row-span-2 xl:max-h-[calc(100svh-6.5rem)] xl:overflow-y-auto"
-        >
-          <p role="status" className="sr-only">
-            {fix && !arranging.planning ? fixWords(fix) : "Working out who can cover"}
-          </p>
-          {fix ? (
-            <RepairPanel
-              arranging={arranging}
-              calls={calls}
-              voice={voice}
-              contactOf={(id) => ({
-                ...(contacts[id] ?? { phone: null, email: null }),
-                canAsk: team.staff.some((person) => person.id === id && person.canAsk),
-                isOut: repair.out.some(({ staffId }) => staffId === id),
-              })}
-              comesOff={comesOff}
-              act={act}
-              busy={applying}
-            />
-          ) : (
-            <p className="text-heading">Working out who can cover.</p>
-          )}
-
-          {answered.length > 0 && (
-            <details className="border-t pt-4">
-              <summary className="cursor-pointer rounded-lg py-1 font-semibold">
-                Answers so far ({answered.length})
-              </summary>
-              <ul className="pt-2">
-                {answered.map(({ staffId, reply }) => (
-                  <li key={staffId + reply} className="flex items-center justify-between gap-3 border-t py-1 first:border-t-0">
-                    <span className="min-w-0 wrap-anywhere">
-                      {nameOf(staffId)} {replyWords[reply]}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Undo: ${nameOf(staffId)} ${replyWords[reply]}`}
-                      onClick={() => undoAnswer(staffId, reply)}
-                    >
-                      Undo
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {[
-            { title: "Who’s out", needs: people },
-            { title: "Empty shifts", needs: empty },
-          ].map(
-            ({ title, needs }) =>
-              needs.length > 0 && (
-                <div key={title} className="border-t pt-4">
-                  <h3 className="py-1 font-semibold">{title}</h3>
-                  <NeedList needs={needs} onPick={(need) => setStopping([need])} />
-                </div>
-              ),
-          )}
-        </section>
-
+            {answered.length > 0 && (
+              <details className="border-t pt-4">
+                <summary className="cursor-pointer rounded-lg py-1 font-semibold">
+                  Answers so far ({answered.length})
+                </summary>
+                <ul className="pt-2">
+                  {answered.map(({ staffId, reply }) => (
+                    <li key={staffId + reply} className="flex items-center justify-between gap-3 border-t py-1 first:border-t-0">
+                      <span className="min-w-0 wrap-anywhere">
+                        {nameOf(staffId)} {replyWords[reply]}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Undo: ${nameOf(staffId)} ${replyWords[reply]}`}
+                        onClick={() => undoAnswer(staffId, reply)}
+                      >
+                        Undo
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {[
+              { title: "Who’s out", needs: people },
+              { title: "Empty shifts", needs: empty },
+            ].map(
+              ({ title, needs }) =>
+                needs.length > 0 && (
+                  <div key={title} className="border-t pt-4">
+                    <h3 className="py-1 font-semibold">{title}</h3>
+                    <NeedList needs={needs} onPick={(need) => setStopping([need])} />
+                  </div>
+                ),
+            )}
+          </>
+        }
+      >
         <WeekChart
           team={team}
           week={week}
@@ -213,7 +186,7 @@ export function RepairWeek({
           onDay={onDay}
           repair={{ swaps, settled: fix !== undefined, onShift: pressShift }}
         />
-      </div>
+      </WeekAndPanel>
       {stopping && (
         <CallOff
           title={stopping.length > 1 ? pressed : undefined}

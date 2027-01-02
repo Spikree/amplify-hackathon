@@ -1,14 +1,15 @@
 "use client";
 
-import { Pencil, UserRoundX } from "lucide-react";
+import { Pencil, ShieldAlert, UserRoundX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { Activity, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { CallOff, emptyShifts, peopleOut, type Need } from "@/components/repair/CallOff";
 import { OutDialog } from "@/components/repair/OutDialog";
 import { OutNotice } from "@/components/repair/OutNotice";
 import { RepairWeek, type Open } from "@/components/repair/RepairWeek";
+import { FindWeakSpots } from "@/components/stress/FindWeakSpots";
 import { Problem } from "@/components/team/parts";
 import { tryChange, useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,10 @@ export function RotaPage({
       router.refresh();
     });
 
+  const [testing, setTesting] = useState(false);
+  /** Someone is on a shift this week that hasn't started, so there's something to test. */
+  const canTest = shifts.some((shift) => shift.week === week && shift.start > now && shift.staffId);
+
   const outButton = week >= thisWeek && shifts.length > 0 && (
     <Button variant="secondary" onClick={() => setMarking({})}>
       <UserRoundX /> Someone’s out
@@ -94,50 +99,86 @@ export function RotaPage({
   );
   return (
     <>
-      {open && !byHand && weeksOf(open.repair, team.zone).includes(week) ? (
-        <RepairWeek
+      {testing && (
+        <FindWeakSpots
           team={team}
           week={week}
           shifts={shifts}
           now={now}
+          covers={open?.repair.covers}
+          absences={absences}
+          left={leftEmpty}
           today={today}
           day={day}
           onDay={setDay}
-          open={open}
-          absences={absences}
-          left={leftEmpty}
-          header={
-            <WeekHeader week={week} thisWeek={thisWeek}>
-              {outButton}
-              <Button variant="secondary" onClick={() => setByHand(true)}>
-                <Pencil /> Edit by hand
-              </Button>
-            </WeekHeader>
-          }
-        />
-      ) : (
-        <RotaWeek
-          team={team}
-          week={week}
-          thisWeek={thisWeek}
-          today={today}
-          day={day}
-          onDay={setDay}
-          shifts={shifts}
-          now={now}
-          outButton={outButton}
-          onOut={(among) => setMarking({ among })}
-          onFindCover={findCover}
-          absences={absences}
-          left={leftEmpty}
-          onNeed={setComing}
-          notice={
-            open && (
-              <StillLooking team={team} week={week} left={left} repair={open.repair} onBack={showRepair} />
-            )
-          }
+          onBack={() => setTesting(false)}
         />
       )}
+      {/* Only hidden while it's tested, so what was changed can still be undone afterwards. */}
+      <Activity mode={testing ? "hidden" : "visible"}>
+        {open && !byHand && weeksOf(open.repair, team.zone).includes(week) ? (
+          <RepairWeek
+            team={team}
+            week={week}
+            shifts={shifts}
+            now={now}
+            today={today}
+            day={day}
+            onDay={setDay}
+            open={open}
+            absences={absences}
+            left={leftEmpty}
+            header={
+              <WeekHeader week={week} thisWeek={thisWeek}>
+                {outButton}
+                <Button variant="secondary" onClick={() => setByHand(true)}>
+                  <Pencil /> Edit by hand
+                </Button>
+              </WeekHeader>
+            }
+          />
+        ) : (
+          <RotaWeek
+            team={team}
+            week={week}
+            thisWeek={thisWeek}
+            today={today}
+            day={day}
+            onDay={setDay}
+            shifts={shifts}
+            now={now}
+            buttons={
+              // On a phone these go last, which leaves room for "Add" beside the arrows.
+              <div className="contents max-sm:*:order-last">
+                {outButton}
+                {canTest && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setTesting(true);
+                      window.scrollTo({ top: 0 });
+                    }}
+                  >
+                    <ShieldAlert />
+                    <span className="max-sm:hidden">Find weak spots</span>
+                    <span className="sm:hidden">Weak spots</span>
+                  </Button>
+                )}
+              </div>
+            }
+            onOut={(among) => setMarking({ among })}
+            onFindCover={findCover}
+            absences={absences}
+            left={leftEmpty}
+            onNeed={setComing}
+            notice={
+              open && (
+                <StillLooking team={team} week={week} left={left} repair={open.repair} onBack={showRepair} />
+              )
+            }
+          />
+        )}
+      </Activity>
       {coming && (
         <CallOff
           needs={[coming]}

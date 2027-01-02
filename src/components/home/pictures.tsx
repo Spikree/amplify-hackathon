@@ -1,7 +1,7 @@
 import { Check, LockKeyhole, X } from "lucide-react";
 import Image from "next/image";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
-import { RatingMark } from "@/components/demo/RatingMark";
+import { RatingMark } from "@/components/stress/RatingMark";
 import { people } from "./friday";
 
 /**

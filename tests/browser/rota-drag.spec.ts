@@ -253,6 +253,8 @@ test("puts someone on several shifts by picking their name", async ({ page, isMo
   await expect(page.getByRole("dialog", { name: "Change shift" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The answer seen above might have been to an earlier change.
+  await expect(page.getByText("Saving…")).toHaveCount(0);
   await page.reload();
   await show("Tue");
   await expect(shift(page, "Till on Tuesday, 9am to 5pm Ana Ben")).toBeVisible();
