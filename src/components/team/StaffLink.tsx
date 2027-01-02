@@ -1,6 +1,7 @@
-import { Copy, Share2 } from "lucide-react";
+import { Copy, ExternalLink, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { makeStaffLink, turnOffStaffLink } from "@/lib/team";
 import { dayAt, dayWords } from "@/rota/time";
 import type { Person, Team } from "@/server/team";
 import { Problem, TextField } from "./parts";
@@ -18,15 +18,16 @@ import { useSave } from "./useSave";
 
 /** Makes, replaces or turns off the private link that shows someone their own shifts. */
 export function StaffLink({ person, team, onClose }: { person: Person; team: Team; onClose: () => void }) {
+  const { actions, address, isDemo } = useApp();
   const { busy, problem, save } = useSave();
   const [link, setLink] = useState("");
   const name = person.display_name;
   const madeAt = person.link_made_at;
   const make = () =>
     save(
-      () => makeStaffLink(person.id),
+      () => actions.makeStaffLink(person.id),
       // The secret goes after a #, which browsers never send to a server.
-      ({ token }) => setLink(`${window.location.origin}/me#${token}`),
+      ({ token }) => setLink(`${window.location.origin}${address("/me")}#${token}`),
     );
 
   const copy = () =>
@@ -36,7 +37,7 @@ export function StaffLink({ person, team, onClose }: { person: Person; team: Tea
     );
   const share = { title: `Your shifts at ${team.name}`, url: link };
   // Mostly phones. It opens their own list of apps, so the link doesn't go through us.
-  const canShare = Boolean(link) && Boolean(navigator.canShare?.(share));
+  const canShare = !isDemo && Boolean(link) && Boolean(navigator.canShare?.(share));
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -45,7 +46,9 @@ export function StaffLink({ person, team, onClose }: { person: Person; team: Tea
           <DialogTitle className="pr-10 wrap-anywhere">{link ? `Send this link to ${name}` : `${name}’s link`}</DialogTitle>
           <DialogDescription>
             {link
-              ? "We won’t show it again, so send it now. Only send it to them: anyone who has it can see their shifts."
+              ? isDemo
+                ? "You’d send this to them, and it would open on their phone. The demo’s links only work in this browser, so open it yourself."
+                : "We won’t show it again, so send it now. Only send it to them: anyone who has it can see their shifts."
               : madeAt
                 ? `They’ve had one since ${dayWords(dayAt(Date.parse(madeAt), team.timezone))}. We can’t show it again. If it’s lost, a new one replaces it, and the old one stops working.`
                 : "It shows them their own shifts on their phone, with no account. They can’t change anything, or see anyone else’s shifts or number."}
@@ -58,6 +61,13 @@ export function StaffLink({ person, team, onClose }: { person: Person; team: Tea
         <DialogFooter>
           {link ? (
             <>
+              {isDemo && (
+                <Button asChild variant="secondary">
+                  <a href={link} target="_blank">
+                    <ExternalLink /> Open link
+                  </a>
+                </Button>
+              )}
               {canShare && (
                 <Button
                   variant="secondary"
@@ -79,7 +89,7 @@ export function StaffLink({ person, team, onClose }: { person: Person; team: Tea
                   disabled={busy}
                   onClick={() =>
                     save(
-                      () => turnOffStaffLink(person.id),
+                      () => actions.turnOffStaffLink(person.id),
                       () => {
                         toast.success(`${name}’s link is off`);
                         onClose();

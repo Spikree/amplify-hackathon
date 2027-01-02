@@ -3,6 +3,7 @@
 import { Copy, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tray } from "@/components/Tray";
-import { cancelInvite, createInvite, removeManager } from "@/lib/team";
 import type { Invite, TeamManager } from "@/server/team";
 import { Face } from "./Face";
 import { PageHeader } from "./PageHeader";
@@ -40,6 +40,7 @@ export function ManagersTable({
   invites: Invite[];
   you: string;
 }) {
+  const { actions, address } = useApp();
   const { busy, problem, save } = useSave();
   const [link, setLink] = useState("");
   const [removing, setRemoving] = useState<TeamManager | null>(null);
@@ -55,7 +56,7 @@ export function ManagersTable({
         <Button
           disabled={busy}
           onClick={() =>
-            save(createInvite, ({ token }) => setLink(`${window.location.origin}/join#${token}`))
+            save(actions.createInvite, ({ token }) => setLink(`${window.location.origin}${address("/join")}#${token}`))
           }
         >
           <UserPlus /> Invite manager
@@ -126,7 +127,7 @@ export function ManagersTable({
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => save(() => cancelInvite(id), () => toast.success("Invite cancelled"))}
+                  onClick={() => save(() => actions.cancelInvite(id), () => toast.success("Invite cancelled"))}
                 >
                   Cancel
                 </Button>
@@ -172,7 +173,7 @@ export function ManagersTable({
               : "They won’t be able to see this team any more."
           }
           confirm={leaving ? "Leave" : "Remove"}
-          change={() => removeManager(removing.user_id)}
+          change={() => actions.removeManager(removing.user_id)}
           onClose={(done) => {
             if (done && !leaving) toast.success(`${removing.name} removed`);
             setRemoving(null);

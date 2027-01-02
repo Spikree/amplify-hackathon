@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLinkToken } from "@/components/useLinkToken";
-import { getMyShifts, type MyShifts } from "@/lib/me";
+import type { getMyShifts } from "@/lib/me";
+import type { MyShifts } from "@/rota/mine";
 
 /** How often an open page looks for changes, and how long for, so a forgotten tab stops asking. */
 const EVERY = 60_000;
@@ -16,7 +17,7 @@ export type Seen = {
 };
 
 /** The shifts for the link this page was opened with. It looks again whenever they come back to it. */
-export function useMyShifts() {
+export function useMyShifts(getShifts: typeof getMyShifts) {
   const token = useLinkToken();
   const [seen, setSeen] = useState<Seen & { token?: string }>({});
   const [tries, setTries] = useState(0);
@@ -29,7 +30,7 @@ export function useMyShifts() {
     async function look() {
       if (looking) return;
       looking = true;
-      const answer = await getMyShifts(token!).catch(() => undefined);
+      const answer = await getShifts(token!).catch(() => undefined);
       looking = false;
       if (closed) return;
       setSeen((before) => {
@@ -53,7 +54,7 @@ export function useMyShifts() {
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", back);
     };
-  }, [token, tries]);
+  }, [getShifts, token, tries]);
 
   // What's here might be for a link that was open before.
   const now: Seen = seen.token === token ? seen : {};

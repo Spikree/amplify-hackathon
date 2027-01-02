@@ -66,8 +66,8 @@ const rules = [
 
 const promises = [
   {
-    title: "Offering is optional",
-    text: "Staff can say when they’d like extra shifts. Between two equally good choices, the app picks the person who offered.",
+    title: "Being asked is optional",
+    text: "Staff say if it’s OK to ask them about cover. Anyone who hasn’t is only suggested when nobody else could do it.",
   },
   {
     title: "A no only counts once",
@@ -226,11 +226,11 @@ const Gaps = () => (
     <div>
       <h2 className="text-title text-balance">Know which shifts have no backup.</h2>
       <p className="max-w-[28rem] pt-5 text-lg text-pretty text-muted-foreground">
-        Covered tries the week with each person out, one day at a time. The demo’s rota takes 45
-        tests, and 13 of them find a weak spot.
+        Covered tries the week with each person out, one day at a time. On the demo’s rota, 47 tests
+        find 15 weak spots.
       </p>
       <Button asChild variant="secondary" className="mt-8">
-        <Link href="/demo">Test the demo’s rota</Link>
+        <Link href="/demo/rota">Test the demo’s rota</Link>
       </Button>
     </div>
     <Play
@@ -266,7 +266,7 @@ const TryIt = () => (
       <span className="block">Break this rota.</span> It fixes itself.
     </h2>
     <p className="mx-auto max-w-[27rem] pt-6 text-lg text-balance text-muted-foreground">
-      It’s a made-up cafe. No login needed, and nothing you do is saved.
+      It’s a made-up cafe. No login needed, and what you change stays in your browser.
     </p>
     <Actions />
   </section>

@@ -139,24 +139,20 @@ export function FindWeakSpots({
                   : undefined
               }
               unknown={results.filter(({ rating }) => rating === "unknown").length}
-              training={
-                training && {
-                  options: training.map(({ skillId, staffIds, clears }) => ({
-                    key: skillId,
-                    title: `One more person with ${skillName(team, skillId)}`,
-                    note: (
-                      <>
-                        Clears {clears} of {count(spots.length, "weak spot")}. It could be:{" "}
-                        <Names
-                          names={staffIds.map(nameOf)}
-                          title={`Who could learn ${skillName(team, skillId)}`}
-                          count={count(staffIds.length, "person", "people")}
-                        />
-                      </>
-                    ),
-                  })),
-                }
-              }
+              training={training?.map(({ skillId, staffIds, clears }) => ({
+                key: skillId,
+                title: `One more person with ${skillName(team, skillId)}`,
+                note: (
+                  <>
+                    Clears {clears} of {count(spots.length, "weak spot")}. It could be:{" "}
+                    <Names
+                      names={staffIds.map(nameOf)}
+                      title={`Who could learn ${skillName(team, skillId)}`}
+                      count={count(staffIds.length, "person", "people")}
+                    />
+                  </>
+                ),
+              }))}
               spots={spots.map(({ title, rating, results }) => ({
                 key: title,
                 rating,

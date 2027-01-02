@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { MyShifts } from "@/components/me/MyShifts";
 import { SiteHeader } from "@/components/SiteHeader";
+import { getMyShifts } from "@/lib/me";
 
 export const metadata: Metadata = { title: "Your shifts | Covered", robots: { index: false } };
 
@@ -13,7 +14,7 @@ export default function Page() {
     <>
       <SiteHeader links={false} />
       <main className="wrap">
-        <MyShifts />
+        <MyShifts getShifts={getMyShifts} />
       </main>
     </>
   );

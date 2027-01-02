@@ -36,15 +36,16 @@ src/
   solver/        pure logic: no React, database, clock or network
     types.ts  rules.ts  shareOut.ts  solve.ts  trades.ts  direct.ts  reasons.ts  plan.ts  check.ts  bruteForce.ts  stress.ts
   rota/          pure logic for a saved rota: clock times, the chart, what needs attention, what each change does
-    time.ts  week.ts  edit.ts
+    time.ts  week.ts  edit.ts  checks.ts  page.ts  mine.ts
   repair/        pure logic for finding cover and weak spots: who to call, what to say, and what to ask the solver
     calls.ts  words.ts  saved.ts  team.ts  weakSpots.ts
   worker/        thin Web Worker wrapper, and a small pool for the stress test
-  demo/          fictional cafe data and in-memory store
+  demo/          the made-up cafe, kept in the visitor's browser, and everything our server would do with it
   server/        database, auth, repair and login limit services
   lib/           Server Actions: auth, team, rota, repairs, me
   app/           demo, app, me, api
-  components/    rota/ is the week, repair/ is finding cover on it, stress/ is finding weak spots, me/ is the staff link
+  components/    rota/ is the week, repair/ is finding cover on it, stress/ is finding weak spots, me/ is the staff link,
+                 app/ is what every page is part of, demo/ is what only the demo has
 migrations/      the database, one file per change
 tests/
 docs/build-log.md
@@ -204,48 +205,33 @@ A shift someone agreed to past their limits counts as theirs before the search s
 
 ### Stress test
 
-`stress.ts` is pure logic on top of `solve()`. It lists the cases, rates each result and ranks training changes. It never starts workers itself.
+`stress.ts` is pure logic on top of `solve()`. It lists the cases and rates each result. It never starts workers itself.
 
 ```ts
 /** One person out for one local day. */
 export type StressCase = { staffId: Id; dayKey: string; absence: Range };
 export type StressRating = "safe" | "fragile" | "breaks" | "unknown";
 export type StressResult = { case: StressCase; rating: StressRating; repair: Repair; blockers: Blocker[] };
-
-export type TrainingSuggestion = {
-  staffId: Id;
-  skillId: Id;
-  weakSpotsRemoved: number; // fragile or breaks, now safe
-  breaksRemoved: number; // breaks, now safe or fragile
-  unknown: number; // re-tests that hit the time limit
-};
 ```
 
 **Building a case**
 - One case per person per local day on which one of their shifts starts, in the team's time zone.
 - The absence covers that whole day, extended to the end of any shift that starts that day. If a shift from the night before runs into it, the absence starts when that shift ends.
-- Set `now` to before the week's first shift. Keep existing absences and unavailable times. Leave `excludedStaffIds` and `lockedChanges` empty. A saved rota differs: see below.
+- Keep unavailable times. Leave `excludedStaffIds` and `lockedChanges` empty.
 
 **Rating a result,** in this order:
 1. `provenBest` is false: `unknown`.
-2. A shift opened by this absence is still uncovered: `breaks`. Shifts that were already uncovered do not count.
+2. A shift opened by this absence is still uncovered: `breaks`.
 3. `peopleChanged` is 2 or more: `fragile`.
 4. Otherwise: `safe`.
 
 "Breaks" means no repair exists within `maxChainLength`, so the app says so.
 
-**Training suggestions**
-- Try each missing skill on each person, using a copy of the staff list.
-- Re-test only the weak spots. A new skill only adds options, so a safe case stays safe. A test checks this against a full re-run.
-- Use the same time limit for both runs. Skip cases that were unknown the first time.
-- Break ties by staff ID, then skill ID.
-
 **Running it**
 - Use up to 4 workers, and always leave one core free. Each worker solves one case at a time and posts its result, which drives the progress count.
 - Make each case's input only when a worker is free for it. All of a big team's at once would fill the memory.
 - `solveCase()` first checks if one person can simply take every shift. No search could beat that, so it stops there: under 1 ms instead of 20 to 80 ms for a team of 150. A test checks it against `solve()`.
-- Finish the main test and show it before starting training suggestions.
-- Cancel by emptying the queue and ignoring late answers. The workers stay loaded, so another run works offline. Each case has a 1-second limit in the demo, and 3 seconds on a saved rota. Results so far stay on screen, marked incomplete.
+- Cancel by emptying the queue and ignoring late answers. Each case has a 3-second limit. Results so far stay on screen, marked incomplete.
 - Give each run an ID and ignore messages from older runs.
 - Keep results in memory only. No server route, table or event is needed.
 
@@ -615,6 +601,21 @@ Two of them read something for anyone who has a link, with no login. `getMyShift
 
 Every action and route validates its input with a schema, and finds the team from the login or link rather than the request. When one refuses, it returns a message to show, and routes add a code.
 
+### The demo
+
+`/demo` shows the same components as `/app`, so the two can't drift apart. They get their actions, links, clock and workers from `useApp()` in `src/components/app/App.tsx`:
+
+- **`ServerApp`** gives them the Server Actions above.
+- **`DemoApp`** gives them functions with the same names from `src/demo/store.ts`, which change a cafe kept in `localStorage`. Nothing is sent to a server.
+
+How it works:
+- **`src/demo/` does what our server does,** in TypeScript instead of SQL. `team.ts`, `rota.ts` and `repairs.ts` make each change, and `read.ts` gives the pages what the database would.
+- **A rule or message that changes on the server has to change there too.** `tests/backend/demo.test.ts` makes the same random changes to both, and fails if either one says or shows anything different.
+- **Anything both can share is in one place:** `src/rota/checks.ts` has the limits and refusals, `page.ts` what the rota page shows, and `mine.ts` what a staff link shows.
+- **The cafe is made in the browser** by `freshCafe.ts`, at 6am on the Monday of the current week. If its shape changes, raise `SHAPE` in `store.ts`, and anyone with an older copy starts again.
+- **If the browser won't keep anything,** the cafe lasts until the page is closed.
+- **There are no network calls once it has loaded.** Every page is in `/demo/[[...page]]`, links only change the address, and the workers load with the page.
+
 ## 7. Security and privacy
 
 - Managers confirm their email before their first login, with an 8-digit code we email them. Another code sets a new password, which logs out every device. A code works once, for 15 minutes, and three wrong tries use it up.
@@ -671,10 +672,10 @@ Details and sources are in `docs/build-log.md`.
 | Area | Test |
 |---|---|
 | Rules | Each rule: just inside, exactly on, and just past the limit |
-| Solver | The demo cases, 500 random rotas against brute force, same input gives same output |
-| Stress test | Each rating, an already uncovered shift, a two-shift day, an overnight shift, nobody missing a skill, the quick check against the solver |
+| Solver | 500 random rotas against brute force, same input gives same output |
+| Stress test | Each rating, a two-shift day, an overnight shift, the quick check against the solver |
 | Weak spots on a saved rota | A week under way, the weeks on either side, someone who is out already, shifts that need several skills, each gap listed once, training against a full re-test |
-| Training | Re-testing only weak spots matches a full re-run, the demo's best change removes at least 3 weak spots, same input gives same order |
+| The demo | What the cafe has to show, in any week of the next two years. What each tip promises, and the numbers on the home page. Keeping changes, resetting, other tabs, a browser that won't keep anything. The same random changes made to it and to our server give the same answers |
 | Worker pool | Progress reaches the total, cancel stops all work, messages from an old run are ignored |
 | Time | A week containing a clock change, and an overnight shift |
 | Rota | Gaps in opening hours, closing after midnight, each warning, copying a week, past weeks, time away, two managers saving at once |
@@ -684,7 +685,7 @@ Details and sources are in `docs/build-log.md`.
 | Finding cover | Who is out and for how long, each answer, a second person out, an empty shift, a gap nobody can fill, an old version, a repeated request, two managers at once, a failure halfway, a repair across two weeks |
 | Just asking one person | Agreed exceptions against brute force on 300 random rotas, every offer on 400 passes the server's check, the other rules still hold, a plain yes isn't enough |
 | Swapping shifts | Against trying every pair on 400 random rotas, and agreed swaps against brute force. Both halves agreed, only one, one person changing their mind, either shift changed by hand |
-| Browser | In the demo and on a saved rota: mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run, and see that a saved rota hasn't changed. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet |
+| Browser | Mark someone as out, say no, say yes, swap shifts, see the rota change. Run the stress test, tap a weak spot, cancel a run, and see that the rota hasn't changed. Make a rota with a mouse, a finger and the keyboard. Resize and move a shift on a phone and a tablet. In the demo: every page and a whole repair with the network off, a refresh, a staff link, a second tab and a reset |
 
 ## 12. Rules for the coding agent
 

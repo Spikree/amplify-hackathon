@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { getMyShifts, type MyShifts } from "@/lib/me";
+import { getMyShifts } from "@/lib/me";
 import { markOut } from "@/lib/repairs";
 import { addTimeAway, changeShifts } from "@/lib/rota";
 import { addSkill, createTeam, makeStaffLink, removePerson, savePerson, saveTeam, turnOffStaffLink } from "@/lib/team";
 import type { Place } from "@/rota/edit";
+import type { MyShifts } from "@/rota/mine";
 import { addDays, dayAt, mondayOf, weekdayOf } from "@/rota/time";
 import { closeDb, inTransaction } from "@/server/db";
 import { getTeam, type Team } from "@/server/team";

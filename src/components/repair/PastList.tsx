@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { useApp } from "@/components/app/App";
 import { ShowMore } from "@/components/team/ShowMore";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { mostPast } from "@/repair/saved";
@@ -26,12 +27,13 @@ const periods = [
 
 /** The newest few. The rest are in a pop-up, where they can be narrowed down by when they happened. */
 export function PastList({ title, past }: { title: string; past: Past[] }) {
+  const { now } = useApp();
   const [period, setPeriod] = useState<{ name: string; since: number } | null>(null);
   const shown = period ? past.filter(({ openedAt }) => openedAt >= period.since) : past;
 
   function choose(name: string) {
     const picked = periods.find((period) => period.name === name);
-    setPeriod(picked ? { name, since: Date.now() - picked.hours * HOUR } : null);
+    setPeriod(picked ? { name, since: now() - picked.hours * HOUR } : null);
   }
 
   return (

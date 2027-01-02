@@ -248,14 +248,19 @@ test("someone who is out can still cover at another time", async () => {
 });
 
 test("someone can only be out for a shift of their own that hasn't started", async () => {
-  const { open, till } = await monday();
+  const { week, open, till } = await monday();
+  const [next] = await add(week, { staffId: mine.ana, day: 1 });
   expect(await out(mine.ana, till)).toMatchObject(no);
   expect(await out(mine.cal, till)).toMatchObject(no);
-  // Sunday to Monday is always in this week or the one before, so it has started by now.
-  await inTransaction((db) =>
-    db.query("update shifts set during = tstzrange(now() - interval '1 hour', now() + interval '1 hour') where id = $1", [open]),
-  );
-  expect(await out(mine.ana, open)).toMatchObject({ message: expect.stringContaining("started") });
+  const move = (shiftId: string, from: string, to: string) =>
+    inTransaction((db) =>
+      db.query("update shifts set during = tstzrange(now() + $2::interval, now() + $3::interval) where id = $1", [shiftId, from, to]),
+    );
+  await move(open, "-72 hours", "-70 hours");
+  await move(next, "-1 hour", "1 hour");
+  for (const shiftId of [open, next])
+    for (const length of ["shift", "day", "week"] as const)
+      expect(await out(mine.ana, shiftId, length)).toMatchObject({ message: expect.stringContaining("started") });
   expect(await getOpenRepair()).toBeNull();
 });
 

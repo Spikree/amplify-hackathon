@@ -1,6 +1,6 @@
 import { Copy, TriangleAlert } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { AppLink } from "@/components/app/App";
 import { ratings as ratingLooks } from "@/components/stress/RatingMark";
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
@@ -437,9 +437,9 @@ export function WeekChart({
           </span>{" "}
           {!team.hours.length && (
             <>
-              <Link href="/app/settings" className="font-semibold text-foreground underline underline-offset-4">
+              <AppLink href="/app/settings" className="font-semibold text-foreground underline underline-offset-4">
                 Add your opening hours
-              </Link>{" "}
+              </AppLink>{" "}
               to see any time when nobody is working.
             </>
           )}

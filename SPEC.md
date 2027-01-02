@@ -22,7 +22,7 @@ Finding a replacement is not new; established rota apps do it. What must stand o
 | Stage | Contents | Target |
 |---|---|---|
 | **1** | Solver, `/demo`, call panel, event timeline, rota stress test | 2 Jan |
-| **2** | Manager login, saved rotas, staff links, permanent log, weak spots on a saved rota | 6 Jan |
+| **2** | Manager login, saved rotas, staff links, permanent log, weak spots on a saved rota, the whole app in the demo | 6 Jan |
 | **3** | Cancelled: photo to rota | |
 | **4** | Timed tests with real people, polish | 11 Jan |
 | **5** | Video, article, submission | 14 Jan |
@@ -33,23 +33,33 @@ Stage 3 would have read a photo of a paper rota with Amazon Bedrock. It was canc
 
 ## 3. Stage 1: solver and demo
 
+### The demo
+`/demo` is the whole app with a made-up cafe, so anyone can try everything with no login. It shows the app's own pages, so whatever changes there changes in the demo too.
+
+- **Everything stays in the visitor's browser.** Everyone gets their own copy and can change anything. Changes are still there after a refresh, and in every tab. Nothing is sent to us.
+- **"Reset demo"** puts the cafe back to how it was.
+- **It starts at 6am on the Monday of the current week,** and its clock stops while the demo is closed, so it never goes out of date.
+- **A short tip on each page** says what to try. A closed tip stays closed until the demo is reset.
+- **The staff view** is one press away, and any staff link made in the demo opens in the same browser.
+- **An invite link** only says what would happen, because nobody else can join.
+
 ### Demo data
-One fictional cafe, 15 staff, one week. Skills: till, kitchen, keyholder. Phone numbers use the fictional range 07700 900000 to 900999. The demo has a fixed date and a fake clock, so it never goes out of date.
+One fictional cafe with 16 staff. Skills: Keys, Till, Kitchen and Baking. It has 13 past weeks, this week and next week. Phone numbers use the fictional range 07700 900000 to 900999, and emails use example.com.
 
 The data must include:
-- an absence solved by one direct cover
-- an absence that needs a three-person chain
-- an absence where a volunteer is chosen over an equally good non-volunteer
-- an absence that cannot be covered, with the reason shown
-- one training change that removes at least 3 weak spots in the stress test
+- a finished week with nothing wrong: this week
+- an absence solved by one direct cover: Alex on Monday
+- an absence that needs a three-person chain: Sam on Wednesday
+- an absence that cannot be covered, with the reason shown: Sam on Tuesday
+- one training change that removes at least 3 weak spots in the stress test: one more person with Keys
+- an unfinished week with a few things to fix: next week
+- times that cover was needed before, for the history
 
 ### Screens
 - **Week chart:** days down the side, time across the top. People working the same hours share a block, with a name tag each. While a repair is showing, unchanged days fold away. On phones, show one day at a time.
-- **Mark someone as out:** tap the person, choose the shift, day or week.
+- **Mark someone as out:** choose the person, then the shift, day or week.
 - **Repair:** affected shifts turn red, then the new person slides in. Number each change, and say it in words. Respect the reduced-motion setting.
 - **Repair panel:** the best option, up to 2 alternatives, ways to ask just one person or swap shifts, reasons, people affected.
-- **Cause chaos:** makes 3 people unavailable at once.
-- **Volunteer toggle**, **undo** and **reset**.
 
 ### Rules a repair keeps to
 1. The person has at least one of the skills the shift needs, and any skill that nobody else on the shift would bring. With one skill, that means everyone on it has it.
@@ -77,9 +87,9 @@ Compare in this order. Move to the next line only on a tie.
 Only say "least disruptive" when the solver finished its search. If it hit the time limit, say "best found so far".
 
 ### Volunteers
-Staff can say they are up for extra shifts on a day and time. A person counts as a volunteer only if their window contains the whole shift. It is always optional, and not volunteering is never shown or treated as a negative.
+No page lets staff offer to work extra shifts. They tell their manager, who puts them on the rota.
 
-This is in the demo only. In the app, staff tell their manager, who puts them on the rota.
+The solver can still prefer someone who is up for extra shifts, if their window contains the whole shift. Nothing uses that now.
 
 ### Calling people
 Each repair lists who to call, soonest shift first, with a `tel:` link and three outcomes:
@@ -119,7 +129,7 @@ Every action is recorded with its time, plus **time to cover**: from marking som
 ### Rota stress test
 Finds where the rota would struggle before anyone is off. Build it only after the solver passes its tests.
 
-**What it tests:** for each person and each day they work, pretend they are out for that day and solve it. An overnight shift belongs to the day it starts. In the demo the whole week is tested, as if it had not started yet. On a saved rota, only the shifts still to come are. The real rota never changes.
+**What it tests:** for each person and each day they work, pretend they are out for that day and solve it. An overnight shift belongs to the day it starts. Only shifts that haven't started are tested. The real rota never changes.
 
 | Rating | Meaning |
 |---|---|
@@ -131,18 +141,18 @@ Finds where the rota would struggle before anyone is off. Build it only after th
 The absent person is not counted. A **weak spot** is a fragile or breaks result. Unknown results are counted separately, never as safe or weak.
 
 **What it shows:**
-- **Heatmap** on the week chart. Each tested day has a word or symbol as well as a colour.
-- **Weak spot list**, breaks first. Tapping one plays that failure and its repair on a copy of the rota.
-- **Training suggestions:** add each missing skill to each person, one at a time, and run the test again. Rank by weak spots that become safe, then by breaks that no longer break. Leave out changes that help nothing.
-- **Progress and cancel.** The screen stays usable during a run. If the rota changes, old results are marked out of date.
+- **Heatmap** on the week chart. Each name has a symbol as well as a colour.
+- **Weak spot list**, breaks first. Tapping one shows that failure and its repair on a copy of the rota.
+- **Training suggestions:** how many weak spots one more person with a skill would clear, and who could learn it. The most useful comes first. Leave out changes that help nothing.
+- **Progress and cancel.** The screen stays usable during a run. If the rota changes, it tests again.
 
 **Wording:**
-- A weak spot is a gap in the rota, never a person's fault. Say "Tuesday close has no backup keyholder", not "Jo is a weak spot".
+- A weak spot is a gap in the rota, never a person's fault. Say "Keys on Tuesday, 2pm to 9pm, has no backup", not "Priya is a weak spot".
 - Training suggestions say "in this simulation". They are not a promise, or a judgement of anyone.
 
 ### Stage 1 is done when
 - [ ] A stranger can open `/demo` on a phone, break the rota and understand the fix without help
-- [ ] All four demo cases work
+- [ ] Every case in the demo data works
 - [ ] The solver matches a brute-force solver on 500 random small rotas
 - [ ] The demo makes no network calls after the page loads
 - [ ] A typical repair (15 staff, 3 absent) takes under 300 ms on a mid-range phone. This is a target; measure it
@@ -167,7 +177,7 @@ The absent person is not counted. A **weak spot** is a fragile or breaks result.
 - **Always covered** means at least one person is working at every moment the team is open. An empty place doesn't count.
 - **The rota warns but still saves** when a rule in section 3 is broken, a place is empty or an open hour has nobody. The manager may have a good reason, and half-finished rotas are normal. Double booking is the exception: it is never saved.
 - **Time away:** the manager records someone's first and last day away. Covered never asks why. The rota warns if they are down to work, and repairs never pick them.
-- **Finding cover on the saved rota** works like the demo. "Someone's out" is on the Overview, the rota and each shift. The manager picks the person, then one shift, that day or the rest of the week.
+- **Finding cover:** "Someone's out" is on the Overview, the rota and each shift. The manager picks the person, then one shift, that day or the rest of the week.
 - **Every step is saved as it happens,** so the page can be closed, or another manager can carry on. A team has one repair at a time, and anyone else who is out joins it.
 - **People who haven't said it's OK to ask** are only suggested when nobody else can cover, and the call list says so.
 - **Someone who is out can still cover at another time.** They're only suggested when nobody else can, and the call list says they're out.
@@ -226,7 +236,7 @@ Deadline: 15 Jan 2027, 11:59pm Pacific, which is **07:59 on Saturday 16 Jan in t
 | 0:20 | The same week in Covered, built by dragging people onto shifts |
 | 0:40 | Tap "Sam's out". The rota repairs itself |
 | 1:05 | Someone says no. It repairs again |
-| 1:25 | "Cause chaos": three people out |
+| 1:25 | "Find weak spots": it tries each person being out, before it happens |
 | 1:45 | Results from the timed test |
 | 2:05 | How it works, in one diagram |
 | 2:30 | What I learned, and the link |

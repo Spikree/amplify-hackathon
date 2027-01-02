@@ -1,27 +1,27 @@
 "use server";
 
 import { z } from "zod";
+import { MOST_SHIFTS, Refusal, why } from "@/rota/checks";
 import type { Change, Place } from "@/rota/edit";
 import { addDays, DAY, weekdayOf } from "@/rota/time";
 import { inSkillOrder } from "@/rota/week";
 import type { Db } from "@/server/db";
 import { closeIfDone, forgetYeses } from "@/server/repairs";
-import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
+import { check, id, mustFind, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 
 /** Everything the rota page can change, with opening hours and time away. */
 
 // ---------- Helpers: only used in this file ----------
 
-/** The most shifts in one week. The data API gives back no more than this at once. */
-const MOST_SHIFTS = 1000;
+const { gone } = why;
 
 /** The most skills one shift can need. */
 const MOST_SKILLS = 20;
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter times like 09:00.");
 // `abort`, because the checks after it need a real date.
-const date = z.iso.date({ error: "Choose a date.", abort: true });
+const date = z.iso.date({ error: why.noDate, abort: true });
 const week = date.refine((day) => weekdayOf(day) === 0, "Weeks start on a Monday.");
 
 /** One place on a shift, before or after a change. Used by: changeShifts. */
@@ -41,7 +41,7 @@ const place = z
     },
     gone,
   )
-  .refine(({ from, to }) => to > from && to < from + DAY, "Enter different start and finish times.");
+  .refine(({ from, to }) => to > from && to < from + DAY, why.sameTimes);
 
 /** Used by: changeShifts. */
 const shiftChanges = z.object(
@@ -72,8 +72,8 @@ const openingHours = z
 /** Used by: addTimeAway. */
 const awayDetails = z
   .object({ staffId: id, from: date, to: date }, "Fill in the dates.")
-  .refine(({ from, to }) => from <= to, "The last day can’t be before the first.")
-  .refine(({ from, to }) => to <= addDays(from, 366), "Enter up to a year at a time.");
+  .refine(({ from, to }) => from <= to, why.daysBackwards)
+  .refine(({ from, to }) => to <= addDays(from, 366), why.tooLong);
 
 /**
  * Gets a week ready to change, making it if it's new. Its version goes up by one, so a repair
@@ -87,8 +87,8 @@ async function openWeek(db: Db, teamId: string, monday: string) {
      from (select (now() at time zone $1)::date as today) as clock`,
     [timezone, monday],
   );
-  if (rows[0].over) throw new Refusal("That week is over, so it can’t be changed.");
-  if (rows[0].far) throw new Refusal("You can plan up to a year ahead.");
+  if (rows[0].over) throw new Refusal(why.weekOver);
+  if (rows[0].far) throw new Refusal(why.tooFarAhead);
   const saved = await db.query(
     `insert into rota_weeks (team_id, week_start) values ($1, $2)
      on conflict (team_id, week_start) do update set version = rota_weeks.version + 1
@@ -109,14 +109,13 @@ async function refuseDoubleBooking(db: Db, teamId: string, staffIds: string[], t
      order by lower(a.during) limit 1`,
     [teamId, staffIds, timezone],
   );
-  if (rows[0])
-    throw new Refusal(`${rows[0].name} is already working at that time on ${rows[0].day}.`);
+  if (rows[0]) throw new Refusal(why.busy(rows[0].name, rows[0].day));
 }
 
 /** Used by: changeShifts, copyLastWeek. */
 async function refuseTooMany(db: Db, weekId: string) {
   const { rows } = await db.query("select count(*)::int from shifts where rota_week_id = $1", [weekId]);
-  if (rows[0].count > MOST_SHIFTS) throw new Refusal("A week can have up to 1,000 shifts.");
+  if (rows[0].count > MOST_SHIFTS) throw new Refusal(why.tooManyShifts);
 }
 
 // ---------- Shifts ----------
@@ -165,7 +164,7 @@ export async function changeShifts(input: { week: string; changes: Change[] }): 
          where s.team_id = $1 and s.rota_week_id = $2 and a.staff_id is not distinct from place.staff_id`,
       );
       if (same.rowCount !== before.length)
-        throw new Refusal("That shift was changed somewhere else, so nothing was saved. This is how it is now.");
+        throw new Refusal(why.changedElsewhere);
       const skillIds = [...new Set(after.flatMap(({ skillIds }) => skillIds))];
       const staffIds = [...new Set(joining)];
       const found = await db.query(
@@ -231,7 +230,7 @@ export async function copyLastWeek(
     return changeTeam(async (db, teamId) => {
       const { weekId, timezone } = await openWeek(db, teamId, to);
       const { rowCount } = await db.query("select 1 from shifts where rota_week_id = $1 limit 1", [weekId]);
-      if (rowCount) throw new Refusal("This week already has shifts, so nothing was copied.");
+      if (rowCount) throw new Refusal(why.alreadyPlanned);
       const { rows } = await db.query(
         `with copied as (
            select gen_random_uuid() as id, s.id as old_id, s.skill_id, a.staff_id, tstzrange(
@@ -266,7 +265,7 @@ export async function copyLastWeek(
         [teamId, weekId, to, timezone],
       );
       const [{ shifts, filled }] = rows;
-      if (!shifts) throw new Refusal("Last week has nothing to copy.");
+      if (!shifts) throw new Refusal(why.nothingToCopy);
       copied = { shifts, empty: shifts - filled };
     });
   });
@@ -322,7 +321,7 @@ export async function addTimeAway(
         timezone,
         to,
       ]);
-      if (rows[0].over) throw new Refusal("Those days are over. Choose days still to come.");
+      if (rows[0].over) throw new Refusal(why.daysOver);
       const added = await db.query(
         `insert into staff_windows (team_id, staff_id, kind, during)
          select team_id, id, 'unavailable', tstzrange(

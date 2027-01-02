@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,7 +21,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { savePerson } from "@/lib/team";
 import type { Person, Team } from "@/server/team";
 import { hoursInput, Problem, TextField } from "./parts";
 import { TimeAway } from "./TimeAway";
@@ -37,6 +37,7 @@ export function PersonSheet({
   team: Team;
   onClose: () => void;
 }) {
+  const { actions } = useApp();
   const { busy, problem, save } = useSave();
   const has = new Set(person?.staff_skills.map(({ skill_id }) => skill_id));
   return (
@@ -50,7 +51,7 @@ export function PersonSheet({
             const name = String(form.get("name"));
             save(
               () =>
-                savePerson({
+                actions.savePerson({
                   id: person?.id,
                   name,
                   phone: String(form.get("phone")),

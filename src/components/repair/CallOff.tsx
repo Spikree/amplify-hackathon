@@ -1,19 +1,19 @@
 import { useState } from "react";
+import { useApp } from "@/components/app/App";
 import { ConfirmDialog } from "@/components/team/parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { cancelOut, stopLooking } from "@/lib/repairs";
 import { promisesFor } from "@/repair/calls";
 import type { Absence, LeftEmpty, Wanted } from "@/repair/saved";
 import { count, type Voice } from "@/repair/words";
 import { rangeWords } from "@/rota/time";
 import { groupBy, list } from "@/rota/week";
-import type { SaveResult } from "@/server/save";
 import { contains } from "@/solver/rules";
 import type { Change, Id } from "@/solver/types";
 
 /** One reason cover is needed, and what to say if it isn't any more. */
 export type Need = {
+  kind: "out" | "empty";
   /** The absences, or the empty shifts. */
   ids: Id[];
   name: string;
@@ -26,7 +26,6 @@ export type Need = {
   confirm: string;
   /** Whether someone was only needed because of this. */
   isFor: (change: Change) => boolean;
-  stop: () => Promise<SaveResult>;
 };
 
 /** Each person who is out. `left` is what nobody covered, so it's theirs again if they come in. */
@@ -40,6 +39,7 @@ export const peopleOut = (out: Absence[], left: LeftEmpty[], zone: string, { nam
       .map(({ range }) => range)
       .filter((range, i, all) => !all.some((other, j) => contains(other, range) && (!contains(range, other) || j < i)));
     return {
+      kind: "out",
       ids,
       name,
       notes: ranges.map((range) => rangeWords(range, zone)),
@@ -52,7 +52,6 @@ export const peopleOut = (out: Absence[], left: LeftEmpty[], zone: string, { nam
       confirm: "Yes, they can come in",
       isFor: ({ from, shiftId }) =>
         from === staffId || (!from && left.some((place) => place.shiftId === shiftId && place.staffId === staffId)),
-      stop: () => cancelOut(ids),
     };
   });
 
@@ -62,6 +61,7 @@ export const emptyShifts = (wanted: Wanted[], { shiftName }: Voice) =>
     const ids = places.map(({ shiftId }) => shiftId);
     const name = shiftName(ids[0]);
     return {
+      kind: "empty",
       ids,
       name,
       notes: ids.length > 1 ? [count(ids.length, "place")] : [],
@@ -71,7 +71,6 @@ export const emptyShifts = (wanted: Wanted[], { shiftName }: Voice) =>
       description: `${name}, stays empty.`,
       confirm: "Yes, stop looking",
       isFor: ({ shiftId }) => ids.includes(shiftId),
-      stop: () => stopLooking(ids),
     };
   });
 
@@ -122,6 +121,7 @@ export function CallOff({
   nameOf: Voice["nameOf"];
   onClose: () => void;
 }) {
+  const { actions } = useApp();
   const [picked, setPicked] = useState(needs.length === 1 ? needs[0] : undefined);
   if (!picked)
     return (
@@ -148,7 +148,7 @@ export function CallOff({
       }`}
       confirm={picked.confirm}
       variant="default"
-      change={picked.stop}
+      change={() => (picked.kind === "out" ? actions.cancelOut(picked.ids) : actions.stopLooking(picked.ids))}
       onClose={onClose}
     />
   );

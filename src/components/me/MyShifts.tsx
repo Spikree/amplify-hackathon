@@ -4,14 +4,15 @@ import { Message } from "@/components/Message";
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { MyShift, MyShifts as Shifts } from "@/lib/me";
+import type { getMyShifts } from "@/lib/me";
+import type { MyShift, MyShifts as Shifts } from "@/rota/mine";
 import { addDays, dateWords, dayWords, hoursWords } from "@/rota/time";
 import { hourCount, list } from "@/rota/week";
 import { useMyShifts } from "./useMyShifts";
 
 /** Everything someone sees with their private link. They can only read it. */
-export function MyShifts() {
-  const { shifts, gone, failed, tryAgain } = useMyShifts();
+export function MyShifts({ getShifts }: { getShifts: typeof getMyShifts }) {
+  const { shifts, gone, failed, tryAgain } = useMyShifts(getShifts);
   if (gone)
     return (
       <Message

@@ -7,7 +7,7 @@ import sam from "@/images/home/face-sam.jpg";
 
 /**
  * One worked example for the home page: a made-up cafe on a made-up Friday.
- * The repair is written by hand here. The real solver arrives with /demo.
+ * The repair is written by hand here. The demo has the real solver.
  */
 
 /** The repair plays out in this order. */
@@ -22,8 +22,8 @@ export type Person = {
   name: string;
   skills: string;
   face: StaticImageData;
-  /** When they've said they would like extra work. */
-  offer?: Hours;
+  /** When they're free, if they've said it's OK to ask them about cover. */
+  free?: Hours;
 };
 
 export const people: Person[] = [
@@ -31,7 +31,7 @@ export const people: Person[] = [
   { id: "jo", name: "Jo", skills: "Keys, till", face: jo },
   { id: "alex", name: "Alex", skills: "Kitchen", face: alex },
   { id: "robin", name: "Robin", skills: "Till", face: robin },
-  { id: "charlie", name: "Charlie", skills: "Till", face: charlie, offer: { start: 12, end: 18 } },
+  { id: "charlie", name: "Charlie", skills: "Till", face: charlie, free: { start: 12, end: 18 } },
 ];
 
 export type Shift = Hours & {
@@ -91,7 +91,7 @@ export const helpers = [
   {
     name: "Charlie",
     phone: "07700 900367",
-    problem: ["Free today, and happy to do extra.", "But has no keys, so can’t open up."],
-    ask: ["Take Jo’s till shift, 12:00 to 18:00.", "Knows the till, and offered to do extra."],
+    problem: ["Free today, and it’s OK to ask.", "But has no keys, so can’t open up."],
+    ask: ["Take Jo’s till shift, 12:00 to 18:00.", "Knows the till, and has hours left this week."],
   },
 ];

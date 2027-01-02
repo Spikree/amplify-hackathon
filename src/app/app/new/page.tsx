@@ -8,6 +8,7 @@ import { TeamForm } from "@/components/team/TeamForm";
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { logOut } from "@/lib/auth";
+import { createTeam } from "@/lib/team";
 import { requireManager } from "@/server/auth";
 import { findInvite, getTeam, INVITE_COOKIE } from "@/server/team";
 
@@ -56,7 +57,7 @@ async function Start() {
         </p>
       )}
       <Tray>
-        <TeamForm zones={Intl.supportedValuesOf("timeZone")} />
+        <TeamForm zones={Intl.supportedValuesOf("timeZone")} change={createTeam} />
       </Tray>
     </>
   );

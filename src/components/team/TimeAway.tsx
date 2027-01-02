@@ -3,10 +3,9 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
-import { cancelOut } from "@/lib/repairs";
-import { addTimeAway, removeTimeAway } from "@/lib/rota";
 import { addDays, dateWords, dayAt, parseRange, rangeWords } from "@/rota/time";
 import type { Person } from "@/server/team";
 import { Problem, TextField } from "./parts";
@@ -23,6 +22,7 @@ export const absenceWords = (during: string, zone: string) => rangeWords(parseRa
 
 /** Days someone can't work. Each change is saved straight away, apart from the rest of the form. */
 export function TimeAway({ person, zone }: { person: Person; zone: string }) {
+  const { actions } = useApp();
   const { busy, problem, save } = useSave();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -31,14 +31,14 @@ export function TimeAway({ person, zone }: { person: Person; zone: string }) {
     ...person.staff_windows.map(({ id, during }) => ({
       id,
       words: awayWords(during, zone),
-      remove: () => save(() => removeTimeAway(id)),
+      remove: () => save(() => actions.removeTimeAway(id)),
     })),
     ...person.absences.map(({ id, during }) => ({
       id,
       words: `Out ${absenceWords(during, zone)}`,
       remove: () =>
         save(
-          () => cancelOut([id]),
+          () => actions.cancelOut([id]),
           () => toast.success(`${name} is back on their shifts, apart from any that someone else has taken.`),
         ),
     })),
@@ -46,7 +46,7 @@ export function TimeAway({ person, zone }: { person: Person; zone: string }) {
 
   function add() {
     save(
-      () => addTimeAway({ staffId: person.id, from, to: to || from }),
+      () => actions.addTimeAway({ staffId: person.id, from, to: to || from }),
       ({ shifts }) => {
         toast.success(
           shifts

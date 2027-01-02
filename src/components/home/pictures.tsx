@@ -298,16 +298,16 @@ export const Started = () => (
   </Window>
 );
 
-/** Real results from the demo's stress test. */
+/** What it finds on the demo's own rota. tests/demo.test.ts checks the numbers. */
 export const WeakSpots = () => (
   <Window className="grid gap-4 p-5 sm:p-6">
     <strong className="text-heading tabular-nums">
-      <Count to={13} /> weak spots
+      <Count to={15} /> weak spots
     </strong>
     {[
-      { rating: "breaks", text: "Tuesday opening has no backup with keys", who: "If Sam’s out" },
-      { rating: "breaks", text: "Tuesday closing has no backup with keys", who: "If Priya’s out" },
-      { rating: "fragile", text: "Friday opening takes 2 calls to cover", who: "If Priya’s out" },
+      { rating: "breaks", text: "Keys on Tuesday, 7am to 2pm, has no backup", who: "If Sam’s out" },
+      { rating: "breaks", text: "Keys on Tuesday, 2pm to 9pm, has no backup", who: "If Priya’s out" },
+      { rating: "fragile", text: "Keys on Friday, 7am to 2pm, takes 2 calls to cover", who: "If Priya’s out" },
     ].map(({ rating, text, who }, index) => (
       <span key={text} className="flex gap-3 leading-snug">
         <span className="play-pop size-6 shrink-0" style={at(0.4 + index * 0.35)}>
@@ -323,8 +323,8 @@ export const WeakSpots = () => (
       className="play-fade rounded-xl bg-muted px-4 py-3 leading-snug"
       style={at(1.6)}
     >
-      <strong className="block font-semibold">If Ash had keys</strong>
-      <span className="text-sm text-muted-foreground">Clears 9 of 13 weak spots</span>
+      <strong className="block font-semibold">One more person with Keys</strong>
+      <span className="text-sm text-muted-foreground">Clears 9 of 15 weak spots</span>
     </span>
   </Window>
 );

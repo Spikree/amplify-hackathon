@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useReady } from "@/components/useReady";
-import { saveOpeningHours } from "@/lib/rota";
 import { dayNames } from "@/rota/time";
 import type { OpeningHours } from "@/rota/week";
 import { Problem } from "./parts";
@@ -24,6 +24,7 @@ function startingDay(hours: OpeningHours[], index: number): Day {
 }
 
 export function OpeningHoursForm({ hours }: { hours: OpeningHours[] }) {
+  const { actions } = useApp();
   const ready = useReady();
   const { busy, problem, save } = useSave();
   const [days, setDays] = useState(() => dayNames.map((_, index) => startingDay(hours, index)));
@@ -37,7 +38,7 @@ export function OpeningHoursForm({ hours }: { hours: OpeningHours[] }) {
         event.preventDefault();
         save(
           () =>
-            saveOpeningHours(
+            actions.saveOpeningHours(
               days.map(({ kind, opens, closes }) =>
                 kind === "closed"
                   ? null

@@ -7,12 +7,9 @@ const local = existsSync("amplify.local.json")
 
 export const backendUrl: string | undefined = local.endpoint;
 export const mailUrl: string | undefined = local.mail_url;
-/**
- * The backend trusts the app at `localhost` and at `127.0.0.1`. `local run` uses the first, so
- * tests use the second and both can run at once.
- */
+/** Not the port that `local run` uses, so both can run at once. */
 export const testHost = "127.0.0.1";
-export const testPort: number = local.frontend_port ?? 3123;
+export const testPort = 3123;
 export const testOrigin = `http://${testHost}:${testPort}`;
 /** The same on every computer, and only works on this one, so it isn't a secret. */
 export const backendEnv: Record<string, string> = backendUrl

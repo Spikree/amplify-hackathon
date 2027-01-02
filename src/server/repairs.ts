@@ -1,5 +1,5 @@
 import "server-only";
-import { mostPast, type LeftEmpty, type OpenRepair, type PastRepair, type Reply, type StepKind } from "@/repair/saved";
+import { addStep, mostPast, type LeftEmpty, type OpenRepair, type PastRepair, type Reply, type StepKind } from "@/repair/saved";
 import { parseRange } from "@/rota/time";
 import type { Db } from "./db";
 import { skillsOf } from "./rota";
@@ -108,14 +108,8 @@ export async function getPastRepairs(): Promise<PastRepair[]> {
   const eventsOf = Map.groupBy(events.flat(), ({ incident_id }) => incident_id);
   return incidents.map(({ id, opened_at, covered_at, closed_at, absences }) => {
     const steps: PastRepair["steps"] = [];
-    for (const { kind, staff_id, shift_id, at } of eventsOf.get(id) ?? []) {
-      const time = Date.parse(at);
-      const last = steps.at(-1);
-      // One answer about several shifts is one step.
-      if (last?.kind === kind && last.staffId === staff_id && last.at === time)
-        last.shiftIds.push(...(shift_id ? [shift_id] : []));
-      else steps.push({ kind, at: time, staffId: staff_id, shiftIds: shift_id ? [shift_id] : [] });
-    }
+    for (const { kind, staff_id, shift_id, at } of eventsOf.get(id) ?? [])
+      addStep(steps, { kind, at: Date.parse(at), staffId: staff_id, shiftId: shift_id });
     return {
       id,
       openedAt: Date.parse(opened_at),

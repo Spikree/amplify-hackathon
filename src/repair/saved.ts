@@ -42,6 +42,14 @@ export type PastRepair = {
   steps: Step[];
 };
 
+/** Adds one line of the log to what happened. One answer about several shifts is one step. */
+export function addStep(steps: Step[], { kind, at, staffId, shiftId }: Omit<Step, "shiftIds"> & { shiftId: Id | null }) {
+  const last = steps.at(-1);
+  if (last?.kind !== kind || last.staffId !== staffId || last.at !== at)
+    steps.push({ kind, at, staffId, shiftIds: shiftId ? [shiftId] : [] });
+  else if (shiftId) last.shiftIds.push(shiftId);
+}
+
 /** How many finished ones the Overview can show. */
 export const mostPast = 200;
 

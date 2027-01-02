@@ -645,3 +645,26 @@ The preview has been online since 31 December, with its own database and logins.
 **How we fixed it:** on a wide screen, the week now always fits. A short shift grows taller instead, with its words on more lines. Only a very short one cuts them off, and hovering over it or opening it shows the rest. The pages a manager uses are also wider, so there's less empty space at the sides, and the bars are taller with bigger text. Phones work as before. No Amplify change was needed.
 
 **Cost:** $0.
+
+## 2027-01-02: The demo is the whole app
+
+**What we did:** the demo used to be one page of its own, so it showed less of the real app every week. Now `/demo` is the app itself with a made-up cafe: the overview, the rota, finding cover, weak spots, staff, skills, managers, settings and what staff see. Visitors can change anything, and it's still there after a refresh. There's a button to reset it, and a short tip on each page. This step didn't need the `aws-amplify` skill, and there are no new packages.
+
+**Decisions:**
+
+- **The same pages, not copies.** In the app, a page sends its changes to our server. In the demo, the same page changes a cafe kept in the visitor's browser. So the demo can't fall behind.
+- **Nothing a visitor changes reaches our server,** so the demo uses none of the free plan's database hours. It even works with the network off.
+- **It starts at 6am on the Monday of the current week,** so it never looks out of date.
+- **What only the old demo had is gone:** "Cause chaos", staff offering extra shifts, and one undo button for everything.
+
+**What went wrong and how we fixed it:**
+
+- The demo has to say and do exactly what our server does, but the server does much of it in SQL. So a test makes the same random changes to both, and compares everything they say and show. We put mistakes in on purpose, and the first version of the test missed the rare ones. Now it keeps picking on the same few shifts and people, and catches them all.
+- That test found a mistake in the real app. Marking someone out for the day, on a shift that was already over, gave a message about the clocks changing. It now says the shift has already started.
+- On a phone, the row of days was drawn over the team list, in the real app too. It now goes underneath.
+- The site passed its build, but the development version warned that a link to the demo could seem to do nothing on a slow connection. Now something shows straight away.
+- The browser tests wouldn't start while the app was open, because both wanted the same port. Now the tests have their own.
+
+**How we checked it:** 30 random runs, each with at least 77 changes, gave the same answers in the demo and the real app. New browser tests go through every page and a whole repair with the network off, then a refresh, a staff link, a second tab and a reset. All 312 logic and backend tests and 83 browser tests pass.
+
+**Cost:** $0.

@@ -24,7 +24,7 @@ const groups = [
 ];
 
 /** The dark footer. It sits behind the page above it, which ends in rounded corners. */
-export function SiteFooter({ prefetch }: { prefetch?: false }) {
+export function SiteFooter() {
   return (
     <footer className="on-ink overflow-clip">
       <div className="wrap pt-20 lg:pt-28">
@@ -37,11 +37,7 @@ export function SiteFooter({ prefetch }: { prefetch?: false }) {
                 <ul className="pt-3">
                   {links.map(({ href, label }) => (
                     <li key={href}>
-                      <Link
-                        href={href}
-                        prefetch={prefetch}
-                        className="inline-block py-1.5 font-medium underline-offset-4 hover:underline"
-                      >
+                      <Link href={href} className="inline-block py-1.5 font-medium underline-offset-4 hover:underline">
                         {label}
                       </Link>
                     </li>

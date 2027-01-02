@@ -2,6 +2,7 @@ import "server-only";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { AuthResult } from "@/lib/auth";
+import { Refusal, why } from "@/rota/checks";
 import { requireManager } from "./auth";
 
 /**
@@ -10,9 +11,6 @@ import { requireManager } from "./auth";
  * Used by: lib/team.ts, lib/rota.ts and lib/repairs.ts.
  */
 export type SaveResult = AuthResult;
-
-/** Stops a change and undoes all of it. The message is shown to the manager. */
-export class Refusal extends Error {}
 
 // ---------- Checking what came in ----------
 
@@ -24,8 +22,7 @@ export const hours = (most: number, message: string) =>
     .min(0, message)
     .max(most, message)
     .transform((value) => Math.round(value * 60));
-export const gone = "That isn’t there any more. Reload the page.";
-export const id = z.uuid(gone);
+export const id = z.uuid(why.gone);
 
 /** Turns bad input into a message, or stops the change. */
 export function check<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -36,26 +33,22 @@ export function check<T>(schema: z.ZodType<T>, input: unknown): T {
 
 /** Stops the change unless it found exactly one row. */
 export function mustFind({ rowCount }: { rowCount: number | null }) {
-  if (rowCount !== 1) throw new Refusal(gone);
+  if (rowCount !== 1) throw new Refusal(why.gone);
 }
 
 // ---------- Saving ----------
 
-const clocksChange = "The clocks change that night, so those times don’t work. Try different ones.";
-
-const skillNeeded = "Shifts on the rota still need this skill, so it can’t be removed.";
-
 /** Messages for the database's own checks. */
 const databaseMessages: Record<string, string> = {
   one_team_per_manager: "You already run a team. For now, each person can only run one.",
-  skills_name_any_case: "You already have that skill.",
-  skills_team_id_name_key: "You already have that skill.",
-  shifts_team_id_skill_id_fkey: skillNeeded,
-  shift_extra_skills_team_id_skill_id_fkey: skillNeeded,
-  shifts_pkey: gone,
-  repairs_pkey: gone,
+  skills_name_any_case: why.sameSkill,
+  skills_team_id_name_key: why.sameSkill,
+  shifts_team_id_skill_id_fkey: why.skillInUse,
+  shift_extra_skills_team_id_skill_id_fkey: why.skillInUse,
+  shifts_pkey: why.gone,
+  repairs_pkey: why.gone,
   no_double_booking: "Someone would be in two places at once. Reload the page and try again.",
-  shifts_during_check: clocksChange,
+  shifts_during_check: why.clocksChange,
 };
 /** Postgres's code for a time range that ends before it starts. */
 const BACKWARDS_RANGE = "22000";
@@ -71,7 +64,7 @@ export async function save(change: () => Promise<unknown>): Promise<SaveResult> 
       error instanceof Refusal
         ? error.message
         : code === BACKWARDS_RANGE
-          ? clocksChange
+          ? why.clocksChange
           : constraint && databaseMessages[constraint];
     if (!message) throw error;
     return { ok: false, message };

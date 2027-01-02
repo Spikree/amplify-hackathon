@@ -34,7 +34,7 @@ function slot(person: PersonId, { start, end }: { start: number; end: number }) 
   } as CSSProperties;
 }
 
-function describeDay({ id, offer }: Person, stage: Stage) {
+function describeDay({ id, free }: Person, stage: Stage) {
   if (id === "sam" && stage !== "normal") return "Out today";
   const working = shifts.filter((shift) => workerFor(shift, stage) === id);
   if (working.length > 0) {
@@ -42,8 +42,8 @@ function describeDay({ id, offer }: Person, stage: Stage) {
       .map(({ job, start, end }) => `${job}, ${clock(start)} to ${clock(end)}`)
       .join(". ");
   }
-  return offer
-    ? `Not working. Happy to do extra, ${clock(offer.start)} to ${clock(offer.end)}`
+  return free
+    ? `Not working. OK to ask, ${clock(free.start)} to ${clock(free.end)}`
     : "Not working";
 }
 
@@ -107,14 +107,14 @@ export function Rota({ stage }: { stage: Stage }) {
           )}
 
           {people.map(
-            ({ id, offer }) =>
-              offer && (
+            ({ id, free }) =>
+              free && (
                 <div
                   key={id}
                   className="rota-slot flex items-center rounded-xl border border-dashed border-input bg-background px-2 text-sm leading-tight font-medium text-muted-foreground sm:px-3"
-                  style={slot(id, offer)}
+                  style={slot(id, free)}
                 >
-                  Happy to do extra
+                  Free, and OK to ask
                 </div>
               ),
           )}

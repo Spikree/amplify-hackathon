@@ -1,12 +1,13 @@
 import { ArrowLeft, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useApp } from "@/components/app/App";
 import { Face } from "@/components/team/Face";
 import { Problem } from "@/components/team/parts";
 import { useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { markOut, type OutInput } from "@/lib/repairs";
+import type { OutInput } from "@/lib/repairs";
 import type { Absence } from "@/repair/saved";
 import { teamVoice } from "@/repair/team";
 import { dayNames } from "@/rota/time";
@@ -39,6 +40,7 @@ export function OutDialog({
   /** `outFor` is the shift that was picked, once it's saved. */
   onClose: (outFor?: PlacedShift) => void;
 }) {
+  const { actions } = useApp();
   const { busy, problem, save, clear } = useSave();
   const [search, setSearch] = useState("");
   const { people, shiftName } = useMemo(() => {
@@ -99,7 +101,7 @@ export function OutDialog({
             onSubmit={(event) => {
               event.preventDefault();
               save(
-                () => markOut({ staffId: shift.staffId!, shiftId: shift.id, length }),
+                () => actions.markOut({ staffId: shift.staffId!, shiftId: shift.id, length }),
                 () => onClose(shift),
               );
             }}

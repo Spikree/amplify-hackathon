@@ -2,12 +2,9 @@ import { groupBy, hourCount, inHours, list, restWords } from "@/rota/week";
 import type { Blocker, Change, Id, Reason, Repair, RuleCode } from "@/solver/types";
 import { tradesIn, type GivenUp } from "./calls";
 
-/**
- * Says what a repair needs, in plain words. The solver only gives facts, and these are the same
- * for the demo and a real rota.
- */
+/** Says what a repair needs, in plain words. The solver only gives facts. */
 
-/** How one team talks. The demo knows what its cafe's skills mean, but a real team names its own. */
+/** How one team talks about its people, skills and shifts. */
 export type Voice = {
   nameOf: (staffId: Id) => string;
   /** "Till on Monday, 9am to 5pm" */

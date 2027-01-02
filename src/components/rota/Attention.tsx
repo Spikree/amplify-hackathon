@@ -3,11 +3,11 @@
 import { CalendarPlus, CircleCheck, Copy, TriangleAlert, UserRoundSearch } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Problem } from "@/components/team/parts";
 import { Popup } from "@/components/team/ShowMore";
 import { useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
-import { copyLastWeek } from "@/lib/rota";
 import type { Problem as RotaProblem } from "@/rota/week";
 
 /** One line above the week. On a wide screen it never changes height, so the week stays still while it's changed. */
@@ -113,6 +113,7 @@ export function Attention({
 
 /** Takes the same place when the week is empty. */
 export function NothingYet({ week, canCopy }: { week: string; canCopy: boolean }) {
+  const { actions } = useApp();
   const { busy, problem, save } = useSave();
   return (
     <Line>
@@ -132,7 +133,7 @@ export function NothingYet({ week, canCopy }: { week: string; canCopy: boolean }
           disabled={busy}
           onClick={() =>
             save(
-              () => copyLastWeek(week),
+              () => actions.copyLastWeek(week),
               ({ shifts, empty }) =>
                 toast.success(
                   `Copied ${shifts} ${shifts === 1 ? "shift" : "shifts"}.${

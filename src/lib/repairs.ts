@@ -2,11 +2,12 @@
 
 import { z } from "zod";
 import { solverInput, type Answer, type Asked, type Reply } from "@/repair/saved";
+import { Refusal, why } from "@/rota/checks";
 import { parseRange } from "@/rota/time";
 import type { RotaPerson, RotaShift } from "@/rota/week";
 import type { Db } from "@/server/db";
 import { closeIfDone, forgetCoverFor, forgetYeses, record } from "@/server/repairs";
-import { check, gone, id, mustFind, Refusal, save, type SaveResult } from "@/server/save";
+import { check, id, mustFind, save, type SaveResult } from "@/server/save";
 import { changeTeam, lockTeam } from "@/server/team";
 import { findFault, type Fault } from "@/solver/check";
 import { openings } from "@/solver/rules";
@@ -16,6 +17,7 @@ import type { Id } from "@/solver/types";
 
 // ---------- Helpers: only used in this file ----------
 
+const { gone, started } = why;
 /** The most shifts, or people, in one repair. */
 const MOST = 500;
 const ids = z
@@ -79,12 +81,10 @@ const repairDetails = z.object(
   gone,
 );
 
-const started = "That shift has already started. You can still change it by hand.";
-const changed = "The rota or team has changed since this was worked out, so nothing was saved.";
 const faults: Record<Fault, string> = {
-  OUT_OF_DATE: changed,
-  BREAKS_A_RULE: changed,
-  NOT_AGREED: "Not everyone has said yes to this yet, so nothing was saved.",
+  OUT_OF_DATE: why.outOfDate,
+  BREAKS_A_RULE: why.outOfDate,
+  NOT_AGREED: why.notAgreed,
 };
 
 /** The repair under way, or a new one. A team has one at a time. Used by: markOut, wantCover. */
@@ -138,7 +138,7 @@ async function mustBeOpen(db: Db, teamId: string, incidentId: string) {
     "select 1 from incidents where team_id = $1 and id = $2 and closed_at is null",
     [teamId, incidentId],
   );
-  if (!rowCount) throw new Refusal("This has already been sorted out. Here’s the rota as it is now.");
+  if (!rowCount) throw new Refusal(why.sorted);
 }
 
 /** What the solver would be told if it were asked again right now. Used by: applyRepair. */
@@ -251,7 +251,7 @@ export async function markOut(input: OutInput): Promise<SaveResult> {
            from picked
          )
          select lower(during) <= now() as started, (
-           case $5 when 'shift' then during else tstzrange(
+           case when $5 = 'shift' or lower(during) <= now() then during else tstzrange(
              greatest(first, (
                select max(upper(a.during)) from assignments a
                where a.team_id = $1 and a.staff_id = $2
@@ -267,7 +267,7 @@ export async function markOut(input: OutInput): Promise<SaveResult> {
          from days`,
         [teamId, staffId, shiftId, timezone, length],
       );
-      if (!rows[0]) throw new Refusal("They aren’t on that shift any more, so nothing was saved.");
+      if (!rows[0]) throw new Refusal(why.notOnShift);
       if (rows[0].started) throw new Refusal(started);
 
       const incidentId = await openIncident(db, teamId);
@@ -363,7 +363,7 @@ export async function wantCover(shiftIds: string[]): Promise<SaveResult> {
       );
       if (shifts.length !== wanted.length) throw new Refusal(gone);
       if (shifts.some(({ staffId, away }) => staffId && !away))
-        throw new Refusal("Someone is on that shift now, so nothing was saved.");
+        throw new Refusal(why.filled);
       if (shifts.some((shift) => shift.started)) throw new Refusal(started);
       const incidentId = await openIncident(db, teamId);
       for (const shift of shifts) if (shift.staffId) await addOut(db, teamId, incidentId, shift);
@@ -427,7 +427,7 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
         [teamId, staffId, incidentId, shiftIds],
       );
       if (!people[0]) throw new Refusal(gone);
-      if (people[0].out) throw new Refusal(`${people[0].name} is out then, so they can’t cover.`);
+      if (people[0].out) throw new Refusal(why.isOut(people[0].name));
       const { rows: shifts } = await db.query(
         "select lower(during) <= now() as started from shifts where team_id = $1 and id = any($2)",
         [teamId, shiftIds],
@@ -442,14 +442,14 @@ export async function saveAnswer(input: AnswerInput): Promise<SaveResult> {
              and r.shift_id = any($3) and r.staff_id <> $4 limit 1`,
           [teamId, incidentId, shiftIds, staffId],
         );
-        if (taken[0]) throw new Refusal(`${taken[0].name} has already said yes to that shift.`);
+        if (taken[0]) throw new Refusal(why.saidYes(taken[0].name));
         const givenUp = asked.flatMap(({ givesUp }) => givesUp ?? []);
         const { rows: own } = await db.query(
           `select lower(during) <= now() as started from assignments
            where team_id = $1 and staff_id = $2 and shift_id = any($3)`,
           [teamId, staffId, givenUp],
         );
-        if (own.length !== givenUp.length) throw new Refusal(changed);
+        if (own.length !== givenUp.length) throw new Refusal(why.outOfDate);
         if (own.some((shift) => shift.started)) throw new Refusal(started);
       }
       await db.query(
@@ -546,7 +546,7 @@ export async function applyRepair(input: RepairInput): Promise<SaveResult> {
       );
       const isSame = (week: string, version: number) =>
         repair.versions.some((used) => used.week === week && used.version === version);
-      if (!weeks.every(({ week, version }) => isSame(week, version))) throw new Refusal(changed);
+      if (!weeks.every(({ week, version }) => isSame(week, version))) throw new Refusal(why.outOfDate);
 
       const now = await askAgain(
         db,

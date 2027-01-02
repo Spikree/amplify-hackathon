@@ -3,10 +3,11 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { isEmail, isPhone, Refusal, why } from "@/rota/checks";
 import { getManager, requireManager } from "@/server/auth";
 import { inTransaction } from "@/server/db";
 import { leaveRepairs } from "@/server/repairs";
-import { check, gone, hours, id, mustFind, Refusal, save, text, type SaveResult } from "@/server/save";
+import { check, hours, id, mustFind, save, text, type SaveResult } from "@/server/save";
 import {
   changeTeam,
   findInvite,
@@ -25,7 +26,7 @@ import {
 /** Used by: createTeam, saveTeam. */
 const teamDetails = z.object(
   {
-    name: text(80, "Enter a team name, in 80 characters or fewer."),
+    name: text(80, why.teamName),
     timezone: z
       .string()
       .refine((zone) => Intl.supportedValuesOf("timeZone").includes(zone), "Choose a time zone."),
@@ -41,32 +42,27 @@ const teamDetails = z.object(
 );
 
 /** Used by: addSkill, renameSkill. */
-const skillName = text(40, "Enter a skill, in 40 characters or fewer.");
+const skillName = text(40, why.skillName);
 
 /** Used by: savePerson. */
 const personDetails = z
   .object(
     {
       id: id.optional(),
-      name: text(80, "Enter a name, in 80 characters or fewer."),
+      name: text(80, why.personName),
       phone: z.string().trim(),
       email: z
         .string()
         .trim()
         .max(254)
-        .refine(
-          (email) => email === "" || /^\S+@\S+\.\S+$/.test(email),
-          "Enter an email address, like alex@example.com.",
-        ),
+        .refine((email) => email === "" || isEmail(email), why.email),
       agreed: z.boolean(),
       weekHours: hours(168, "Enter weekly hours from 0 to 168."),
       skillIds: z.array(id).max(200, "One person can have up to 200 skills."),
     },
     "Fill in the person’s details.",
   )
-  .refine(({ phone }) => phone === "" || /^\+?[\d\s().-]{5,29}$/.test(phone), {
-    message: "Enter a phone number using digits, spaces and an optional + at the start.",
-  });
+  .refine(({ phone }) => phone === "" || isPhone(phone), why.phone);
 
 // ---------- Team ----------
 
@@ -110,8 +106,7 @@ export async function saveTeam(input: TeamInput): Promise<SaveResult> {
              or exists (select 1 from absences where team_id = $1) as used`,
           [teamId],
         );
-        if (rows[0].used)
-          throw new Refusal("The time zone can’t change now, because your rota already uses it.");
+        if (rows[0].used) throw new Refusal(why.zoneInUse);
       }
       await db.query(
         `update teams set name = $2, timezone = $3, min_rest_minutes = $4, max_week_minutes = $5,
@@ -208,7 +203,7 @@ export async function savePerson(input: PersonInput): Promise<SaveResult> {
         [teamId, staffId, skillIds],
       );
       if (added.rowCount !== skillIds.length)
-        throw new Refusal("One of those skills has been removed. Reload the page.");
+        throw new Refusal(why.skillGone);
     });
   });
 }
@@ -324,7 +319,7 @@ export async function cancelInvite(inviteId: string): Promise<SaveResult> {
 /** Any manager can remove any other, or themselves, but a team always keeps one. */
 export async function removeManager(userId: string): Promise<SaveResult> {
   return save(() => {
-    const target = check(z.string(gone).min(1, gone).max(100, gone), userId);
+    const target = check(z.string(why.gone).min(1, why.gone).max(100, why.gone), userId);
     return changeTeam(async (db, teamId, manager) => {
       // One removal at a time, so two managers can't remove each other and leave nobody.
       await lockTeam(db, teamId);
@@ -332,9 +327,8 @@ export async function removeManager(userId: string): Promise<SaveResult> {
         teamId,
       ]);
       const ids = rows.map(({ user_id }) => user_id);
-      if (!ids.includes(manager.id) || !ids.includes(target)) throw new Refusal(gone);
-      if (ids.length === 1)
-        throw new Refusal("You’re the only manager. Invite someone else before you leave.");
+      if (!ids.includes(manager.id) || !ids.includes(target)) throw new Refusal(why.gone);
+      if (ids.length === 1) throw new Refusal(why.onlyManager);
       await db.query("delete from team_managers where team_id = $1 and user_id = $2", [
         teamId,
         target,

@@ -1,8 +1,6 @@
 "use client";
 
 import { CalendarX2, Plus, Wrench } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   useEffect,
   useEffectEvent,
@@ -16,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { AppLink, useApp } from "@/components/app/App";
 import { peopleOut, type Need } from "@/components/repair/CallOff";
 import { Face } from "@/components/team/Face";
 import { tryChange } from "@/components/team/useSave";
@@ -28,7 +27,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { changeShifts } from "@/lib/rota";
 import { whoIsOut, type Absence, type LeftEmpty } from "@/repair/saved";
 import { namesOf, teamVoice } from "@/repair/team";
 import {
@@ -126,7 +124,7 @@ export function RotaWeek({
   /** Goes above the week. */
   notice?: ReactNode;
 }) {
-  const router = useRouter();
+  const { actions, router } = useApp();
   const over = week < thisWeek;
 
   // ---------- Changing the week ----------
@@ -159,7 +157,7 @@ export function RotaWeek({
     setLanded(new Set(changes.flatMap(({ after }) => after?.id ?? [])));
     startSaving(async () => {
       showNow(changes);
-      const result = await tryChange(() => changeShifts({ week, changes }));
+      const result = await tryChange(() => actions.changeShifts({ week, changes }));
       if (result.ok) return next?.();
       toast.error(result.message);
       setSaid(result.message);
@@ -384,7 +382,7 @@ export function RotaWeek({
           </EmptyHeader>
           <EmptyContent>
             <Button asChild>
-              <Link href="/app/skills">Add skills</Link>
+              <AppLink href="/app/skills">Add skills</AppLink>
             </Button>
           </EmptyContent>
         </Empty>

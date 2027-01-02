@@ -1,10 +1,9 @@
 "use client";
 
 import { Pencil, ShieldAlert, UserRoundX } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Activity, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { AppLink, useApp } from "@/components/app/App";
 import { CallOff, emptyShifts, peopleOut, type Need } from "@/components/repair/CallOff";
 import { OutDialog } from "@/components/repair/OutDialog";
 import { OutNotice } from "@/components/repair/OutNotice";
@@ -13,7 +12,6 @@ import { FindWeakSpots } from "@/components/stress/FindWeakSpots";
 import { Problem } from "@/components/team/parts";
 import { tryChange, useSave } from "@/components/team/useSave";
 import { Button } from "@/components/ui/button";
-import { applyRepair, wantCover } from "@/lib/repairs";
 import { solverInput, weeksOf, type Absence, type LeftEmpty, type OpenRepair } from "@/repair/saved";
 import { namesOf, needWords, teamVoice } from "@/repair/team";
 import { count } from "@/repair/words";
@@ -51,7 +49,7 @@ export function RotaPage({
   /** A link can open the page with "Who's out?" already asked. */
   startOut: boolean;
 }) {
-  const router = useRouter();
+  const { actions, router } = useApp();
   const today = week === thisWeek ? weekdayOf(dayAt(now, team.zone)) : undefined;
   const [byHand, setByHand] = useState(false);
   /** The places on the shift it was opened from, if it was. */
@@ -82,7 +80,7 @@ export function RotaPage({
   const [, startWanting] = useTransition();
   const findCover = (placeIds: Id[]) =>
     startWanting(async () => {
-      const result = await tryChange(() => wantCover(placeIds));
+      const result = await tryChange(() => actions.wantCover(placeIds));
       if (result.ok) return showRepair();
       toast.error(result.message);
       router.refresh();
@@ -228,6 +226,7 @@ function StillLooking({
   repair: OpenRepair;
   onBack: () => void;
 }) {
+  const { actions } = useApp();
   const { busy, problem, save } = useSave();
   return (
     <OutNotice
@@ -239,7 +238,7 @@ function StillLooking({
             disabled={busy}
             onClick={() =>
               save(() =>
-                applyRepair({
+                actions.applyRepair({
                   id: crypto.randomUUID(),
                   incidentId: repair.id,
                   changes: [],
@@ -258,7 +257,7 @@ function StillLooking({
           </Button>
         ) : (
           <Button asChild size="sm">
-            <Link href={linkTo(left[0].week)}>Find cover</Link>
+            <AppLink href={linkTo(left[0].week)}>Find cover</AppLink>
           </Button>
         )
       }

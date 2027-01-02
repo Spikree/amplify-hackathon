@@ -1,8 +1,8 @@
 "use client";
 
 import { GripVertical, Search, Undo2 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
+import { AppLink } from "@/components/app/App";
 import { Face } from "@/components/team/Face";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,7 +67,7 @@ export function TeamPanel({
     <section
       data-team
       aria-label="Team"
-      className="min-w-0 rounded-3xl bg-muted p-2 select-none max-xl:sticky max-xl:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-xl:z-30 max-xl:order-last max-xl:shadow-window max-xl:ring-1 max-xl:ring-border xl:sticky xl:top-21 xl:flex xl:max-h-[calc(100svh-6.5rem)] xl:flex-col"
+      className="min-w-0 rounded-3xl bg-muted p-2 select-none max-xl:sticky max-xl:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-xl:z-40 max-xl:order-last max-xl:shadow-window max-xl:ring-1 max-xl:ring-border xl:sticky xl:top-21 xl:flex xl:max-h-[calc(100svh-6.5rem)] xl:flex-col"
     >
       <div className="flex items-center gap-x-2 gap-y-1 px-2 pb-2 xl:grid xl:grid-cols-[1fr_auto] xl:px-3 xl:pt-3 xl:pb-3">
         <h2 className="text-heading max-xl:sr-only">Team</h2>
@@ -106,9 +106,9 @@ export function TeamPanel({
       </div>
       {team.staff.length === 0 && (
         <p className="px-3 pt-1 pb-3">
-          <Link href="/app/staff" className="font-semibold underline underline-offset-4">
+          <AppLink href="/app/staff" className="font-semibold underline underline-offset-4">
             Add your staff
-          </Link>{" "}
+          </AppLink>{" "}
           to put them on shifts.
         </p>
       )}

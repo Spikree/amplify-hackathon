@@ -1,37 +1,11 @@
 "use server";
 
-import { addDays, dayAt, minutesInto, mondayOf, parseRange } from "@/rota/time";
+import { myWeeks, type MyShifts } from "@/rota/mine";
+import { addDays, dayAt, mondayOf, parseRange } from "@/rota/time";
 import { inTransaction } from "@/server/db";
 import { hashLink, linkToken } from "@/server/team";
 
 /** What someone can see with their private link. They can't change anything. */
-
-export type MyShift = {
-  id: string;
-  /** The day it starts, like "2027-01-04". */
-  day: string;
-  /** Minutes after midnight on that day. */
-  from: number;
-  to: number;
-  skills: string[];
-  /** They're marked as out or away then, but are still down to work it. */
-  out: boolean;
-  over: boolean;
-};
-export type MyShifts = {
-  name: string;
-  team: string;
-  today: string;
-  weeks: {
-    /** Its Monday. */
-    week: string;
-    /** Whether the rota has any shifts that week, for anyone. */
-    planned: boolean;
-    minutes: number;
-    /** Soonest first. */
-    shifts: MyShift[];
-  }[];
-};
 
 /**
  * Nobody is logged in here, so the link is the only thing that says who is asking. Every query uses
@@ -86,30 +60,13 @@ export async function getMyShifts(token: string): Promise<({ ok: true } & MyShif
       [teamId, id, first, last],
     );
 
-    const weeks = Array.from({ length: ahead + 1 }, (_, i) => {
-      const week = addDays(first, i * 7);
-      const own = shifts.filter((shift) => shift.week === week || (i === 0 && shift.week < week));
-      return {
-        week,
-        planned: planned.some((other) => other.week === week),
-        minutes: own.reduce((sum, { during, week: its }) => {
-          const { start, end } = parseRange(during);
-          return its === week ? sum + (end - start) / 60_000 : sum;
-        }, 0),
-        shifts: own.map(({ id, during, skills, out }): MyShift => {
-          const { start, end } = parseRange(during);
-          const day = dayAt(start, zone);
-          return {
-            id,
-            day,
-            from: minutesInto(day, start, zone),
-            to: minutesInto(day, end, zone),
-            skills,
-            out,
-            over: end <= now,
-          };
-        }),
-      };
+    const weeks = myWeeks({
+      shifts: shifts.map(({ during, ...shift }) => ({ ...shift, ...parseRange(during) })),
+      planned: planned.map(({ week }) => week),
+      first,
+      ahead,
+      zone,
+      now,
     });
     return { ok: true, name, team, today, weeks };
   });

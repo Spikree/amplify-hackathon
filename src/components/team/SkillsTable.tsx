@@ -3,6 +3,7 @@
 import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +30,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tray } from "@/components/Tray";
-import { addSkill, removeSkill, renameSkill } from "@/lib/team";
 import type { Skill, Team } from "@/server/team";
 import { PageHeader } from "./PageHeader";
 import { ConfirmDialog, Problem, TextField } from "./parts";
@@ -38,6 +38,7 @@ import { useSave } from "./useSave";
 import { people } from "./words";
 
 export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
+  const { actions } = useApp();
   const [open, setOpen] = useState<{ edit?: Skill } | null>(null);
   const [removing, setRemoving] = useState<Skill | null>(null);
   const holders = ({ id }: Skill) =>
@@ -131,7 +132,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
           title={`Remove ${removing.name}?`}
           description="Anyone who has this skill will lose it."
           confirm="Remove"
-          change={() => removeSkill(removing.id)}
+          change={() => actions.removeSkill(removing.id)}
           onClose={(done) => {
             if (done) toast.success(`${removing.name} removed`);
             setRemoving(null);
@@ -143,6 +144,7 @@ export function SkillsTable({ team: { skills, staff } }: { team: Team }) {
 }
 
 function SkillDialog({ skill, onClose }: { skill?: Skill; onClose: () => void }) {
+  const { actions } = useApp();
   const { busy, problem, save } = useSave();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -153,7 +155,7 @@ function SkillDialog({ skill, onClose }: { skill?: Skill; onClose: () => void })
             event.preventDefault();
             const name = String(new FormData(event.currentTarget).get("skill"));
             save(
-              () => (skill ? renameSkill(skill.id, name) : addSkill(name)),
+              () => (skill ? actions.renameSkill(skill.id, name) : actions.addSkill(name)),
               () => {
                 toast.success(skill ? "Skill renamed" : `${name} added`);
                 onClose();

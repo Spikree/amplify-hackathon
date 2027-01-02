@@ -7,7 +7,7 @@ import { list } from "@/rota/week";
 import type { StressRating, StressResult } from "@/solver/stress";
 import { RatingMark } from "./RatingMark";
 
-/** What the tests found, in a panel beside the week. It's the same for the demo and a real rota. */
+/** What the tests found, in a panel beside the week. */
 
 /** How many to list before the rest go in a pop-up. */
 const MOST_SPOTS = 12;
@@ -22,7 +22,6 @@ export function StressPanel({
   tried,
   note,
   unknown,
-  stale = false,
   training,
   spots,
   onCancel,
@@ -38,15 +37,8 @@ export function StressPanel({
   note?: string;
   /** How many tests ran out of time. */
   unknown: number;
-  /** The rota has changed since. */
-  stale?: boolean;
-  /** Left out until every test has finished. */
-  training?: {
-    /** How far it has got, from 0 to 1. */
-    progress?: number;
-    /** The most useful first. Missing until they've all been tried. */
-    options?: { key: string; title: string; note: ReactNode }[];
-  };
+  /** The most useful first. Left out until every test has finished. */
+  training?: { key: string; title: string; note: ReactNode }[];
   /** The worst first. */
   spots: { key: string; rating: StressRating; title: string; about: string; onShow: () => void }[];
   onCancel: () => void;
@@ -87,16 +79,11 @@ export function StressPanel({
         )}
         {unknown > 0 && <p className="pt-2">{count(unknown, "test")} ran out of time, so we don’t know about those.</p>}
         {note && <p className="pt-2">{note}</p>}
-        {stale && (
-          <p className="mt-3 rounded-2xl bg-shift-yellow/25 p-4">
-            The rota has changed since this test, so these results are out of date.
-          </p>
-        )}
         {status === "running" ? (
           <div className="pt-3">
             <progress
               aria-label="Test progress"
-              value={finished ? (training?.progress ?? 0) : done / total}
+              value={done / total}
               className="h-2 w-full accent-foreground"
             />
             <Button variant="secondary" onClick={onCancel} className="mt-3">
@@ -104,7 +91,7 @@ export function StressPanel({
             </Button>
           </div>
         ) : (
-          (stale || status === "cancelled") && (
+          status === "cancelled" && (
             <Button variant="secondary" onClick={onAgain} className="mt-3">
               Test again
             </Button>
@@ -117,16 +104,12 @@ export function StressPanel({
           <h3 id="training-title" className="font-semibold">
             Training that would help
           </h3>
-          {!training.options ? (
-            <p className="pt-1">
-              {status === "cancelled" ? "Not finished." : "Trying each new skill on each person."}
-            </p>
-          ) : training.options.length === 0 ? (
+          {training.length === 0 ? (
             <p className="pt-1">No single new skill would clear any of these.</p>
           ) : (
             <>
               <ul className="mt-2 rounded-2xl bg-background px-4 py-1">
-                {training.options.slice(0, MOST_TRAINING).map(({ key, title, note }) => (
+                {training.slice(0, MOST_TRAINING).map(({ key, title, note }) => (
                   <li key={key} className="border-b py-3 leading-snug wrap-anywhere last:border-b-0">
                     <strong className="block font-semibold">{title}</strong>
                     <span className="text-muted-foreground">{note}</span>

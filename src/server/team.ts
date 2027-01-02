@@ -4,11 +4,11 @@ import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { z } from "zod";
+import { Refusal } from "@/rota/checks";
 import { getToken, requireManager, type Manager } from "./auth";
 import { sendToBackend } from "./backend";
 import type { Database } from "./database.types";
 import { inTransaction, type Db } from "./db";
-import { Refusal } from "./save";
 
 type Tables = Database["public"]["Tables"];
 type Row<Table extends keyof Tables, Column extends keyof Tables[Table]["Row"]> = Pick<

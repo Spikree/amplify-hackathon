@@ -3,6 +3,7 @@
 import { Link2, Pencil, PhoneCall, Plus, Search, Trash2, Users } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +31,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tray } from "@/components/Tray";
-import { removePerson } from "@/lib/team";
 import type { Person, Team } from "@/server/team";
 import { Face } from "./Face";
 import { PageHeader } from "./PageHeader";
@@ -42,6 +42,7 @@ import { absenceWords, awayWords } from "./TimeAway";
 import { asHours } from "./words";
 
 export function StaffTable({ team }: { team: Team }) {
+  const { actions } = useApp();
   const [search, setSearch] = useState("");
   const [skill, setSkill] = useState("");
   const [open, setOpen] = useState<{ editId?: string } | null>(null);
@@ -274,7 +275,7 @@ export function StaffTable({ team }: { team: Team }) {
           title={`Remove ${removing.display_name}?`}
           description="This clears their name and contact details for good."
           confirm="Remove"
-          change={() => removePerson(removing.id)}
+          change={() => actions.removePerson(removing.id)}
           onClose={(done) => {
             if (done) toast.success(`${removing.display_name} removed`);
             setRemoving(null);

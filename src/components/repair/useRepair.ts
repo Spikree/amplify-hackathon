@@ -1,8 +1,7 @@
-import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useApp } from "@/components/app/App";
 import { tryChange } from "@/components/team/useSave";
-import { applyRepair, saveAnswer, startAgain, takeBack } from "@/lib/repairs";
 import { askedAbout, callList, chosenRepair, fits, indexOf, isIn, keyOf, type Arranging } from "@/repair/calls";
 import { solverInput, withAnswer, type Answer, type OpenRepair, type Reply } from "@/repair/saved";
 import { count } from "@/repair/words";
@@ -11,7 +10,7 @@ import type { SaveResult } from "@/server/save";
 import type { Plan } from "@/solver/plan";
 import { hasStarted, openings } from "@/solver/rules";
 import type { Change, Id, Repair } from "@/solver/types";
-import { createSolver } from "@/worker/solver";
+import type { createSolver } from "@/worker/solver";
 import type { Act } from "./RepairPanel";
 
 /** What the solver last found, and what it was asked. */
@@ -35,7 +34,7 @@ export function useRepair({
   versions: Record<string, number>;
   now: number;
 }) {
-  const router = useRouter();
+  const { actions, router, createSolver: newSolver } = useApp();
 
   // ---------- What people have said ----------
 
@@ -89,10 +88,10 @@ export function useRepair({
   const picked = `picked ${repair.id}`;
   const solver = useRef<ReturnType<typeof createSolver>>(undefined);
   useEffect(() => {
-    const made = createSolver();
+    const made = newSolver();
     solver.current = made;
     return made.close;
-  }, []);
+  }, [newSolver]);
   const ask = useEffectEvent(() =>
     solver.current?.ask(input, (plan, refining) =>
       setFound({ question, agreed, plan, refining, chosen: indexOf(plan, sessionStorage.getItem(picked)) }),
@@ -130,7 +129,7 @@ export function useRepair({
     const { id } = sent.current;
     startApplying(async () => {
       const result = await tryChange(() =>
-        applyRepair({
+        actions.applyRepair({
           id,
           incidentId: repair.id,
           changes: chosen.changes.map(({ to, shiftId, givesUp, overLimits }) => ({ staffId: to, shiftId, givesUp, overLimits })),
@@ -170,14 +169,14 @@ export function useRepair({
       // Without them, it's back to whatever is best now.
       if (reply !== "yes") sessionStorage.removeItem(picked);
       return send(
-        () => saveAnswer({ incidentId: repair.id, staffId, asked, reply }),
+        () => actions.saveAnswer({ incidentId: repair.id, staffId, asked, reply }),
         (answers) => withAnswer(answers, staffId, asked, reply),
       );
     }
     if (action.type === "drop_promises") {
       sessionStorage.removeItem(picked);
       return send(
-        () => startAgain(repair.id),
+        () => actions.startAgain(repair.id),
         (answers) => answers.filter(({ reply }) => reply !== "yes"),
       );
     }
@@ -187,7 +186,7 @@ export function useRepair({
   /** For when the wrong button was pressed. */
   const undoAnswer = (staffId: Id, reply: Reply) =>
     send(
-      () => takeBack({ incidentId: repair.id, staffId, reply }),
+      () => actions.takeBack({ incidentId: repair.id, staffId, reply }),
       (answers) => answers.filter((answer) => answer.staffId !== staffId || answer.reply !== reply),
     );
 

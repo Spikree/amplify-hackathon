@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useApp } from "@/components/app/App";
 import { inputFor, testsFor, weekToTest, type TestResult, type TestWeek } from "@/repair/weakSpots";
 import { resultOf } from "@/solver/stress";
-import { createPool } from "@/worker/pool";
 import type { Status } from "./StressPanel";
 
 /** The most time one test can take. Only the hardest ones for a big team come close. */
@@ -16,6 +16,7 @@ type Run = { rota: TestWeek; round: number; status: Status; results: TestResult[
  * the rota changes. The results are only ever on this page: nothing is sent or saved.
  */
 export function useWeakSpots(saved: TestWeek) {
+  const { createPool } = useApp();
   const rota = useMemo(() => weekToTest(saved), [saved]);
   const tests = useMemo(() => testsFor(rota), [rota]);
   const [round, setRound] = useState(1);
@@ -48,7 +49,7 @@ export function useWeakSpots(saved: TestWeek) {
       pool.cancel();
       pool.close();
     };
-  }, [rota, tests, round]);
+  }, [createPool, rota, tests, round]);
 
   const isNow = last?.rota === rota && last.round === round;
   return {

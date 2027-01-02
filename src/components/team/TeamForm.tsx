@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { createTeam, saveTeam } from "@/lib/team";
+import type { TeamInput } from "@/lib/team";
+import type { SaveResult } from "@/server/save";
 import type { Team } from "@/server/team";
 import { hoursInput, Problem, TextField } from "./parts";
 import { useSave } from "./useSave";
@@ -15,7 +16,16 @@ const never = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Sets up a new team, or changes the one passed in. `zones` comes from the server. */
-export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
+export function TeamForm({
+  team,
+  zones,
+  change,
+}: {
+  team?: Team;
+  zones: string[];
+  /** Saves it. */
+  change: (input: TeamInput) => Promise<SaveResult>;
+}) {
   const { busy, problem, save } = useSave();
   const zoneId = useId();
   const aheadId = useId();
@@ -36,7 +46,7 @@ export function TeamForm({ team, zones }: { team?: Team; zones: string[] }) {
           weeksAhead: team && Number(form.get("ahead")),
         };
         save(
-          () => (team ? saveTeam(input) : createTeam(input)),
+          () => change(input),
           () => team && toast.success("Settings saved"),
         );
       }}

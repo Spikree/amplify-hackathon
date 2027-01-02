@@ -45,7 +45,7 @@ export type Act = (
 /** How to reach someone, whether they've said it's OK to ask, and whether they're out for another shift. */
 export type Contact = { phone: string | null; email: string | null; canAsk: boolean; isOut?: boolean };
 
-/** Who to call, and what to do with each answer. It's the same for the demo and a real rota. */
+/** Who to call, and what to do with each answer. */
 export function RepairPanel({
   arranging,
   calls,
